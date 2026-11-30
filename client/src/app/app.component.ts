@@ -460,6 +460,15 @@ export class AppComponent implements OnInit, OnDestroy {
   restaurantOrders: Order[] = [];
   completedRestaurantOrders: Order[] = [];
   restaurantOrderTab: 'active' | 'completed' = 'active';
+  readonly restaurantOrderLanes = [
+    { statuses: ['RESTAURANT_PENDING'], title: 'New orders', hint: 'Needs a response' },
+    { statuses: ['ACCEPTED'], title: 'Accepted', hint: 'Ready to start' },
+    { statuses: ['PREPARING'], title: 'Preparing', hint: 'In the kitchen' },
+    { statuses: ['READY'], title: 'Ready', hint: 'Awaiting dispatch' },
+    { statuses: ['OUT_FOR_DELIVERY'], title: 'Out for delivery', hint: 'Restaurant-managed delivery' },
+    { statuses: ['DELIVERED'], title: 'Delivered', hint: 'Ready to complete' },
+    { statuses: ['REJECTED', 'AUTO_REJECTED', 'CANCELLED'], title: 'Not proceeding', hint: 'Rejected or cancelled' }
+  ];
   completedRestaurantOrdersPage = 1;
   completedRestaurantOrdersTotal = 0;
   completedRestaurantOrdersTotalPages = 0;
@@ -506,6 +515,10 @@ export class AppComponent implements OnInit, OnDestroy {
   notice = '';
   loading = false;
   search = '';
+  private submittedRestaurantSearch = '';
+  searchFocused = false;
+  recentSearches: string[] = [];
+  readonly popularSearches = ['Shawarma', 'Burgers', 'Qatari', 'Coffee', 'Pizza'];
   openOnly = false;
   guestPhone = '';
   deliveryBuildingNumber = '';
@@ -1051,8 +1064,37 @@ export class AppComponent implements OnInit, OnDestroy {
     );
   }
 
+  get visibleRestaurants(): Restaurant[] {
+    const query = this.search.trim().toLowerCase();
+    if (!query || query === this.submittedRestaurantSearch) return this.restaurants;
+    return this.restaurants.filter((restaurant) =>
+      [restaurant.name, restaurant.category, restaurant.description, ...restaurant.cuisine]
+        .some((value) => value?.toLowerCase().includes(query))
+    );
+  }
+
+  get featuredRestaurants(): Restaurant[] {
+    const ratedRestaurants = this.visibleRestaurants
+      .filter((restaurant) => restaurant.ratingCount > 0)
+      .slice()
+      .sort((left, right) => right.ratingAverage - left.ratingAverage || right.ratingCount - left.ratingCount);
+    return (ratedRestaurants.length ? ratedRestaurants : this.visibleRestaurants).slice(0, 4);
+  }
+
+  get featuredRestaurantsAreRated(): boolean {
+    return this.visibleRestaurants.some((restaurant) => restaurant.ratingCount > 0);
+  }
+
+  get heroFeaturedRestaurant(): Restaurant | null {
+    return this.visibleRestaurants.find((restaurant) => !!restaurant.imageData) || null;
+  }
+
   get activeRestaurantOrders(): Order[] {
     return this.restaurantOrders.filter((order) => order.status !== 'CLOSED');
+  }
+
+  restaurantOrdersForStatuses(statuses: string[]): Order[] {
+    return this.activeRestaurantOrders.filter((order) => statuses.includes(order.status));
   }
 
   headers(): HttpHeaders {
@@ -1637,6 +1679,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   loadRestaurants(): void {
     const requestId = ++this.restaurantListRequest;
+    this.submittedRestaurantSearch = this.search.trim().toLowerCase();
     const query = new URLSearchParams();
     if (this.search.trim()) query.set('search', this.search.trim());
     if (this.openOnly) query.set('open', 'true');
@@ -1660,7 +1703,26 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   searchRestaurants(): void {
+    const query = this.search.trim();
+    if (query) this.recentSearches = [query, ...this.recentSearches.filter((recent) => recent.toLowerCase() !== query.toLowerCase())].slice(0, 5);
+    this.searchFocused = false;
     this.loadRestaurants();
+  }
+
+  selectRecentSearch(query: string): void {
+    this.search = query;
+    this.searchRestaurants();
+  }
+
+  clearRecentSearches(): void {
+    this.recentSearches = [];
+  }
+
+  deferSearchSuggestionClose(): void {
+    window.setTimeout(() => {
+      this.searchFocused = false;
+      this.changeDetector.markForCheck();
+    }, 140);
   }
 
   private requestBrowserLocation(): void {

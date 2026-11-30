@@ -423,8 +423,8 @@
 
     <section class="hero" *ngIf="view === 'home'">
       <div class="hero-copy">
-        <span class="eyebrow">DOHA, SERVED LOCALLY</span>
-        <h1>The best of Doha,<br><em>at your table.</em></h1>
+        <span class="eyebrow">QATAR'S LOCAL TABLE</span>
+        <h1>Good food,<br><em>closer to home.</em></h1>
         <p>Find a new favourite from Qatar's local kitchens. Order directly from restaurants, with preparation and delivery managed by them.</p>
         <div class="location-line">
           <span class="location-dot"></span>
@@ -432,24 +432,63 @@
           <button class="text-button" (click)="openMapPicker('delivery')">{{ deliveryLatitude !== null ? 'Change location' : 'Choose location' }}</button>
           <button class="text-button" (click)="chooseLocation()">Use my location</button>
         </div>
-        <div class="search-box" role="search" aria-label="Find restaurants and dishes">
-          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-          <input id="restaurant-search" [(ngModel)]="search" (keyup.enter)="searchRestaurants()" placeholder="Search dishes, cuisines, restaurants" aria-label="Search dishes, cuisines, and restaurants">
-          <button class="button button-accent" (click)="searchRestaurants()">Search</button>
+        <div class="search-module">
+          <div class="search-box" role="search" aria-label="Find restaurants and dishes">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+            <input id="restaurant-search" [(ngModel)]="search" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Search dishes, cuisines, restaurants" aria-label="Search dishes, cuisines, and restaurants" autocomplete="off">
+            <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()">×</button>
+            <button class="button button-dark" type="button" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()">Search</button>
+          </div>
+          <div class="search-suggestions" *ngIf="searchFocused">
+            <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
+              <div class="search-suggestions-heading"><span>Matching restaurants</span><small>Search for dishes and cuisines too</small></div>
+              <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
+                <span class="search-suggestion-icon" aria-hidden="true">⌕</span>
+                <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
+                <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
+              </button>
+              <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length">Press Enter to search all restaurants, dishes, and cuisines.</p>
+            </ng-container>
+            <ng-template #popularSearchSuggestions>
+              <div *ngIf="recentSearches.length" class="search-suggestion-group">
+                <div class="search-suggestions-heading"><span>Recent searches</span><button type="button" (mousedown)="$event.preventDefault()" (click)="clearRecentSearches()">Clear</button></div>
+                <button class="search-suggestion" type="button" *ngFor="let recentSearch of recentSearches" (mousedown)="$event.preventDefault()" (click)="selectRecentSearch(recentSearch)">
+                  <span class="search-suggestion-icon recent-search-icon" aria-hidden="true">↺</span><span><strong>{{ recentSearch }}</strong><small>Search again</small></span><span class="search-suggestion-arrow" aria-hidden="true">↗</span>
+                </button>
+              </div>
+              <div class="search-suggestion-group">
+                <div class="search-suggestions-heading"><span>Popular searches</span></div>
+                <div class="popular-searches">
+                  <button type="button" *ngFor="let popularSearch of popularSearches" (mousedown)="$event.preventDefault()" (click)="selectRecentSearch(popularSearch)">{{ popularSearch }}</button>
+                </div>
+              </div>
+            </ng-template>
+          </div>
         </div>
       </div>
-      <div class="hero-art" aria-label="Decorative food illustration">
-        <div class="hero-ring ring-one"></div><div class="hero-ring ring-two"></div>
-        <div class="plate"><div class="plate-center"><span>✦</span><strong>Made<br>with care</strong></div></div>
-        <div class="hero-leaf leaf-one">✦</div><div class="hero-leaf leaf-two">✦</div>
-        <div class="hero-caption">A little closer to<br>something delicious.</div>
+      <div class="hero-art" [class.hero-art-has-photo]="heroFeaturedRestaurant?.imageData" [attr.aria-label]="heroFeaturedRestaurant ? 'Featured restaurant nearby' : 'Decorative food illustration'">
+        <article class="hero-feature-photo" *ngIf="heroFeaturedRestaurant as featuredRestaurant">
+          <img [src]="featuredRestaurant.imageData" [alt]="featuredRestaurant.name + ' restaurant'">
+          <div class="hero-feature-content">
+            <span>FROM A LOCAL KITCHEN</span>
+            <strong>{{ featuredRestaurant.name }}</strong>
+            <small *ngIf="featuredRestaurant.ratingCount">★ {{ featuredRestaurant.ratingAverage | number:'1.1-1' }} · {{ featuredRestaurant.preparationMinutes }}–{{ featuredRestaurant.preparationMinutes + 10 }} min</small>
+            <small *ngIf="!featuredRestaurant.ratingCount">{{ featuredRestaurant.preparationMinutes }}–{{ featuredRestaurant.preparationMinutes + 10 }} min preparation</small>
+            <button type="button" (click)="openRestaurant(featuredRestaurant)">Explore this kitchen <span aria-hidden="true">→</span></button>
+          </div>
+        </article>
+        <div class="hero-art-illustration" aria-hidden="true">
+          <div class="hero-ring ring-one"></div><div class="hero-ring ring-two"></div>
+          <div class="plate"><div class="plate-center"><span>✦</span><strong>Made<br>with care</strong></div></div>
+          <div class="hero-leaf leaf-one">✦</div><div class="hero-leaf leaf-two">✦</div>
+          <div class="hero-caption">A little closer to<br>something delicious.</div>
+        </div>
       </div>
     </section>
 
     <section class="content-section" *ngIf="view === 'home'">
       <div class="section-heading">
-        <div><span class="eyebrow">A TABLE FOR EVERY TASTE</span><h2>Nearby restaurants</h2></div>
-        <label class="toggle-filter"><input type="checkbox" [(ngModel)]="openOnly" (change)="loadRestaurants()"> Open now</label>
+        <div><span class="eyebrow">START WITH A CRAVING</span><h2>Explore by cuisine</h2></div>
       </div>
       <div class="cuisine-chips" role="group" aria-label="Popular cuisines">
         <span class="cuisine-chips-label">Popular cuisines</span>
@@ -460,14 +499,39 @@
         <button type="button" class="cuisine-chip" [class.active]="search === 'Seafood'" [attr.aria-pressed]="search === 'Seafood'" (click)="search = 'Seafood'; searchRestaurants()">Seafood</button>
         <button type="button" class="cuisine-chip" [class.active]="search === 'Cafe'" [attr.aria-pressed]="search === 'Cafe'" (click)="search = 'Cafe'; searchRestaurants()">Cafés</button>
       </div>
+      <section class="featured-restaurants-block" *ngIf="featuredRestaurants.length" aria-labelledby="featured-restaurants-title">
+        <div class="section-heading compact">
+          <div><span class="eyebrow">{{ featuredRestaurantsAreRated ? 'LOVED BY LOCAL DINERS' : "QATAR'S LOCAL KITCHENS" }}</span><h2 id="featured-restaurants-title">{{ featuredRestaurantsAreRated ? 'Top rated near you' : 'A few kitchens to explore' }}</h2></div>
+          <a class="text-button featured-browse-link" href="#restaurant-grid">Browse all restaurants <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="featured-restaurant-rail">
+          <button class="featured-restaurant-card" type="button" *ngFor="let restaurant of featuredRestaurants" (click)="openRestaurant(restaurant)" [attr.aria-label]="restaurant.ratingCount ? 'Explore ' + restaurant.name + ', rated ' + (restaurant.ratingAverage | number:'1.1-1') + ' out of 5' : 'Explore ' + restaurant.name + ', no reviews yet'">
+            <span class="featured-restaurant-cover">
+              <img *ngIf="restaurant.imageData; else featuredRestaurantInitial" [src]="restaurant.imageData" [alt]="restaurant.name" loading="lazy">
+              <ng-template #featuredRestaurantInitial><span class="featured-restaurant-initial" aria-hidden="true">{{ restaurant.name.slice(0, 1) }}</span></ng-template>
+              <span class="featured-rating" *ngIf="restaurant.ratingCount; else featuredNoRating">★ {{ restaurant.ratingAverage | number:'1.1-1' }}</span>
+              <ng-template #featuredNoRating><span class="featured-rating">No reviews yet</span></ng-template>
+            </span>
+            <span class="featured-restaurant-info">
+              <strong>{{ restaurant.name }}</strong>
+              <span>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</span>
+              <small>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min <span aria-hidden="true">·</span> {{ restaurant.ratingCount ? restaurant.ratingCount + ' reviews' : 'No reviews yet' }}</small>
+            </span>
+          </button>
+        </div>
+      </section>
       <p class="marketplace-note">Restaurants prepare and deliver your order. KABHI makes it easy to discover and order locally.</p>
       <div class="promotion-strip" *ngIf="promotions.length">
         <div class="promo-icon">✳</div><div><strong>{{ promotions[0].title }}</strong><p>{{ promotions[0].description }}</p></div>
         <span class="promo-code">{{ promotions[0].code }}</span>
       </div>
       <div class="advertisement-strip" *ngIf="advertisements.length"><span class="sponsored-label">SPONSORED</span><div><strong>{{ advertisements[0].title }}</strong><p>{{ advertisements[0].description }}</p></div></div>
-      <div id="restaurant-grid" class="restaurant-grid" *ngIf="restaurants.length; else noRestaurants">
-        <article class="restaurant-card" *ngFor="let restaurant of restaurants" (click)="openRestaurant(restaurant)">
+      <div class="section-heading nearby-heading">
+        <div><span class="eyebrow">PICKED FOR YOUR LOCATION</span><h2>Nearby restaurants</h2></div>
+        <label class="toggle-filter"><input type="checkbox" [(ngModel)]="openOnly" (change)="loadRestaurants()"> Open now</label>
+      </div>
+      <div id="restaurant-grid" class="restaurant-grid" *ngIf="visibleRestaurants.length; else noRestaurants">
+        <article class="restaurant-card" *ngFor="let restaurant of visibleRestaurants" (click)="openRestaurant(restaurant)">
           <div class="restaurant-cover" [class.cover-closed]="restaurant.availability !== 'OPEN'">
             <img *ngIf="restaurant.imageData; else restaurantInitial" class="restaurant-cover-image" [src]="restaurant.imageData" [alt]="restaurant.name">
             <ng-template #restaurantInitial><div class="cover-initial">{{ restaurant.name.slice(0, 1) }}</div></ng-template>
@@ -884,7 +948,7 @@
       </section>
     </div>
 
-    <section class="content-section portal" *ngIf="view === 'restaurantPortal'">
+    <section class="content-section portal restaurant-workspace" *ngIf="view === 'restaurantPortal'">
       <div class="portal-heading"><div><span class="eyebrow">RESTAURANT PORTAL · {{ selectedRestaurant?.name }}</span><h1>Service, simply.</h1></div><label class="availability-select">Restaurant status <select [ngModel]="selectedRestaurant?.availability" (ngModelChange)="changeAvailability($event)"><option value="OPEN">Open</option><option value="PAUSED">Paused</option><option value="CLOSED">Closed</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select></label></div>
       <nav class="portal-shortcuts" aria-label="Restaurant dashboard sections">
         <a href="#restaurant-orders">Orders</a><a href="#restaurant-menu-management">Menu</a><a href="#restaurant-billing">Sales &amp; billing</a>
@@ -913,24 +977,40 @@
             <button type="button" role="tab" [attr.aria-selected]="restaurantOrderTab === 'completed'" [class.active]="restaurantOrderTab === 'completed'" (click)="selectRestaurantOrderTab('completed')">Completed Orders</button>
           </div>
           <ng-container *ngIf="restaurantOrderTab === 'active'">
-          <article class="portal-order" *ngFor="let order of activeRestaurantOrders">
-            <div class="portal-order-top"><div><strong>{{ order.reference }}</strong><span>{{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</span></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span></div>
-            <div class="order-acceptance-countdown" *ngIf="order.status === 'RESTAURANT_PENDING'" [class.order-acceptance-expired]="orderAcceptanceExpired(order)">
-              <span>{{ orderAcceptanceExpired(order) ? 'Acceptance time expired' : 'Accept this order within' }}</span>
-              <strong>{{ orderAcceptanceCountdown(order) }}</strong>
-              <small *ngIf="orderAcceptanceExpired(order)">Automatic rejection is being processed.</small>
-            </div>
-            <div class="order-detail-row" *ngFor="let item of order.items"><span>{{ item.quantity }} × {{ item.name }}</span><strong>{{ money(item.lineTotal) }}</strong></div>
-            <div class="order-detail-row" *ngIf="order.paymentMethod"><span>Payment method</span><strong>{{ order.paymentMethod === 'POS_MACHINE' ? 'POS machine requested' : 'Cash on delivery' }}</strong></div>
-            <div class="order-detail-row"><span>{{ order.address }}</span><strong>{{ money(order.total) }}</strong></div>
-            <div class="order-actions" *ngIf="order.status === 'RESTAURANT_PENDING'"><button class="button button-accent" [disabled]="orderAcceptanceExpired(order)" (click)="restaurantAction(order, 'ACCEPTED')">{{ orderAcceptanceExpired(order) ? 'Acceptance expired' : 'Accept order' }}</button><button class="button button-outline-danger" (click)="restaurantAction(order, 'REJECTED')">Reject</button></div>
-            <div class="order-actions" *ngIf="order.status === 'ACCEPTED'"><button class="button button-dark" (click)="restaurantAction(order, 'PREPARING')">Start preparing</button></div>
-            <div class="order-actions" *ngIf="order.status === 'PREPARING'"><button class="button button-dark" (click)="restaurantAction(order, 'READY')">Mark ready</button></div>
-            <div class="order-actions" *ngIf="order.status === 'READY'"><button class="button button-dark" (click)="restaurantAction(order, 'OUT_FOR_DELIVERY')">Out for delivery</button></div>
-            <div class="order-actions" *ngIf="order.status === 'OUT_FOR_DELIVERY'"><button class="button button-accent" (click)="restaurantAction(order, 'DELIVERED')">Mark delivered</button></div>
-            <div class="order-actions" *ngIf="order.status === 'DELIVERED'"><button class="button button-dark" (click)="restaurantAction(order, 'CLOSED')">Complete order</button></div>
-          </article>
+          <div class="restaurant-order-board" role="region" aria-label="Active orders by status">
+            <section class="restaurant-order-lane" *ngFor="let lane of restaurantOrderLanes" [attr.aria-label]="lane.title + ', ' + restaurantOrdersForStatuses(lane.statuses).length + ' orders'">
+              <header class="restaurant-order-lane-heading">
+                <div><h3>{{ lane.title }}</h3><span>{{ lane.hint }}</span></div>
+                <span class="restaurant-order-count">{{ restaurantOrdersForStatuses(lane.statuses).length }}</span>
+              </header>
+              <ng-container *ngFor="let order of activeRestaurantOrders">
+                <ng-container *ngIf="lane.statuses.includes(order.status)">
+                  <ng-container *ngTemplateOutlet="restaurantOrderCard; context: { $implicit: order }"></ng-container>
+                </ng-container>
+              </ng-container>
+              <p class="restaurant-order-lane-empty" *ngIf="!restaurantOrdersForStatuses(lane.statuses).length">No orders here yet</p>
+            </section>
+          </div>
           <p class="muted" *ngIf="!activeRestaurantOrders.length">No active orders right now.</p>
+          <ng-template #restaurantOrderCard let-order>
+            <article class="portal-order">
+              <div class="portal-order-top"><div><strong>{{ order.reference }}</strong><span>{{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</span></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span></div>
+              <div class="order-acceptance-countdown" *ngIf="order.status === 'RESTAURANT_PENDING'" [class.order-acceptance-expired]="orderAcceptanceExpired(order)">
+                <span>{{ orderAcceptanceExpired(order) ? 'Acceptance time expired' : 'Accept this order within' }}</span>
+                <strong>{{ orderAcceptanceCountdown(order) }}</strong>
+                <small *ngIf="orderAcceptanceExpired(order)">Automatic rejection is being processed.</small>
+              </div>
+              <div class="order-detail-row" *ngFor="let item of order.items"><span>{{ item.quantity }} × {{ item.name }}</span><strong>{{ money(item.lineTotal) }}</strong></div>
+              <div class="order-detail-row" *ngIf="order.paymentMethod"><span>Payment method</span><strong>{{ order.paymentMethod === 'POS_MACHINE' ? 'POS machine requested' : 'Cash on delivery' }}</strong></div>
+              <div class="order-detail-row"><span>{{ order.address }}</span><strong>{{ money(order.total) }}</strong></div>
+              <div class="order-actions" *ngIf="order.status === 'RESTAURANT_PENDING'"><button class="button button-accent" [disabled]="orderAcceptanceExpired(order)" (click)="restaurantAction(order, 'ACCEPTED')">{{ orderAcceptanceExpired(order) ? 'Acceptance expired' : 'Accept order' }}</button><button class="button button-outline-danger" (click)="restaurantAction(order, 'REJECTED')">Reject</button></div>
+              <div class="order-actions" *ngIf="order.status === 'ACCEPTED'"><button class="button button-dark" (click)="restaurantAction(order, 'PREPARING')">Start preparing</button></div>
+              <div class="order-actions" *ngIf="order.status === 'PREPARING'"><button class="button button-dark" (click)="restaurantAction(order, 'READY')">Mark ready</button></div>
+              <div class="order-actions" *ngIf="order.status === 'READY'"><button class="button button-dark" (click)="restaurantAction(order, 'OUT_FOR_DELIVERY')">Out for delivery</button></div>
+              <div class="order-actions" *ngIf="order.status === 'OUT_FOR_DELIVERY'"><button class="button button-accent" (click)="restaurantAction(order, 'DELIVERED')">Mark delivered</button></div>
+              <div class="order-actions" *ngIf="order.status === 'DELIVERED'"><button class="button button-dark" (click)="restaurantAction(order, 'CLOSED')">Complete order</button></div>
+            </article>
+          </ng-template>
           </ng-container>
           <ng-container *ngIf="restaurantOrderTab === 'completed'">
             <p class="muted" *ngIf="completedRestaurantOrdersLoading">Loading completed orders…</p>
