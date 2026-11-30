@@ -847,6 +847,22 @@ export class AppComponent implements OnInit, OnDestroy {
       .map((item) => ({ item, quantity: this.cart[item._id] }));
   }
 
+  get menuCategories(): string[] {
+    return [...new Set(this.menu.map((item) => item.category.trim() || 'Other'))];
+  }
+
+  get bestSellerItems(): MenuItem[] {
+    return this.menu.filter((item) => item.bestSeller);
+  }
+
+  get chefPickItems(): MenuItem[] {
+    return this.menu.filter((item) => item.chefRecommended);
+  }
+
+  menuItemsForCategory(category: string): MenuItem[] {
+    return this.menu.filter((item) => (item.category.trim() || 'Other') === category);
+  }
+
   get subtotal(): number {
     return this.cartItems.reduce((sum, entry) => sum + this.menuPrice(entry.item) * entry.quantity, 0);
   }
@@ -1519,6 +1535,11 @@ export class AppComponent implements OnInit, OnDestroy {
     window.history.pushState(null, '', '/');
     this.feedbackBannerDismissed = false;
     this.loadRestaurants();
+  }
+
+  focusRestaurantSearch(): void {
+    this.navigateHome();
+    window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
   }
 
   private loadFeedbackOrders(redirectToOrders: boolean): void {

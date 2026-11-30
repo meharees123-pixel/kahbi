@@ -335,6 +335,14 @@
         <span class="eyebrow">MY ADDRESSES</span>
         <h1>Manage your delivery addresses</h1>
         <p class="muted">Save the places you use most often and choose a primary home or work address for faster checkout.</p>
+        <section class="customer-account-card" aria-label="Your account">
+          <div class="customer-account-avatar" aria-hidden="true">{{ user?.name?.slice(0, 1) || 'K' }}</div>
+          <div class="customer-account-details"><strong>{{ user?.name || 'KABHI customer' }}</strong><span>{{ user?.phone || 'Phone number not available' }}</span><small>Signed in with your phone number</small></div>
+          <div class="customer-account-actions">
+            <button type="button" class="button button-quiet button-small" (click)="loadMyOrders()">My orders</button>
+            <button type="button" class="button button-quiet button-small" (click)="openLegalPage('/contact')">Support</button>
+          </div>
+        </section>
         <button class="button button-dark button-small" type="button" *ngIf="!customerAddressFormOpen" (click)="startCustomerAddressEdit()">Add new address</button>
 
         <div *ngIf="customerAddressFormOpen" class="checkout-card" style="margin-top: 20px;">
@@ -415,18 +423,18 @@
 
     <section class="hero" *ngIf="view === 'home'">
       <div class="hero-copy">
-        <span class="eyebrow">MADE FOR DOHA</span>
-        <h1>Good food.<br><em>Good, always.</em></h1>
-        <p>Discover the kitchens worth staying in for. Order direct from Qatar's best hotels and restaurants.</p>
+        <span class="eyebrow">DOHA, SERVED LOCALLY</span>
+        <h1>The best of Doha,<br><em>at your table.</em></h1>
+        <p>Find a new favourite from Qatar's local kitchens. Order directly from restaurants, with preparation and delivery managed by them.</p>
         <div class="location-line">
           <span class="location-dot"></span>
           <span>{{ deliveryLatitude !== null ? 'Free delivery to ' + deliveryLocationLabel : 'Set your location to find free delivery nearby' }}</span>
           <button class="text-button" (click)="openMapPicker('delivery')">{{ deliveryLatitude !== null ? 'Change location' : 'Choose location' }}</button>
           <button class="text-button" (click)="chooseLocation()">Use my location</button>
         </div>
-        <div class="search-box">
-          <span class="search-icon">⌕</span>
-          <input [(ngModel)]="search" (keyup.enter)="searchRestaurants()" placeholder="Search dishes, cuisines, restaurants">
+        <div class="search-box" role="search" aria-label="Find restaurants and dishes">
+          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+          <input id="restaurant-search" [(ngModel)]="search" (keyup.enter)="searchRestaurants()" placeholder="Search dishes, cuisines, restaurants" aria-label="Search dishes, cuisines, and restaurants">
           <button class="button button-accent" (click)="searchRestaurants()">Search</button>
         </div>
       </div>
@@ -440,15 +448,25 @@
 
     <section class="content-section" *ngIf="view === 'home'">
       <div class="section-heading">
-        <div><span class="eyebrow">A TABLE FOR EVERY TASTE</span><h2>Find your kind of good.</h2></div>
+        <div><span class="eyebrow">A TABLE FOR EVERY TASTE</span><h2>Nearby restaurants</h2></div>
         <label class="toggle-filter"><input type="checkbox" [(ngModel)]="openOnly" (change)="loadRestaurants()"> Open now</label>
       </div>
+      <div class="cuisine-chips" role="group" aria-label="Popular cuisines">
+        <span class="cuisine-chips-label">Popular cuisines</span>
+        <button type="button" class="cuisine-chip" [class.active]="search === 'Qatari'" [attr.aria-pressed]="search === 'Qatari'" (click)="search = 'Qatari'; searchRestaurants()">Qatari</button>
+        <button type="button" class="cuisine-chip" [class.active]="search === 'Arabic'" [attr.aria-pressed]="search === 'Arabic'" (click)="search = 'Arabic'; searchRestaurants()">Arabic</button>
+        <button type="button" class="cuisine-chip" [class.active]="search === 'Indian'" [attr.aria-pressed]="search === 'Indian'" (click)="search = 'Indian'; searchRestaurants()">Indian</button>
+        <button type="button" class="cuisine-chip" [class.active]="search === 'Italian'" [attr.aria-pressed]="search === 'Italian'" (click)="search = 'Italian'; searchRestaurants()">Italian</button>
+        <button type="button" class="cuisine-chip" [class.active]="search === 'Seafood'" [attr.aria-pressed]="search === 'Seafood'" (click)="search = 'Seafood'; searchRestaurants()">Seafood</button>
+        <button type="button" class="cuisine-chip" [class.active]="search === 'Cafe'" [attr.aria-pressed]="search === 'Cafe'" (click)="search = 'Cafe'; searchRestaurants()">Cafés</button>
+      </div>
+      <p class="marketplace-note">Restaurants prepare and deliver your order. KABHI makes it easy to discover and order locally.</p>
       <div class="promotion-strip" *ngIf="promotions.length">
         <div class="promo-icon">✳</div><div><strong>{{ promotions[0].title }}</strong><p>{{ promotions[0].description }}</p></div>
         <span class="promo-code">{{ promotions[0].code }}</span>
       </div>
       <div class="advertisement-strip" *ngIf="advertisements.length"><span class="sponsored-label">SPONSORED</span><div><strong>{{ advertisements[0].title }}</strong><p>{{ advertisements[0].description }}</p></div></div>
-      <div class="restaurant-grid" *ngIf="restaurants.length; else noRestaurants">
+      <div id="restaurant-grid" class="restaurant-grid" *ngIf="restaurants.length; else noRestaurants">
         <article class="restaurant-card" *ngFor="let restaurant of restaurants" (click)="openRestaurant(restaurant)">
           <div class="restaurant-cover" [class.cover-closed]="restaurant.availability !== 'OPEN'">
             <img *ngIf="restaurant.imageData; else restaurantInitial" class="restaurant-cover-image" [src]="restaurant.imageData" [alt]="restaurant.name">
@@ -461,7 +479,7 @@
           <div class="restaurant-info">
             <div class="restaurant-title"><h3>{{ restaurant.name }}</h3><span class="rating" *ngIf="restaurant.ratingCount">★ {{ restaurant.ratingAverage | number:'1.1-1' }}</span></div>
             <p>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</p>
-            <div class="restaurant-meta"><span>◷ {{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min</span><span *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined">· {{ restaurant.distanceKm }} km away</span></div>
+            <div class="restaurant-meta"><span><svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min</span><span *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined">· {{ restaurant.distanceKm }} km away</span></div>
             <div class="restaurant-phone-control">
               <button class="restaurant-phone-button" type="button" [attr.aria-expanded]="expandedRestaurantPhoneId === restaurant._id" (click)="toggleRestaurantPhone($event, restaurant)">
                 <span aria-hidden="true">☎</span>{{ expandedRestaurantPhoneId === restaurant._id ? (restaurant.phone || 'Number unavailable') : 'Show phone number' }}
@@ -477,22 +495,73 @@
     </section>
 
     <section class="content-section restaurant-page" *ngIf="view === 'restaurant' && selectedRestaurant">
-      <button class="back-link" (click)="view = 'home'; loadRestaurants()">← All restaurants</button>
-      <div class="restaurant-banner"><img *ngIf="selectedRestaurant.imageData; else restaurantBannerInitial" class="banner-emblem banner-image" [src]="selectedRestaurant.imageData" [alt]="selectedRestaurant.name"><ng-template #restaurantBannerInitial><span class="banner-emblem">{{ selectedRestaurant.name.slice(0, 1) }}</span></ng-template><div><span class="eyebrow">{{ selectedRestaurant.cuisine.join(' · ') }}</span><h1>{{ selectedRestaurant.name }}</h1><p>{{ selectedRestaurant.description }}</p><span class="status-pill" [class.status-open]="selectedRestaurant.availability === 'OPEN'">{{ statusLabel(selectedRestaurant.availability) }}</span><span class="restaurant-eta"> · {{ selectedRestaurant.preparationMinutes }}–{{ selectedRestaurant.preparationMinutes + 10 }} min · Min. {{ money(selectedRestaurant.minOrder) }}</span></div></div>
+      <header class="restaurant-cover-hero">
+        <img *ngIf="selectedRestaurant.imageData" class="restaurant-cover-photo" [src]="selectedRestaurant.imageData" [alt]="selectedRestaurant.name + ' restaurant cover'">
+        <div class="restaurant-cover-scrim"></div>
+        <button class="restaurant-back-button" type="button" (click)="view = 'home'; loadRestaurants()">← All restaurants</button>
+        <div class="restaurant-cover-caption" *ngIf="!selectedRestaurant.imageData" aria-hidden="true">{{ selectedRestaurant.name.slice(0, 1) }}</div>
+      </header>
+      <section class="restaurant-floating-info" aria-label="Restaurant information">
+        <div class="restaurant-floating-logo">
+          <span aria-hidden="true">{{ selectedRestaurant.name.slice(0, 1) }}</span>
+        </div>
+        <div class="restaurant-floating-copy">
+          <span class="eyebrow">{{ selectedRestaurant.cuisine.join(' · ') }}</span>
+          <h1>{{ selectedRestaurant.name }}</h1>
+          <p>{{ selectedRestaurant.description }}</p>
+          <div class="restaurant-floating-meta">
+            <span class="status-pill" [class.status-open]="selectedRestaurant.availability === 'OPEN'">{{ statusLabel(selectedRestaurant.availability) }}</span>
+            <span *ngIf="selectedRestaurant.ratingCount">★ {{ selectedRestaurant.ratingAverage | number:'1.1-1' }} · {{ selectedRestaurant.ratingCount }} reviews</span>
+            <span>{{ selectedRestaurant.preparationMinutes }}–{{ selectedRestaurant.preparationMinutes + 10 }} min</span>
+            <span>Minimum {{ money(selectedRestaurant.minOrder) }}</span>
+          </div>
+        </div>
+      </section>
       <div class="feature-badges"><span *ngIf="deliveryLatitude !== null && selectedRestaurant.serviceRadiusKm">✓ Free delivery within {{ selectedRestaurant.serviceRadiusKm }} km</span><span *ngIf="deliveryLatitude === null">Choose a delivery location to check coverage</span><span *ngIf="deliveryLatitude !== null && selectedRestaurant.distanceKm !== null && selectedRestaurant.distanceKm !== undefined">⌖ {{ selectedRestaurant.distanceKm }} km from your pin</span><span>◷ {{ selectedRestaurant.preparationMinutes }} min prep</span><span *ngIf="promotions.length">✳ Offers available</span></div>
+      <nav class="menu-category-nav" aria-label="Restaurant menu sections">
+        <a href="#restaurant-menu">Full menu</a>
+        <a *ngIf="bestSellerItems.length" href="#restaurant-best-sellers">Best sellers</a>
+        <a *ngIf="chefPickItems.length" href="#restaurant-chef-picks">Chef picks</a>
+        <a *ngFor="let category of menuCategories; let categoryIndex = index" [href]="'#menu-category-' + categoryIndex">{{ category }}</a>
+      </nav>
       <div class="menu-layout">
-        <div><div class="section-heading compact"><div><span class="eyebrow">FROM THE KITCHEN</span><h2>Menu</h2></div></div>
+        <div>
+          <section class="menu-spotlight-section" id="restaurant-best-sellers" *ngIf="bestSellerItems.length">
+            <div class="section-heading compact"><div><span class="eyebrow">LOVED BY REGULARS</span><h2>Best sellers</h2></div></div>
+            <div class="menu-spotlight-grid">
+              <article class="menu-spotlight-card" *ngFor="let item of bestSellerItems">
+                <img *ngIf="item.imageData || item.imageUrl" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
+                <div class="menu-spotlight-copy"><span class="dish-badge bestseller">BEST SELLER</span><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }}</strong></div>
+                <button class="spotlight-add-button" type="button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add ' + item.name + ' to cart'" (click)="addToCart(item)">+</button>
+              </article>
+            </div>
+          </section>
+          <section class="menu-spotlight-section chef-spotlight-section" id="restaurant-chef-picks" *ngIf="chefPickItems.length">
+            <div class="section-heading compact"><div><span class="eyebrow">A LITTLE SOMETHING SPECIAL</span><h2>Chef's picks</h2></div></div>
+            <div class="menu-spotlight-grid">
+              <article class="menu-spotlight-card" *ngFor="let item of chefPickItems">
+                <img *ngIf="item.imageData || item.imageUrl" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
+                <div class="menu-spotlight-copy"><span class="dish-badge chef">CHEF'S PICK</span><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }}</strong></div>
+                <button class="spotlight-add-button" type="button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add ' + item.name + ' to cart'" (click)="addToCart(item)">+</button>
+              </article>
+            </div>
+          </section>
+          <div class="section-heading compact" id="restaurant-menu"><div><span class="eyebrow">FROM THE KITCHEN</span><h2>Full menu</h2></div></div>
           <div class="menu-list">
-            <article class="menu-card" *ngFor="let item of menu">
-              <img *ngIf="item.imageData || item.imageUrl" class="menu-item-image" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
-              <div class="menu-copy"><div class="menu-badges"><span *ngIf="item.bestSeller" class="dish-badge bestseller">BEST SELLER</span><span *ngIf="item.chefRecommended" class="dish-badge chef">CHEF'S PICK</span></div><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }} <del *ngIf="item.discountPrice !== null && item.discountPrice !== undefined">{{ money(item.price) }}</del></strong><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small *ngIf="item.customizationOptions">Options: {{ item.customizationOptions }}</small><small *ngIf="item.availabilityStart && item.availabilityEnd">Available {{ item.availabilityStart }}–{{ item.availabilityEnd }} Qatar time</small></div>
-              <div class="quantity-stepper menu-quantity-stepper" *ngIf="cart[item._id]; else addMenuItem">
-                <button type="button" [attr.aria-label]="'Remove one ' + item.name" (click)="setQuantity(item._id, cart[item._id] - 1)">−</button>
-                <span>{{ cart[item._id] }}</span>
-                <button type="button" [disabled]="cart[item._id] >= 20 || item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add one ' + item.name" (click)="addToCart(item)">+</button>
-              </div>
-              <ng-template #addMenuItem><button class="add-button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" (click)="addToCart(item)">{{ item.availability === 'AVAILABLE' ? '+ Add' : 'Unavailable' }}</button></ng-template>
-            </article>
+            <section class="menu-category-section" *ngFor="let category of menuCategories; let categoryIndex = index" [id]="'menu-category-' + categoryIndex">
+              <h3 class="menu-category-heading">{{ category }}</h3>
+              <article class="menu-card" *ngFor="let item of menuItemsForCategory(category)">
+                <img *ngIf="item.imageData || item.imageUrl; else menuImagePlaceholder" class="menu-item-image" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
+                <ng-template #menuImagePlaceholder><div class="menu-item-image menu-item-image-placeholder" aria-hidden="true">✦</div></ng-template>
+                <div class="menu-copy"><div class="menu-badges"><span *ngIf="item.bestSeller" class="dish-badge bestseller">BEST SELLER</span><span *ngIf="item.chefRecommended" class="dish-badge chef">CHEF'S PICK</span></div><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }} <del *ngIf="item.discountPrice !== null && item.discountPrice !== undefined">{{ money(item.price) }}</del></strong><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small *ngIf="item.customizationOptions">Options: {{ item.customizationOptions }}</small><small *ngIf="item.availabilityStart && item.availabilityEnd">Available {{ item.availabilityStart }}–{{ item.availabilityEnd }} Qatar time</small></div>
+                <div class="quantity-stepper menu-quantity-stepper" *ngIf="cart[item._id]; else addMenuItem">
+                  <button type="button" [attr.aria-label]="'Remove one ' + item.name" (click)="setQuantity(item._id, cart[item._id] - 1)">−</button>
+                  <span>{{ cart[item._id] }}</span>
+                  <button type="button" [disabled]="cart[item._id] >= 20 || item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add one ' + item.name" (click)="addToCart(item)">+</button>
+                </div>
+                <ng-template #addMenuItem><button class="add-button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" (click)="addToCart(item)">{{ item.availability === 'AVAILABLE' ? '+ Add' : 'Unavailable' }}</button></ng-template>
+              </article>
+            </section>
           </div>
         </div>
         <aside class="cart-summary" *ngIf="cartCount"><span class="eyebrow">YOUR ORDER</span><h3>{{ cartCount }} item{{ cartCount === 1 ? '' : 's' }}</h3><div class="summary-row"><span>Subtotal</span><strong>{{ money(subtotal) }}</strong></div><p class="free-delivery-note">✓ Free delivery to your selected location</p><button class="button button-dark button-wide" (click)="openCart()">View cart <span>{{ money(subtotal) }}</span></button></aside>
@@ -817,6 +886,9 @@
 
     <section class="content-section portal" *ngIf="view === 'restaurantPortal'">
       <div class="portal-heading"><div><span class="eyebrow">RESTAURANT PORTAL · {{ selectedRestaurant?.name }}</span><h1>Service, simply.</h1></div><label class="availability-select">Restaurant status <select [ngModel]="selectedRestaurant?.availability" (ngModelChange)="changeAvailability($event)"><option value="OPEN">Open</option><option value="PAUSED">Paused</option><option value="CLOSED">Closed</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select></label></div>
+      <nav class="portal-shortcuts" aria-label="Restaurant dashboard sections">
+        <a href="#restaurant-orders">Orders</a><a href="#restaurant-menu-management">Menu</a><a href="#restaurant-billing">Sales &amp; billing</a>
+      </nav>
       <div class="portal-stats"><div><span>Incoming & active</span><strong>{{ restaurantOrders.length }}</strong></div><div><span>Restaurant responsibility</span><strong>Preparation + delivery</strong></div><div><span>Account</span><strong>{{ statusLabel(selectedRestaurant?.status || '') }}</strong></div></div>
       <div class="portal-panel restaurant-image-manager">
         <div><span class="eyebrow">CUSTOMER-FACING PHOTO</span><h2>Restaurant photo</h2><p class="muted">JPEG, PNG, or WebP · optimized to a maximum of 256 KB.</p></div>
@@ -835,7 +907,7 @@
         <button class="button button-accent button-small" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" [disabled]="restaurantPaymentMethodsSaving || !restaurantPaymentMethods.length" (click)="saveRestaurantPaymentMethods()">{{ restaurantPaymentMethodsSaving ? 'Saving…' : 'Save payment methods' }}</button>
       </section>
       <div class="portal-columns">
-        <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">LIVE SERVICE</span><h2>{{ restaurantOrderTab === 'active' ? 'Orders' : 'Completed Orders' }}</h2></div><button class="text-button" (click)="restaurantOrderTab === 'completed' ? loadCompletedRestaurantOrders(completedRestaurantOrdersPage) : loadRestaurantPortal()">Refresh ↻</button></div>
+        <div class="portal-panel" id="restaurant-orders"><div class="panel-heading"><div><span class="eyebrow">LIVE SERVICE</span><h2>{{ restaurantOrderTab === 'active' ? 'Orders' : 'Completed Orders' }}</h2></div><button class="text-button" (click)="restaurantOrderTab === 'completed' ? loadCompletedRestaurantOrders(completedRestaurantOrdersPage) : loadRestaurantPortal()">Refresh ↻</button></div>
           <div class="portal-tabs" role="tablist" aria-label="Restaurant orders">
             <button type="button" role="tab" [attr.aria-selected]="restaurantOrderTab === 'active'" [class.active]="restaurantOrderTab === 'active'" (click)="selectRestaurantOrderTab('active')">Active orders</button>
             <button type="button" role="tab" [attr.aria-selected]="restaurantOrderTab === 'completed'" [class.active]="restaurantOrderTab === 'completed'" (click)="selectRestaurantOrderTab('completed')">Completed Orders</button>
@@ -872,7 +944,7 @@
             <div class="pagination-controls" *ngIf="completedRestaurantOrdersTotalPages > 1"><button class="button button-quiet button-small" [disabled]="completedRestaurantOrdersPage <= 1 || completedRestaurantOrdersLoading" (click)="loadCompletedRestaurantOrders(completedRestaurantOrdersPage - 1)">Previous</button><span>Page {{ completedRestaurantOrdersPage }} of {{ completedRestaurantOrdersTotalPages }}</span><button class="button button-quiet button-small" [disabled]="completedRestaurantOrdersPage >= completedRestaurantOrdersTotalPages || completedRestaurantOrdersLoading" (click)="loadCompletedRestaurantOrders(completedRestaurantOrdersPage + 1)">Next</button></div>
           </ng-container>
         </div>
-        <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">YOUR KITCHEN</span><h2>Menu availability</h2></div><button *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" class="button button-quiet button-small" (click)="bulkMenuOpen = !bulkMenuOpen">{{ bulkMenuOpen ? 'Close menu import' : 'Import Menu' }}</button></div>
+        <div class="portal-panel" id="restaurant-menu-management"><div class="panel-heading"><div><span class="eyebrow">YOUR KITCHEN</span><h2>Menu availability</h2></div><button *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" class="button button-quiet button-small" (click)="bulkMenuOpen = !bulkMenuOpen">{{ bulkMenuOpen ? 'Close menu import' : 'Import Menu' }}</button></div>
           <section class="bulk-menu-panel" *ngIf="bulkMenuOpen">
             <div class="bulk-menu-toolbar"><div><strong>Import a menu in one operation</strong><small>Review every extracted item before importing. New items follow KABHI's Admin menu-approval process.</small></div><button class="button button-quiet button-small" (click)="downloadMenuTemplate()">Download CSV template</button></div>
             <div class="bulk-menu-photo">
@@ -966,12 +1038,15 @@
           </div>
         </div>
       </div>
-      <div class="portal-panel wide-panel"><div class="panel-heading"><div><span class="eyebrow">STATEMENTS</span><h2>Recent completed-order billing</h2></div></div><div class="admin-order-row" *ngFor="let transaction of restaurantBilling"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>Gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!restaurantBilling.length">Completed orders will appear here when billing is recorded.</p></div>
+      <div class="portal-panel wide-panel" id="restaurant-billing"><div class="panel-heading"><div><span class="eyebrow">STATEMENTS</span><h2>Recent completed-order billing</h2></div></div><div class="admin-order-row" *ngFor="let transaction of restaurantBilling"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>Gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!restaurantBilling.length">Completed orders will appear here when billing is recorded.</p></div>
     </section>
 
     <section class="content-section portal admin-portal" *ngIf="view === 'adminPortal'">
       <div class="portal-heading"><div><span class="eyebrow">KABHI ADMIN · LIVE DATABASE</span><h1>Platform overview.</h1></div><button class="button button-dark button-small" (click)="loadAdmin()">Refresh ↻</button></div>
-      <div class="metrics-grid"><div class="metric-card"><span>Customers</span><strong>{{ metrics['customers'] || 0 }}</strong></div><div class="metric-card"><span>Approved restaurants</span><strong>{{ metrics['approvedRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Pending review</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Orders today</span><strong>{{ metrics['ordersToday'] || 0 }}</strong></div><div class="metric-card"><span>Completed orders</span><strong>{{ metrics['completedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Rejected / timed out</span><strong>{{ metrics['rejectedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Gross order value</span><strong>{{ money(metrics['grossOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Recorded commission</span><strong>{{ money(metrics['commission'] || 0) }}</strong></div><div class="metric-card"><span>Active promotions</span><strong>{{ metrics['activePromotions'] || 0 }}</strong></div><div class="metric-card"><span>Active sponsored banners</span><strong>{{ metrics['activeAdvertisements'] || 0 }}</strong></div><div class="metric-card"><span>Recorded banner impressions</span><strong>{{ metrics['advertisementImpressions'] || 0 }}</strong></div></div>
+      <nav class="portal-shortcuts admin-shortcuts" aria-label="Admin dashboard sections">
+        <a href="#admin-overview">Overview</a><a href="#admin-partners">Partners</a><a href="#admin-restaurants">Restaurants</a><a href="#admin-orders">Orders</a><a href="#admin-promotions">Promotions</a><a href="#admin-communications">Communications</a><a href="#admin-audit">Audit</a><a href="#admin-billing">Billing</a>
+      </nav>
+      <div class="metrics-grid" id="admin-overview"><div class="metric-card"><span>Customers</span><strong>{{ metrics['customers'] || 0 }}</strong></div><div class="metric-card"><span>Approved restaurants</span><strong>{{ metrics['approvedRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Pending review</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Orders today</span><strong>{{ metrics['ordersToday'] || 0 }}</strong></div><div class="metric-card"><span>Completed orders</span><strong>{{ metrics['completedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Rejected / timed out</span><strong>{{ metrics['rejectedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Gross order value</span><strong>{{ money(metrics['grossOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Recorded commission</span><strong>{{ money(metrics['commission'] || 0) }}</strong></div><div class="metric-card"><span>Active promotions</span><strong>{{ metrics['activePromotions'] || 0 }}</strong></div><div class="metric-card"><span>Active sponsored banners</span><strong>{{ metrics['activeAdvertisements'] || 0 }}</strong></div><div class="metric-card"><span>Recorded banner impressions</span><strong>{{ metrics['advertisementImpressions'] || 0 }}</strong></div></div>
       <div class="portal-panel wide-panel partner-admin-settings">
         <div class="panel-heading"><div><span class="eyebrow">BRAND IDENTITY</span><h2>KABHI logo</h2></div></div>
         <p class="muted">The logo is used across the customer site, partner registration, sign-in and dashboards. Clear it to use the KABHI text fallback.</p>
@@ -991,7 +1066,7 @@
         <label class="form-field"><span>Customer terms</span><textarea [(ngModel)]="adminCustomerTermsDraft" rows="8" maxlength="12000" placeholder="Enter one term per line"></textarea></label>
         <button class="button button-dark button-small" type="button" [disabled]="adminCustomerTermsLoading || adminCustomerTermsSaving || !adminCustomerTermsDraft.trim()" (click)="saveAdminCustomerTerms()">{{ adminCustomerTermsSaving ? 'Saving…' : 'Save customer terms' }}</button>
       </div>
-      <div class="portal-panel wide-panel partner-registration-admin">
+      <div class="portal-panel wide-panel partner-registration-admin" id="admin-partners">
         <div class="panel-heading"><div><span class="eyebrow">PARTNER ONBOARDING</span><h2>Restaurant registrations <span class="menu-count">{{ adminPartnerRegistrations.length }}</span></h2></div><button class="text-button" (click)="loadAdminPartnerRegistrations()">Refresh ↻</button></div>
         <p class="partner-private-note">Delivery fee and free-delivery threshold values submitted here are requests only. They are not applied to customer orders until KABHI configures and approves them.</p>
         <div class="activation-link-callout" *ngIf="adminActivationUrl"><strong>Secure account activation link · expires in 7 days</strong><a [href]="adminActivationUrl">{{ adminActivationUrl }}</a><small>Send this one-time link to the approved partner using your configured secure contact channel.</small></div>
@@ -1020,7 +1095,7 @@
         </article>
         <p class="muted" *ngIf="!adminPartnerRegistrations.length">No partner registration requests have been submitted.</p>
       </div>
-      <div class="restaurant-management-entry">
+      <div class="restaurant-management-entry" id="admin-restaurants">
         <div><span class="eyebrow">RESTAURANT MANAGEMENT</span><strong>Manage every restaurant and menu from one place.</strong></div>
         <button class="button button-accent" (click)="openAdminRestaurantList()">Open restaurant directory <span>→</span></button>
       </div>
@@ -1037,20 +1112,20 @@
         </div>
         <div class="portal-columns marketing-grid">
           <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">CUSTOMER ACCOUNTS</span><h2>Manage customers</h2></div></div><div class="review-row" *ngFor="let customer of customers"><div><strong>{{ customer.name }}</strong><small>{{ customer.email }} · {{ customer.phone }} · {{ statusLabel(customer.status) }}</small></div><button class="button button-quiet button-small" (click)="updateCustomerStatus(customer)">{{ customer.status === 'ACTIVE' ? 'Suspend' : 'Reactivate' }}</button></div><p class="muted" *ngIf="!customers.length">No customer accounts yet.</p></div>
-          <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">PROMOTIONS</span><h2>Manage offers</h2></div></div><div class="review-row" *ngFor="let promotion of promotions"><div><strong>{{ promotion.title }} · {{ promotion.code }}</strong><small>{{ statusLabel(promotion.active ? 'ACTIVE' : 'SUSPENDED') }}</small></div><button class="button button-quiet button-small" *ngIf="promotion._id" (click)="togglePromotion(promotion)">{{ promotion.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newPromotionCode" placeholder="Promotion code"><input [(ngModel)]="newPromotionTitle" placeholder="Offer title"><input [(ngModel)]="newPromotionDiscount" type="number" min="1" max="100" placeholder="Discount percent"><input [(ngModel)]="newPromotionMinimum" type="number" min="0" placeholder="Minimum order (QAR)"><button class="button button-accent" (click)="createPromotion()">Create promotion</button></div></div>
+          <div class="portal-panel" id="admin-promotions"><div class="panel-heading"><div><span class="eyebrow">PROMOTIONS</span><h2>Manage offers</h2></div></div><div class="review-row" *ngFor="let promotion of promotions"><div><strong>{{ promotion.title }} · {{ promotion.code }}</strong><small>{{ statusLabel(promotion.active ? 'ACTIVE' : 'SUSPENDED') }}</small></div><button class="button button-quiet button-small" *ngIf="promotion._id" (click)="togglePromotion(promotion)">{{ promotion.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newPromotionCode" placeholder="Promotion code"><input [(ngModel)]="newPromotionTitle" placeholder="Offer title"><input [(ngModel)]="newPromotionDiscount" type="number" min="1" max="100" placeholder="Discount percent"><input [(ngModel)]="newPromotionMinimum" type="number" min="0" placeholder="Minimum order (QAR)"><button class="button button-accent" (click)="createPromotion()">Create promotion</button></div></div>
           <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">ADVERTISEMENTS</span><h2>Home banners</h2></div></div><div class="review-row" *ngFor="let advertisement of advertisements"><div><strong>{{ advertisement.title }}</strong><small>{{ statusLabel(advertisement.active ? 'ACTIVE' : 'SUSPENDED') }} · {{ advertisement.demo ? 'Demo' : 'Managed' }}</small></div><button class="button button-quiet button-small" (click)="toggleAdvertisement(advertisement)">{{ advertisement.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newAdvertisementTitle" placeholder="Banner title"><input [(ngModel)]="newAdvertisementDescription" placeholder="Banner description"><button class="button button-accent" (click)="createAdvertisement()">Create sponsored banner</button></div><p class="fine-print">Impressions count actual banner records served; click tracking is not enabled in this MVP.</p></div>
         </div>
-        <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">OPERATIONS</span><h2>Communication log</h2></div></div><p class="demo-callout">Manual WhatsApp test attempts are logged here; order notifications are still demo-only.</p>
+        <div class="portal-panel" id="admin-communications"><div class="panel-heading"><div><span class="eyebrow">OPERATIONS</span><h2>Communication log</h2></div></div><p class="demo-callout">Manual WhatsApp test attempts are logged here; order notifications are still demo-only.</p>
           <div class="log-row" *ngFor="let log of messageLogs"><span>{{ log.template }}</span><small>{{ log.status }} · {{ log.recipient }}</small></div>
           <p class="muted" *ngIf="!messageLogs.length">No messages recorded.</p>
         </div>
       </div>
-      <div class="portal-panel wide-panel"><div class="panel-heading"><div><span class="eyebrow">MONITORING</span><h2>Recent orders</h2></div><span class="muted">{{ allOrders.length }} latest</span></div>
+      <div class="portal-panel wide-panel" id="admin-orders"><div class="panel-heading"><div><span class="eyebrow">MONITORING</span><h2>Recent orders</h2></div><span class="muted">{{ allOrders.length }} latest</span></div>
         <div class="admin-order-row admin-order-manage" *ngFor="let order of allOrders"><div><strong>{{ order.reference }}</strong><small>{{ order.restaurantName }} · {{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</small></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span><strong>{{ money(order.total, order.currency) }}</strong><div class="order-actions"><button class="button button-accent button-small" *ngFor="let action of adminOrderActions(order)" [class.button-outline-danger]="action.status === 'REJECTED'" (click)="adminOrderAction(order, action.status)">{{ action.label }}</button></div></div>
       </div>
-      <div class="portal-panel wide-panel"><div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Recent audit activity</h2></div></div><div class="log-row" *ngFor="let log of auditLogs"><span>{{ log.action }} · {{ log.entity }}</span><small>{{ log.createdAt | date:'short' }}</small></div></div>
+      <div class="portal-panel wide-panel" id="admin-audit"><div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Recent audit activity</h2></div></div><div class="log-row" *ngFor="let log of auditLogs"><span>{{ log.action }} · {{ log.entity }}</span><small>{{ log.createdAt | date:'short' }}</small></div></div>
       <div class="portal-panel wide-panel"><div class="panel-heading"><div><span class="eyebrow">FEEDBACK</span><h2>Customer experience</h2></div></div><div class="metrics-grid"><div class="metric-card"><span>Total feedback</span><strong>{{ feedbackSummary.totalFeedback }}</strong></div><div class="metric-card"><span>Avg overall</span><strong>{{ feedbackSummary.averageOverallRating ? (feedbackSummary.averageOverallRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg food</span><strong>{{ feedbackSummary.averageFoodRating ? (feedbackSummary.averageFoodRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg delivery</span><strong>{{ feedbackSummary.averageDeliveryRating ? (feedbackSummary.averageDeliveryRating | number:'1.1-1') : '—' }}</strong></div></div><div class="log-row" *ngFor="let entry of feedbackEntries.slice(0, 12)"><span>{{ entry.overallRating }}★ · {{ entry.customerContact || 'Verified customer' }}</span><small>{{ entry.comment || 'No comment left' }} · {{ entry.submittedAt | date:'short' }}</small></div><p class="muted" *ngIf="!feedbackEntries.length">No customer feedback has been submitted yet.</p></div>
-      <div class="portal-panel wide-panel"><div class="panel-heading"><div><span class="eyebrow">FINANCE</span><h2>Recent billing transactions</h2></div></div><div class="admin-order-row" *ngFor="let transaction of billingTransactions"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>{{ transaction.currency }} · gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!billingTransactions.length">Billing entries are recorded when completed orders are closed.</p></div>
+      <div class="portal-panel wide-panel" id="admin-billing"><div class="panel-heading"><div><span class="eyebrow">FINANCE</span><h2>Recent billing transactions</h2></div></div><div class="admin-order-row" *ngFor="let transaction of billingTransactions"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>{{ transaction.currency }} · gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!billingTransactions.length">Billing entries are recorded when completed orders are closed.</p></div>
     </section>
 
     <section class="content-section portal admin-portal admin-restaurant-directory" *ngIf="view === 'adminRestaurantList'">
@@ -1186,5 +1261,11 @@
       <div class="map-modal-actions"><button class="button button-quiet" (click)="closeMapPicker()">Cancel</button><button class="button button-dark" [disabled]="!mapSelection || mapLoading || !!mapError" (click)="confirmMapSelection()">Use this location</button></div>
     </section>
   </div>
+  <nav class="mobile-customer-nav" *ngIf="isCustomer" aria-label="Customer navigation">
+    <button type="button" [class.active]="view === 'home'" [attr.aria-current]="view === 'home' ? 'page' : null" (click)="navigateHome()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"></path></svg>Home</button>
+    <button type="button" [class.active]="view === 'home' && search" (click)="focusRestaurantSearch()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>Search</button>
+    <button type="button" [class.active]="view === 'orders' || view === 'track' || view === 'confirmation'" (click)="loadMyOrders()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"></path><path d="M9 8h6M9 12h6M9 16h3"></path></svg>Orders</button>
+    <button type="button" [class.active]="view === 'customerAddresses'" (click)="openCustomerAddressManager()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10.2c0 5-7 10.3-7 10.3S5 15.2 5 10.2a7 7 0 1 1 14 0Z"></path><circle cx="12" cy="10" r="2.2"></circle></svg>Addresses</button>
+  </nav>
   <footer class="footer"><a class="brand" href="/" (click)="$event.preventDefault(); navigateHome()"><img *ngIf="brandLogoData; else footerTextBrand" class="brand-logo" [src]="brandLogoData" alt="KABHI"><ng-template #footerTextBrand><span class="brand-mark">K</span><span>KABHI</span></ng-template></a><span>Good food, from Qatar's own kitchens.</span><nav class="footer-links"><a href="/about" (click)="$event.preventDefault(); openLegalPage('/about')">About KABHI</a><a href="/contact" (click)="$event.preventDefault(); openLegalPage('/contact')">Contact Us</a><a href="/terms/restaurant-partner" (click)="$event.preventDefault(); openLegalPage('/terms/restaurant-partner')">Terms</a><a href="/privacy" (click)="$event.preventDefault(); openLegalPage('/privacy')">Privacy</a><a href="/policies" (click)="$event.preventDefault(); openLegalPage('/policies')">Platform policies</a></nav><span class="footer-currency">QATAR · QAR</span></footer>
 </div>
