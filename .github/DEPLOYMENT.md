@@ -23,7 +23,7 @@ Create these secrets in Secret Manager and add a version to each. Do not put the
 | JWT secret | Long, random, persistent signing secret |
 | OTP signing secret | Independent random secret of at least 32 characters |
 | WhatsApp config encryption key | Independent random key; keep stable so saved credentials remain decryptable |
-| Gemini API key | Private Google AI Studio API key for menu extraction |
+| OpenAI API key | Private OpenAI API key for menu extraction |
 | SMTP username | Authenticated account authorized to send from the configured sender |
 | SMTP password | SMTP credential or provider app password |
 
@@ -44,7 +44,7 @@ In **Settings > Secrets and variables > Actions > Variables**, add:
 | `GCP_JWT_SECRET` | Secret Manager secret ID holding the JWT secret | Yes |
 | `GCP_OTP_SIGNING_SECRET` | Secret Manager secret ID holding the OTP signing secret | Yes |
 | `GCP_WHATSAPP_ENCRYPTION_SECRET` | Secret Manager secret ID holding the WhatsApp encryption key | Yes |
-| `GCP_GEMINI_API_KEY_SECRET` | Secret Manager secret ID holding the Gemini API key | Yes |
+| `GCP_OPENAI_API_KEY_SECRET` | Secret Manager secret ID holding the OpenAI API key | Yes |
 | `GCP_SMTP_USER_SECRET` | Secret Manager secret ID holding the SMTP username | Yes |
 | `GCP_SMTP_PASS_SECRET` | Secret Manager secret ID holding the SMTP password | Yes |
 | `GCP_SMTP_HOST` | SMTP hostname | Yes |

@@ -5,7 +5,9 @@ const yauzl = require("yauzl");
 const MAX_MENU_ROWS = 500;
 const MAX_MENU_ZIP_BYTES = 10 * 1024 * 1024;
 const MAX_MENU_IMAGE_BYTES = 256 * 1024;
+const MAX_AVAILABILITY_WINDOWS = 10;
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const AVAILABILITY_WINDOWS_PATTERN = /^\s*(?:[01]\d|2[0-3]):[0-5]\d\s*-\s*(?:[01]\d|2[0-3]):[0-5]\d\s*(?:;\s*(?:[01]\d|2[0-3]):[0-5]\d\s*-\s*(?:[01]\d|2[0-3]):[0-5]\d\s*)*$/;
 const MENU_HEADERS = [
   "Category",
   "Item Name",
@@ -13,8 +15,50 @@ const MENU_HEADERS = [
   "Price",
   "Availability Start (HH:MM)",
   "Availability End (HH:MM)",
+  "Availability Windows (HH:MM-HH:MM;...)",
   "Image URL (Optional)"
 ];
+
+function validateAvailabilityWindows(input) {
+  if (!Array.isArray(input)) return { error: "Availability windows must be a list of start and end times." };
+  if (input.length > MAX_AVAILABILITY_WINDOWS) {
+    return { error: `Add no more than ${MAX_AVAILABILITY_WINDOWS} availability windows per item.` };
+  }
+  const windows = [];
+  for (const entry of input) {
+    const start = String(entry?.start || "").trim();
+    const end = String(entry?.end || "").trim();
+    if (!start && !end) continue;
+    if (!start || !end) return { error: "Enter both start and end times for each availability window." };
+    if (!TIME_PATTERN.test(start) || !TIME_PATTERN.test(end)) {
+      return { error: "Availability times must use 24-hour HH:MM format." };
+    }
+    if (start === end) return { error: "Availability start and end times cannot be the same." };
+    windows.push({ start, end });
+  }
+
+  const ranges = windows.flatMap(({ start, end }) => {
+    const startMinute = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+    const endMinute = Number(end.slice(0, 2)) * 60 + Number(end.slice(3));
+    return startMinute < endMinute
+      ? [{ start: startMinute, end: endMinute }]
+      : [{ start: startMinute, end: 1440 }, { start: 0, end: endMinute }];
+  }).sort((left, right) => left.start - right.start);
+  if (ranges.some((range, index) => index > 0 && range.start < ranges[index - 1].end)) {
+    return { error: "Availability windows cannot overlap." };
+  }
+  return { windows };
+}
+
+function parseAvailabilityWindows(value) {
+  const text = String(value || "").trim();
+  if (!text) return [];
+  if (!AVAILABILITY_WINDOWS_PATTERN.test(text)) return null;
+  return text.split(";").map((pair) => {
+    const [, start, end] = pair.match(/^\s*((?:[01]\d|2[0-3]):[0-5]\d)\s*-\s*((?:[01]\d|2[0-3]):[0-5]\d)\s*$/);
+    return { start, end };
+  });
+}
 
 function cellText(value, numberFormat = "") {
   if (value === null || value === undefined) return "";
@@ -68,6 +112,7 @@ async function parseMenuFile(file) {
     price: ["price", "priceqar"],
     availabilityStart: ["availabilitystarthhmm", "availabilitystart"],
     availabilityEnd: ["availabilityendhhmm", "availabilityend"],
+    availabilityWindows: ["availabilitywindowshhmmhhmm", "availabilitywindows"],
     imageUrl: ["imageurloptional", "imageurl"],
     itemId: ["itemid"],
     restaurantId: ["restaurantid"]
@@ -93,6 +138,7 @@ async function parseMenuFile(file) {
       price: value("price"),
       availabilityStart: value("availabilityStart"),
       availabilityEnd: value("availabilityEnd"),
+      availabilityWindows: value("availabilityWindows"),
       imageUrl: value("imageUrl"),
       itemId: value("itemId"),
       restaurantId: value("restaurantId")
@@ -128,6 +174,7 @@ function validateMenuRows(inputRows, restaurantId) {
     const imageUrl = String(values.imageUrl ?? values["Image URL"] ?? "").trim();
     const availabilityStart = String(values.availabilityStart ?? values["Availability Start (HH:MM)"] ?? "").trim();
     const availabilityEnd = String(values.availabilityEnd ?? values["Availability End (HH:MM)"] ?? "").trim();
+    const rawAvailabilityWindows = values.availabilityWindows ?? values["Availability Windows (HH:MM-HH:MM;...)"];
     const customizationOptions = String(values.customizationOptions ?? values["Customization Options"] ?? "").trim();
     const price = rawPrice === "" || rawPrice === null || rawPrice === undefined ? NaN : Number(rawPrice);
     const discountPrice = rawDiscount === "" || rawDiscount === null || rawDiscount === undefined
@@ -156,13 +203,21 @@ function validateMenuRows(inputRows, restaurantId) {
     }
     if (foodType && !foodTypeMap[foodType]) errors.push("Food Type must be Vegetarian, Non-Vegetarian, or Vegan.");
     if (availabilityText && !availabilityMap[availabilityText]) errors.push("Availability must be Available or Unavailable.");
-    if ((availabilityStart && !availabilityEnd) || (!availabilityStart && availabilityEnd)) {
-      errors.push("Enter both availability start and end times, or leave both blank.");
+    let availabilityWindows;
+    if (Array.isArray(rawAvailabilityWindows) && rawAvailabilityWindows.length) {
+      availabilityWindows = rawAvailabilityWindows;
+    } else if (String(rawAvailabilityWindows || "").trim()) {
+      availabilityWindows = parseAvailabilityWindows(rawAvailabilityWindows);
+      if (!availabilityWindows) errors.push("Availability windows must use HH:MM-HH:MM pairs separated by semicolons.");
+    } else if (availabilityStart || availabilityEnd) {
+      availabilityWindows = [{ start: availabilityStart, end: availabilityEnd }];
+    } else {
+      availabilityWindows = [];
     }
-    if ((availabilityStart && !TIME_PATTERN.test(availabilityStart)) || (availabilityEnd && !TIME_PATTERN.test(availabilityEnd))) {
-      errors.push("Availability times must use 24-hour HH:MM format.");
-    } else if (availabilityStart && availabilityEnd && availabilityStart === availabilityEnd) {
-      errors.push("Availability start and end times cannot be the same.");
+    if (availabilityWindows) {
+      const checkedWindows = validateAvailabilityWindows(availabilityWindows);
+      if (checkedWindows.error) errors.push(checkedWindows.error);
+      else availabilityWindows = checkedWindows.windows;
     }
     if (preparationMinutes !== null && (!Number.isInteger(preparationMinutes) || preparationMinutes < 1 || preparationMinutes > 720)) {
       errors.push("Preparation Time must be a whole number from 1 to 720 minutes.");
@@ -203,8 +258,9 @@ function validateMenuRows(inputRows, restaurantId) {
       foodType: foodTypeMap[foodType] || "",
       preparationMinutes,
       availability: availabilityMap[availabilityText] || "AVAILABLE",
-      availabilityStart,
-      availabilityEnd,
+      availabilityWindows: availabilityWindows || [],
+      availabilityStart: availabilityWindows?.[0]?.start || "",
+      availabilityEnd: availabilityWindows?.[0]?.end || "",
       imageUrl,
       customizationOptions,
       errors
@@ -214,10 +270,12 @@ function validateMenuRows(inputRows, restaurantId) {
 }
 
 function isMenuItemWithinAvailability(item, now = new Date()) {
-  const start = String(item.availabilityStart || "");
-  const end = String(item.availabilityEnd || "");
-  if (!start && !end) return true;
-  if (!TIME_PATTERN.test(start) || !TIME_PATTERN.test(end) || start === end) return false;
+  const windows = Array.isArray(item.availabilityWindows) && item.availabilityWindows.length
+    ? item.availabilityWindows
+    : item.availabilityStart || item.availabilityEnd
+      ? [{ start: item.availabilityStart, end: item.availabilityEnd }]
+      : [];
+  if (!windows.length) return true;
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Qatar",
     hour: "2-digit",
@@ -226,9 +284,12 @@ function isMenuItemWithinAvailability(item, now = new Date()) {
   }).formatToParts(now);
   const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
   const current = `${values.hour}:${values.minute}`;
-  return start < end
-    ? current >= start && current < end
-    : current >= start || current < end;
+  return windows.some(({ start, end }) => {
+    if (!TIME_PATTERN.test(start) || !TIME_PATTERN.test(end) || start === end) return false;
+    return start < end
+      ? current >= start && current < end
+      : current >= start || current < end;
+  });
 }
 
 function csvCell(value) {
@@ -297,10 +358,12 @@ module.exports = {
   MAX_MENU_ROWS,
   MAX_MENU_ZIP_BYTES,
   MAX_MENU_IMAGE_BYTES,
+  MAX_AVAILABILITY_WINDOWS,
   MENU_HEADERS,
   parseMenuFile,
   parseImageArchive,
   validateMenuRows,
+  validateAvailabilityWindows,
   isMenuItemWithinAvailability,
   rowsToCsv
 };

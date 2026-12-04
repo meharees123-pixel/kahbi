@@ -109,11 +109,17 @@ interface MenuItem {
   customizationOptions?: string;
   availabilityStart?: string;
   availabilityEnd?: string;
+  availabilityWindows?: AvailabilityWindow[];
   preparationMinutes?: number;
   availability: string;
   approvalStatus?: string;
   bestSeller: boolean;
   chefRecommended: boolean;
+}
+
+interface AvailabilityWindow {
+  start: string;
+  end: string;
 }
 
 interface CustomerCart {
@@ -135,6 +141,7 @@ interface BulkMenuRow {
   availability: string;
   availabilityStart: string;
   availabilityEnd: string;
+  availabilityWindows: AvailabilityWindow[];
   imageUrl: string;
   customizationOptions: string;
   errors: string[];
@@ -149,6 +156,7 @@ interface MenuUploadDraft {
   sizeOrPortion: string;
   description: string;
   price: number | string;
+  availabilityWindows: AvailabilityWindow[];
   warnings: string[];
   status: 'READY' | 'SAVING' | 'SAVED';
   error?: string;
@@ -474,6 +482,9 @@ export class AppComponent implements OnInit, OnDestroy {
   completedRestaurantOrdersTotalPages = 0;
   completedRestaurantOrdersLoading = false;
   restaurantMenu: MenuItem[] = [];
+  menuItemAvailabilitySaving: Record<string, boolean> = {};
+  restaurantServiceRadiusMeters = 5000;
+  restaurantServiceRadiusSaving = false;
   restaurantPaymentMethods: string[] = ['CASH_TO_RESTAURANT'];
   restaurantPaymentMethodsSaving = false;
   countdownNow = Date.now();
@@ -679,6 +690,7 @@ export class AppComponent implements OnInit, OnDestroy {
   newItemCategory = '';
   newItemPrice = 0;
   newItemDescription = '';
+  newItemAvailabilityWindows: AvailabilityWindow[] = [];
   menuUploadLoading = false;
   menuUploadStatus = '';
   menuUploadDrafts: MenuUploadDraft[] = [];
@@ -716,7 +728,8 @@ export class AppComponent implements OnInit, OnDestroy {
   newAdminRestaurantEmail = '';
   newAdminRestaurantLatitude: number | null = null;
   newAdminRestaurantLongitude: number | null = null;
-  newAdminRestaurantRadiusKm = 5;
+  newAdminRestaurantRadiusMeters = 5000;
+  adminRestaurantServiceRadiusMeters = 5000;
   adminRestaurantImageDraft = '';
   adminMenuImageDrafts: Record<string, string> = {};
   newAdminItemName = '';
@@ -2835,10 +2848,10 @@ export class AppComponent implements OnInit, OnDestroy {
       this.requestCustomerOtp('LOGIN');
       return;
     }
-    this.http.post<{ token: string; user: User }>(`${this.api}/auth/login`, {
+    const endpoint = this.loginPortal === 'RESTAURANT' ? '/auth/restaurant/login' : '/auth/admin/login';
+    this.http.post<{ token: string; user: User }>(`${this.api}${endpoint}`, {
       identifier: this.authEmail,
-      password: this.authPassword,
-      portal: this.loginPortal
+      password: this.authPassword
     }).subscribe({
       next: ({ token, user }) => {
         this.loading = false;
@@ -3471,13 +3484,14 @@ export class AppComponent implements OnInit, OnDestroy {
     this.http.get<{ restaurant: Restaurant }>(`${this.api}/restaurant/me`, { headers: this.headers() }).subscribe({
       next: ({ restaurant }) => {
         this.selectedRestaurant = restaurant;
+        this.restaurantServiceRadiusMeters = (restaurant.serviceRadiusKm ?? 5) * 1000;
         this.restaurantPaymentMethods = restaurant.paymentMethods?.length
           ? [...restaurant.paymentMethods]
           : ['CASH_TO_RESTAURANT'];
         this.loadRestaurantOrders();
         if (this.restaurantOrderTab === 'completed') this.loadCompletedRestaurantOrders(this.completedRestaurantOrdersPage);
         this.http.get<{ items: MenuItem[] }>(`${this.api}/restaurant/menu`, { headers: this.headers() }).subscribe({
-          next: ({ items }) => (this.restaurantMenu = items),
+          next: ({ items }) => (this.restaurantMenu = items.map((item) => this.ensureMenuItemAvailabilityWindows(item))),
           error: (error) => this.showError(error)
         });
         this.http.get<{ transactions: BillingRecord[] }>(`${this.api}/restaurant/billing`, { headers: this.headers() }).subscribe({
@@ -3594,9 +3608,82 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  saveRestaurantServiceRadius(): void {
+    if (!this.selectedRestaurant || this.restaurantServiceRadiusSaving) return;
+    if (!Number.isFinite(this.restaurantServiceRadiusMeters) ||
+        this.restaurantServiceRadiusMeters < 500 || this.restaurantServiceRadiusMeters > 100000) {
+      this.error = 'Enter a delivery radius between 500 and 100,000 meters.';
+      return;
+    }
+    this.restaurantServiceRadiusSaving = true;
+    this.http.patch<{ restaurant: Restaurant }>(`${this.api}/restaurant/me`, {
+      serviceRadiusKm: this.restaurantServiceRadiusMeters / 1000
+    }, { headers: this.headers() }).pipe(finalize(() => {
+      this.restaurantServiceRadiusSaving = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: ({ restaurant }) => {
+        this.selectedRestaurant = restaurant;
+        this.restaurantServiceRadiusMeters = (restaurant.serviceRadiusKm ?? 5) * 1000;
+        this.error = '';
+        this.notice = 'Delivery radius updated.';
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
   changeItemAvailability(item: MenuItem, availability: string): void {
-    this.http.patch(`${this.api}/restaurant/menu/${item._id}`, { availability }, { headers: this.headers() }).subscribe({
+    if (this.menuItemAvailabilitySaving[item._id]) return;
+    this.menuItemAvailabilitySaving[item._id] = true;
+    this.http.patch(`${this.api}/restaurant/menu/${item._id}`, { availability }, { headers: this.headers() }).pipe(
+      finalize(() => {
+        delete this.menuItemAvailabilitySaving[item._id];
+        this.changeDetector.markForCheck();
+      })
+    ).subscribe({
       next: () => this.loadRestaurantPortal(),
+      error: (error) => this.showError(error)
+    });
+  }
+
+  private ensureMenuItemAvailabilityWindows(item: MenuItem): MenuItem {
+    if (!Array.isArray(item.availabilityWindows) || !item.availabilityWindows.length) {
+      item.availabilityWindows = item.availabilityStart && item.availabilityEnd
+        ? [{ start: item.availabilityStart, end: item.availabilityEnd }]
+        : [];
+    }
+    return item;
+  }
+
+  menuAvailabilityLabel(item: MenuItem): string {
+    const windows = item.availabilityWindows?.length
+      ? item.availabilityWindows
+      : item.availabilityStart && item.availabilityEnd
+        ? [{ start: item.availabilityStart, end: item.availabilityEnd }]
+        : [];
+    return windows.length
+      ? `Available ${windows.map(({ start, end }) => `${start}–${end}`).join(', ')} Qatar time`
+      : '';
+  }
+
+  addAvailabilityWindow(windows: AvailabilityWindow[]): void {
+    if (windows.length < 10) windows.push({ start: '', end: '' });
+  }
+
+  removeAvailabilityWindow(windows: AvailabilityWindow[], index: number): void {
+    windows.splice(index, 1);
+  }
+
+  saveMenuItemAvailabilityWindows(item: MenuItem): void {
+    this.http.patch<{ item: MenuItem }>(`${this.api}/restaurant/menu/${item._id}`, {
+      availabilityWindows: item.availabilityWindows || []
+    }, { headers: this.headers() }).subscribe({
+      next: ({ item: updatedItem }) => {
+        this.restaurantMenu = this.restaurantMenu.map((entry) =>
+          entry._id === updatedItem._id ? this.ensureMenuItemAvailabilityWindows(updatedItem) : entry
+        );
+        this.notice = 'Menu item availability times saved.';
+      },
       error: (error) => this.showError(error)
     });
   }
@@ -3825,10 +3912,11 @@ export class AppComponent implements OnInit, OnDestroy {
         }>(`${this.api}/restaurant/menu/extract`, body, { headers: this.headers() }));
         this.addMenuUploadDrafts(result.extracted_items.map((item) => ({
           category: '',
-          name: item.item_name,
+          name: item.item_name.replace(/^\s*\d{1,4}\s*[.)\-:]\s*/, '').trim(),
           sizeOrPortion: item.size_or_portion || '',
           description: '',
           price: item.price ?? '',
+          availabilityWindows: [],
           warnings: [
             `Extracted from ${file.name}; check all fields against the original file.`,
             'Category was not extracted; enter a category.',
@@ -3861,6 +3949,7 @@ export class AppComponent implements OnInit, OnDestroy {
     sizeOrPortion?: string;
     description: string;
     price: number | string;
+    availabilityWindows: AvailabilityWindow[];
     warnings?: string[];
   }>): void {
     const remaining = Math.max(0, 500 - this.menuUploadDrafts.length);
@@ -3872,6 +3961,7 @@ export class AppComponent implements OnInit, OnDestroy {
       sizeOrPortion: row.sizeOrPortion || '',
       description: row.description || '',
       price: row.price ?? '',
+      availabilityWindows: row.availabilityWindows,
       warnings: row.warnings || [],
       status: 'READY' as const
     })));
@@ -3897,7 +3987,29 @@ export class AppComponent implements OnInit, OnDestroy {
     if (draft.category.trim().length > 80) return 'Category must be 80 characters or fewer.';
     if (!Number.isFinite(price) || price <= 0 || price > 100000) return 'Enter a price greater than 0 and no more than 100,000 QAR.';
     if (draft.description.length > 1000) return 'Description must be 1,000 characters or fewer.';
+    const availabilityError = this.availabilityWindowsError(draft.availabilityWindows);
+    if (availabilityError) return availabilityError;
     return '';
+  }
+
+  private availabilityWindowsError(windows: AvailabilityWindow[]): string {
+    if (windows.length > 10) return 'Add no more than 10 availability windows per item.';
+    const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
+    for (const window of windows) {
+      if (!window.start || !window.end) return 'Enter both start and end times for each availability window.';
+      if (!validTime.test(window.start) || !validTime.test(window.end)) return 'Availability times must use 24-hour HH:MM format.';
+      if (window.start === window.end) return 'Availability start and end times cannot be the same.';
+    }
+    const ranges = windows.flatMap(({ start, end }) => {
+      const startMinute = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+      const endMinute = Number(end.slice(0, 2)) * 60 + Number(end.slice(3));
+      return startMinute < endMinute
+        ? [{ start: startMinute, end: endMinute }]
+        : [{ start: startMinute, end: 1440 }, { start: 0, end: endMinute }];
+    }).sort((left, right) => left.start - right.start);
+    return ranges.some((range, index) => index > 0 && range.start < ranges[index - 1].end)
+      ? 'Availability windows cannot overlap.'
+      : '';
   }
 
   private async createMenuItemFromDraft(draft: MenuUploadDraft): Promise<void> {
@@ -3908,7 +4020,8 @@ export class AppComponent implements OnInit, OnDestroy {
       category: draft.category.trim(),
       price: Number(draft.price),
       description: draft.description.trim(),
-      customizationOptions: draft.sizeOrPortion.trim() ? `Size/portion: ${draft.sizeOrPortion.trim()}` : ''
+      customizationOptions: draft.sizeOrPortion.trim() ? `Size/portion: ${draft.sizeOrPortion.trim()}` : '',
+      availabilityWindows: draft.availabilityWindows
     }, { headers: this.headers() }));
     draft.status = 'SAVED';
     draft.error = result.item.approvalStatus === 'PENDING_REVIEW'
@@ -3972,13 +4085,15 @@ export class AppComponent implements OnInit, OnDestroy {
       name: this.newItemName,
       category: this.newItemCategory,
       price: this.newItemPrice,
-      description: this.newItemDescription
+      description: this.newItemDescription,
+      availabilityWindows: this.newItemAvailabilityWindows
     }, { headers: this.headers() }).subscribe({
       next: ({ item }) => {
         this.newItemName = '';
         this.newItemCategory = '';
         this.newItemPrice = 0;
         this.newItemDescription = '';
+        this.newItemAvailabilityWindows = [];
         this.notice = item.approvalStatus === 'PENDING_REVIEW'
           ? `${item.name} was submitted and is hidden from customers until Admin approval.`
           : `${item.name} was added to the menu.`;
@@ -4065,10 +4180,8 @@ export class AppComponent implements OnInit, OnDestroy {
       if (row.description.length > 1000) errors.push('Item Description must be 1,000 characters or fewer.');
       if (row.itemId.length > 100) errors.push('Item ID must be 100 characters or fewer.');
       if (row.customizationOptions.length > 1000) errors.push('Customization Options must be 1,000 characters or fewer.');
-      if ((row.availabilityStart && !row.availabilityEnd) || (!row.availabilityStart && row.availabilityEnd)) errors.push('Enter both availability start and end times, or leave both blank.');
-      if ((row.availabilityStart && !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.availabilityStart)) ||
-          (row.availabilityEnd && !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.availabilityEnd))) errors.push('Availability times must use 24-hour HH:MM format.');
-      if (row.availabilityStart && row.availabilityEnd && row.availabilityStart === row.availabilityEnd) errors.push('Availability start and end times cannot be the same.');
+      const availabilityError = this.availabilityWindowsError(row.availabilityWindows || []);
+      if (availabilityError) errors.push(availabilityError);
       if (row.imageUrl.trim()) {
         try {
           if (new URL(row.imageUrl).protocol !== 'https:') errors.push('Image URL must use HTTPS.');
@@ -4114,6 +4227,7 @@ export class AppComponent implements OnInit, OnDestroy {
       availability: 'AVAILABLE',
       availabilityStart: '',
       availabilityEnd: '',
+      availabilityWindows: [],
       imageUrl: '',
       customizationOptions: '',
       errors: [],
@@ -4283,8 +4397,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   createAdminRestaurant(): void {
     if (this.newAdminRestaurantLatitude === null || this.newAdminRestaurantLongitude === null ||
-        !Number.isFinite(this.newAdminRestaurantRadiusKm) || this.newAdminRestaurantRadiusKm < 0.5 || this.newAdminRestaurantRadiusKm > 100) {
-      this.error = 'Choose the restaurant location on the map and enter a delivery radius from 0.5 to 100 km.';
+        !Number.isFinite(this.newAdminRestaurantRadiusMeters) || this.newAdminRestaurantRadiusMeters < 500 || this.newAdminRestaurantRadiusMeters > 100000) {
+      this.error = 'Choose the restaurant location on the map and enter a delivery radius from 500 to 100,000 meters.';
       return;
     }
     this.http.post<{ restaurant: Restaurant }>(`${this.api}/admin/restaurants`, {
@@ -4296,7 +4410,7 @@ export class AppComponent implements OnInit, OnDestroy {
       email: this.newAdminRestaurantEmail,
       latitude: this.newAdminRestaurantLatitude,
       longitude: this.newAdminRestaurantLongitude,
-      serviceRadiusKm: this.newAdminRestaurantRadiusKm
+      serviceRadiusKm: this.newAdminRestaurantRadiusMeters / 1000
     }, { headers: this.headers() }).subscribe({
       next: ({ restaurant }) => {
         this.newAdminRestaurantName = '';
@@ -4307,8 +4421,9 @@ export class AppComponent implements OnInit, OnDestroy {
         this.newAdminRestaurantEmail = '';
         this.newAdminRestaurantLatitude = null;
         this.newAdminRestaurantLongitude = null;
-        this.newAdminRestaurantRadiusKm = 5;
+        this.newAdminRestaurantRadiusMeters = 5000;
         this.adminRestaurant = restaurant;
+        this.adminRestaurantServiceRadiusMeters = (restaurant.serviceRadiusKm ?? 5) * 1000;
         this.adminRestaurantTab = 'details';
         this.adminRestaurantOrders = [];
         this.adminRestaurantOrdersPage = 1;
@@ -4340,6 +4455,7 @@ export class AppComponent implements OnInit, OnDestroy {
         if (this.adminRestaurant) {
           this.adminRestaurant = restaurants.find((restaurant) => restaurant._id === this.adminRestaurant?._id) || null;
           this.adminCuisineDraft = this.adminRestaurant?.cuisine.join(', ') || '';
+          this.adminRestaurantServiceRadiusMeters = (this.adminRestaurant?.serviceRadiusKm ?? 5) * 1000;
         }
       },
       error: (error) => this.showError(error)
@@ -4349,6 +4465,7 @@ export class AppComponent implements OnInit, OnDestroy {
   selectAdminRestaurant(id: string): void {
     this.adminRestaurant = this.adminRestaurants.find((restaurant) => restaurant._id === id) || null;
     this.adminCuisineDraft = this.adminRestaurant?.cuisine.join(', ') || '';
+    this.adminRestaurantServiceRadiusMeters = (this.adminRestaurant?.serviceRadiusKm ?? 5) * 1000;
     this.adminRestaurantTab = 'details';
     this.adminRestaurantOrders = [];
     this.adminRestaurantOrdersPage = 1;
@@ -4408,6 +4525,11 @@ export class AppComponent implements OnInit, OnDestroy {
   saveAdminRestaurant(): void {
     if (!this.adminRestaurant) return;
     const restaurant = this.adminRestaurant;
+    if (!Number.isFinite(this.adminRestaurantServiceRadiusMeters) ||
+        this.adminRestaurantServiceRadiusMeters < 500 || this.adminRestaurantServiceRadiusMeters > 100000) {
+      this.error = 'Enter a delivery radius between 500 and 100,000 meters.';
+      return;
+    }
     this.http.patch<{ restaurant: Restaurant }>(`${this.api}/admin/restaurants/${restaurant._id}`, {
       name: restaurant.name,
       cuisine: this.adminCuisineDraft,
@@ -4420,10 +4542,11 @@ export class AppComponent implements OnInit, OnDestroy {
       availability: restaurant.availability,
       latitude: restaurant.latitude,
       longitude: restaurant.longitude,
-      serviceRadiusKm: restaurant.serviceRadiusKm
+      serviceRadiusKm: this.adminRestaurantServiceRadiusMeters / 1000
     }, { headers: this.headers() }).subscribe({
       next: ({ restaurant: updated }) => {
         this.adminRestaurant = updated;
+        this.adminRestaurantServiceRadiusMeters = (updated.serviceRadiusKm ?? 5) * 1000;
         this.adminCuisineDraft = updated.cuisine.join(', ');
         this.adminRestaurants = this.adminRestaurants.map((entry) => entry._id === updated._id ? updated : entry);
         this.notice = `${updated.name} details saved.`;

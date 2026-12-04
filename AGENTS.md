@@ -27,7 +27,7 @@ KABHI is a Qatar-focused multi-restaurant food-ordering marketplace MVP built wi
 * `server/src/firebase-auth.js`: Verifies Firebase ID tokens using `firebase-admin` without requiring private service-account keys.
 * `server/src/email-notifications.js` & `email-templates.js`: Transactional email outbox queue with unique SHA-256 event keys, locking worker, and exponential backoff retry.
 * `server/src/bulk-menu.js`: XLSX and CSV menu file parser, time window validator, and ZIP image archive reader.
-* `server/src/menu-extractor.js`: Gemini AI (`@google/genai`) menu extraction from images, PDFs, DOCX, and spreadsheets.
+* `server/src/menu-extractor.js`: OpenAI Responses API menu extraction from images, PDFs, DOCX, and spreadsheets.
 * `server/src/images.js`: Strict validation of base64 JPEG, PNG, and WebP images (max 256 KB after compression).
 * `server/src/partner-registration.js`: Validation for public partner registration in Qatar (`KBR-YYYY-ID`).
 * `server/src/customer-terms.js`: Versioned customer terms verification during order checkout.
@@ -78,4 +78,3 @@ RESTAURANT_PENDING ──┬─> ACCEPTED ─────────┬─> PRE
 2. **Server is the authority:** Never trust client-provided totals, delivery validation, or role claims. All business constraints must be enforced in Express route handlers and service functions.
 3. **Preserve auditability:** Whenever mutating orders, partner registrations, restaurants, or billing, log the action using `writeAudit()`.
 4. **Keep changes minimal and focused:** Avoid refactoring unrelated files or dependencies. Protect existing MongoDB schemas and ensure backward compatibility.
-

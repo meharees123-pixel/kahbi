@@ -26,12 +26,12 @@ const {
   customerNeedsTermsAcceptance,
   validateOrderTermsAcknowledgement
 } = require("./customer-terms");
-const { writeAudit, logNotification, changeOrderStatus, restaurantAcceptanceSlaMs } = require("./services");
+const { writeAudit, changeOrderStatus, restaurantAcceptanceSlaMs } = require("./services");
 const { emailNotifications } = require("./email-notifications");
 const { PAYMENT_METHODS, validatePartnerRegistration } = require("./partner-registration");
 const {
   MENU_HEADERS, parseMenuFile, parseImageArchive, validateMenuRows,
-  isMenuItemWithinAvailability, rowsToCsv
+  validateAvailabilityWindows, isMenuItemWithinAvailability, rowsToCsv
 } = require("./bulk-menu");
 const {
   normalizeWhatsappPhone,
@@ -39,6 +39,7 @@ const {
 } = require("./whatsapp");
 const { recoveryOtpTtlMs, validNewPassword, restaurantRecoveryStatus } = require("./restaurant-recovery");
 const { verifyFirebasePhoneToken } = require("./firebase-auth");
+const { sendOrderWhatsappMessages } = require("./whatsapp-twilio");
 const {
   customerAuthMethodAllowed,
   createCustomerPhoneBypassService,
@@ -60,22 +61,6 @@ const app = express();
 const secret = process.env.JWT_SECRET || "local-development-secret-change-before-deploy";
 const currency = process.env.CURRENCY || "QAR";
 const apiOrigin = process.env.CLIENT_ORIGIN || "http://localhost:4200";
-const apiOrigins = apiOrigin.split(",").map((origin) => origin.trim()).filter(Boolean);
-if (process.env.NODE_ENV !== "production") {
-  for (const origin of [...apiOrigins]) {
-    try {
-      const parsed = new URL(origin);
-      if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
-        const alternateHost = parsed.hostname === "localhost" ? "127.0.0.1" : "localhost";
-        parsed.hostname = alternateHost;
-        const alternateOrigin = parsed.origin;
-        if (!apiOrigins.includes(alternateOrigin)) apiOrigins.push(alternateOrigin);
-      }
-    } catch {
-      // Invalid configured origins are left unmatched by the CORS allowlist.
-    }
-  }
-}
 const partnerTermsVersion = "2026-10-v1";
 const restaurantRoles = ["RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"];
 const adminNotificationEmail = () => process.env.ADMIN_NOTIFICATION_EMAIL || "kabhioffical92@gmail.com";
@@ -98,6 +83,7 @@ const RESTAURANT_FIELD_LABELS = {
   category: "Category",
   paymentMethods: "Payment methods",
   availability: "Availability",
+  availabilityWindows: "Availability windows",
   status: "Status",
   imageData: "Restaurant image"
 };
@@ -115,7 +101,7 @@ const MENU_FIELD_LABELS = {
 };
 
 app.use(helmet());
-app.use(cors({ origin: apiOrigins }));
+app.use(cors());
 app.use(express.json({ limit: "4mb" }));
 app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 const customerPhoneAuthRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
@@ -1083,9 +1069,8 @@ app.post("/api/auth/restaurant-recovery/password/reset", restaurantRecoveryVerif
   res.json({ message: "Your password has been reset successfully. Please log in with your new password." });
 }));
 
-app.post("/api/auth/login", asyncRoute(async (req, res) => {
+async function loginToPortal(req, res, portal) {
   const identifier = String(req.body.identifier || req.body.email || "").trim();
-  const portal = String(req.body.portal || "").toUpperCase();
   let user = await User.findOne({ email: identifier.toLowerCase() }).select("+passwordHash");
   if (!user && portal === "RESTAURANT") {
     const phone = normalizeWhatsappPhone(identifier);
@@ -1106,18 +1091,17 @@ app.post("/api/auth/login", asyncRoute(async (req, res) => {
       return res.status(403).json({ error: "This restaurant account is suspended or unavailable." });
     }
   }
-  if (portal && !["CUSTOMER", "RESTAURANT", "ADMIN"].includes(portal)) {
-    return res.status(400).json({ error: "Choose a valid sign-in portal." });
-  }
-  const roleMatchesPortal = !portal ||
-    (portal === "CUSTOMER" && user.role === "CUSTOMER") ||
-    (portal === "RESTAURANT" && user.role.startsWith("RESTAURANT_")) ||
-    (portal === "ADMIN" && ["ADMIN", "SUPER_ADMIN"].includes(user.role));
+  const roleMatchesPortal = portal === "RESTAURANT"
+    ? user.role.startsWith("RESTAURANT_")
+    : ["ADMIN", "SUPER_ADMIN"].includes(user.role);
   if (!roleMatchesPortal) return res.status(403).json({ error: "This account cannot sign in through the selected portal." });
   if (user.status !== "ACTIVE") return res.status(403).json({ error: "This account has been suspended or deactivated." });
   await writeAudit({ user, action: "LOGIN", entity: "User", entityId: user._id });
   res.json({ token: issueToken(user), user: publicUser(user) });
-}));
+}
+
+app.post("/api/auth/restaurant/login", asyncRoute(async (req, res) => loginToPortal(req, res, "RESTAURANT")));
+app.post("/api/auth/admin/login", asyncRoute(async (req, res) => loginToPortal(req, res, "ADMIN")));
 
 app.get("/api/auth/me", auth(), (req, res) => res.json({ user: publicUser(req.user) }));
 
@@ -1134,7 +1118,7 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
       active: true,
       availability: "AVAILABLE",
       $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
-    }).select("restaurantId availabilityStart availabilityEnd").lean();
+    }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean();
     const matchingRestaurantIds = [...new Set(matchingItems
       .filter(isMenuItemWithinAvailability)
       .map((item) => String(item.restaurantId)))];
@@ -1155,7 +1139,7 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
       active: true,
       availability: "AVAILABLE",
       $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
-    }).select("restaurantId availabilityStart availabilityEnd").lean()
+    }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean()
     : [];
   const partnerRestaurantsWithMenus = new Set(partnerMenuItems
     .filter(isMenuItemWithinAvailability)
@@ -1806,8 +1790,7 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     await promotion.save();
   }
   await writeAudit({ user: signedCustomer, action: "ORDER_CREATED", entity: "Order", entityId: order._id, details: { reference, restaurantId: restaurant._id, total } });
-  await logNotification(order, "NEW_ORDER_RESTAURANT", restaurant.whatsapp || restaurant.phone);
-  await logNotification(order, "ORDER_CREATED_CUSTOMER", signedCustomer.phone);
+  await sendOrderWhatsappMessages(order, restaurant, { MessageLogModel: MessageLog });
   publishOrderStatusEvent(order, "", "ORDER_CREATED");
   res.status(201).json({ order: await orderWithRestaurantDetails(order) });
 }));
@@ -1933,8 +1916,8 @@ app.patch("/api/restaurant/me", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MA
     || (latitude !== null && (!isValidCoordinate(latitude, -90, 90) || !isValidCoordinate(longitude, -180, 180)))) {
     return res.status(400).json({ error: "Provide both valid map coordinates, or leave both blank." });
   }
-  if (typeof updates.serviceRadiusKm !== "undefined" && (updates.serviceRadiusKm < 1 || updates.serviceRadiusKm > 250)) {
-    return res.status(400).json({ error: "Service radius must be between 1 and 250 km." });
+  if (typeof updates.serviceRadiusKm !== "undefined" && !isValidServiceRadius(updates.serviceRadiusKm)) {
+    return res.status(400).json({ error: "Service radius must be between 0.5 and 100 km." });
   }
   if (typeof updates.preparationMinutes !== "undefined" && (updates.preparationMinutes < 1 || updates.preparationMinutes > 600)) {
     return res.status(400).json({ error: "Preparation time must be between 1 and 600 minutes." });
@@ -2133,6 +2116,17 @@ app.patch("/api/restaurant/menu/:id", auth(), roles(...restaurantRoles), asyncRo
     }
     updates.availability = availability;
   }
+  if (Object.hasOwn(req.body, "availabilityWindows") ||
+      Object.hasOwn(req.body, "availabilityStart") || Object.hasOwn(req.body, "availabilityEnd")) {
+    const rawWindows = Object.hasOwn(req.body, "availabilityWindows")
+      ? req.body.availabilityWindows
+      : [{ start: req.body.availabilityStart || "", end: req.body.availabilityEnd || "" }];
+    const checkedWindows = validateAvailabilityWindows(rawWindows);
+    if (checkedWindows.error) return res.status(400).json({ error: checkedWindows.error });
+    updates.availabilityWindows = checkedWindows.windows;
+    updates.availabilityStart = checkedWindows.windows[0]?.start || "";
+    updates.availabilityEnd = checkedWindows.windows[0]?.end || "";
+  }
   if (Object.hasOwn(req.body, "active")) {
     if (typeof req.body.active !== "boolean") return res.status(400).json({ error: "An active true/false value is required." });
     updates.active = req.body.active;
@@ -2230,6 +2224,13 @@ app.post("/api/restaurant/menu", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_M
   if (customizationOptions.length > 1000) return res.status(400).json({ error: "Customization Options must be 1,000 characters or fewer." });
   const image = Object.hasOwn(req.body, "imageData") ? validateImageDataUrl(req.body.imageData) : null;
   if (image?.error) return res.status(400).json({ error: image.error });
+  const rawWindows = Object.hasOwn(req.body, "availabilityWindows")
+    ? req.body.availabilityWindows
+    : Object.hasOwn(req.body, "availabilityStart") || Object.hasOwn(req.body, "availabilityEnd")
+      ? [{ start: req.body.availabilityStart || "", end: req.body.availabilityEnd || "" }]
+      : [];
+  const checkedWindows = validateAvailabilityWindows(rawWindows);
+  if (checkedWindows.error) return res.status(400).json({ error: checkedWindows.error });
   const partnerRegistration = await RestaurantRegistration.exists({ restaurantId: restaurant._id, status: "APPROVED" });
   const item = await MenuItem.create({
     restaurantId: restaurant._id,
@@ -2238,6 +2239,9 @@ app.post("/api/restaurant/menu", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_M
     description: String(description || ""),
     customizationOptions,
     price: roundMoney(Number(price)),
+    availabilityWindows: checkedWindows.windows,
+    availabilityStart: checkedWindows.windows[0]?.start || "",
+    availabilityEnd: checkedWindows.windows[0]?.end || "",
     currency,
     imageData: image?.imageData || "",
     approvalStatus: partnerRegistration ? "PENDING_REVIEW" : "APPROVED"
@@ -2315,7 +2319,7 @@ app.post(
     const checked = validateMenuRows(parsed.rows.map(({ rowNumber, values }) => ({ ...values, rowNumber })), restaurant._id);
     if (checked.error) return res.status(400).json({ error: checked.error });
     const existingItems = await MenuItem.find({ restaurantId: restaurant._id })
-      .select("_id itemCode name category approvalStatus active description price discountPrice foodType preparationMinutes availability availabilityStart availabilityEnd imageUrl customizationOptions")
+      .select("_id itemCode name category approvalStatus active description price discountPrice foodType preparationMinutes availability availabilityWindows availabilityStart availabilityEnd imageUrl customizationOptions")
       .lean();
     const rows = checked.rows.map((row) => {
       const match = row.errors.length ? null : findBulkMenuMatch(existingItems, row);
@@ -2385,6 +2389,7 @@ app.post("/api/restaurant/menu/bulk/import", auth(), roles("RESTAURANT_OWNER", "
       foodType: row.foodType,
       preparationMinutes: row.preparationMinutes || 15,
       availability: row.availability,
+      availabilityWindows: row.availabilityWindows,
       availabilityStart: row.availabilityStart,
       availabilityEnd: row.availabilityEnd,
       imageUrl: row.imageUrl,

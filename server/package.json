@@ -10,7 +10,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@google/genai": "^2.31.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -25,6 +24,7 @@
     "multer": "^2.4.0",
     "nodemailer": "^10.3.0",
     "redis": "^5.12.1",
+    "twilio": "^6.3.1",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {

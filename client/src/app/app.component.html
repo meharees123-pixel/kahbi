@@ -91,10 +91,6 @@
         <button class="nav-link" *ngIf="isCustomer" (click)="loadMyOrders()">My orders</button>
         <button class="nav-link" *ngIf="isCustomer" (click)="openCustomerAddressManager()">My addresses</button>
       </ng-container>
-      <ng-container *ngIf="!user">
-        <button class="nav-link" (click)="openLogin('RESTAURANT')">Restaurant sign in</button>
-        <button class="nav-link" (click)="openLogin('ADMIN')">Admin sign in</button>
-      </ng-container>
       <button class="nav-link" *ngIf="isRestaurantUser" (click)="loadRestaurantPortal()">Restaurant dashboard</button>
       <button class="nav-link" *ngIf="isAdminUser" (click)="loadAdmin()">Admin dashboard</button>
     </nav>
@@ -617,7 +613,7 @@
               <article class="menu-card" *ngFor="let item of menuItemsForCategory(category)">
                 <img *ngIf="item.imageData || item.imageUrl; else menuImagePlaceholder" class="menu-item-image" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
                 <ng-template #menuImagePlaceholder><div class="menu-item-image menu-item-image-placeholder" aria-hidden="true">✦</div></ng-template>
-                <div class="menu-copy"><div class="menu-badges"><span *ngIf="item.bestSeller" class="dish-badge bestseller">BEST SELLER</span><span *ngIf="item.chefRecommended" class="dish-badge chef">CHEF'S PICK</span></div><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }} <del *ngIf="item.discountPrice !== null && item.discountPrice !== undefined">{{ money(item.price) }}</del></strong><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small *ngIf="item.customizationOptions">Options: {{ item.customizationOptions }}</small><small *ngIf="item.availabilityStart && item.availabilityEnd">Available {{ item.availabilityStart }}–{{ item.availabilityEnd }} Qatar time</small></div>
+                <div class="menu-copy"><div class="menu-badges"><span *ngIf="item.bestSeller" class="dish-badge bestseller">BEST SELLER</span><span *ngIf="item.chefRecommended" class="dish-badge chef">CHEF'S PICK</span></div><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }} <del *ngIf="item.discountPrice !== null && item.discountPrice !== undefined">{{ money(item.price) }}</del></strong><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small *ngIf="item.customizationOptions">Options: {{ item.customizationOptions }}</small><small *ngIf="menuAvailabilityLabel(item)">{{ menuAvailabilityLabel(item) }}</small></div>
                 <div class="quantity-stepper menu-quantity-stepper" *ngIf="cart[item._id]; else addMenuItem">
                   <button type="button" [attr.aria-label]="'Remove one ' + item.name" (click)="setQuantity(item._id, cart[item._id] - 1)">−</button>
                   <span>{{ cart[item._id] }}</span>
@@ -962,6 +958,12 @@
         <button class="button button-accent button-small" *ngIf="restaurantImageDraft !== null" (click)="saveRestaurantImage()">Save photo</button>
         <button class="text-button" *ngIf="selectedRestaurant?.imageData && restaurantImageDraft === null" (click)="removeRestaurantImage()">Remove photo</button>
       </div>
+      <section class="portal-panel service-radius-settings" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'">
+        <div class="panel-heading"><div><span class="eyebrow">DELIVERY AREA</span><h2>Delivery radius</h2></div></div>
+        <p class="muted">Set the maximum distance customers can order from your restaurant. Enter a value from 500 to 100,000 meters.</p>
+        <label class="radius-field">Delivery radius (meters)<input [(ngModel)]="restaurantServiceRadiusMeters" type="number" min="500" max="100000" step="100"></label>
+        <button class="button button-accent button-small" [disabled]="restaurantServiceRadiusSaving" (click)="saveRestaurantServiceRadius()">{{ restaurantServiceRadiusSaving ? 'Saving…' : 'Save delivery radius' }}</button>
+      </section>
       <section class="portal-panel payment-method-settings">
         <div class="panel-heading"><div><span class="eyebrow">PAYMENT SETTINGS</span><h2>Accepted payment methods</h2></div></div>
         <p class="muted">Choose at least one way for customers to pay. Changes apply to new orders only; payment choices on orders already placed will not change.</p>
@@ -1037,7 +1039,7 @@
                 <li *ngFor="let file of menuImportFiles; let fileIndex = index"><span>{{ file.name }}</span><button type="button" class="text-button" [disabled]="menuUploadLoading" (click)="removeMenuImportFile(fileIndex)">Remove</button></li>
               </ul>
               <small class="bulk-menu-photo-status" *ngIf="menuUploadStatus" aria-live="polite">{{ menuUploadStatus }}</small>
-              <small class="bulk-menu-photo-note">JPG, PNG, PDF, DOCX, XLSX, or CSV · up to 10 files · 10 MB per file · 20 MB total. Files are sent to Gemini for extraction and are not saved unless you add the reviewed items.</small>
+              <small class="bulk-menu-photo-note">JPG, PNG, PDF, DOCX, XLSX, or CSV · up to 10 files · 10 MB per file · 20 MB total. Files are sent to OpenAI for extraction and are not saved unless you add the reviewed items.</small>
             </div>
             <section class="menu-upload-review" *ngIf="menuUploadDrafts.length">
               <div class="menu-upload-heading"><div><strong>Review extracted menu items</strong><small>Edit extracted details before adding them to your menu.</small></div></div>
@@ -1048,6 +1050,15 @@
                   <label>Category<input [(ngModel)]="draft.category" maxlength="80" [disabled]="draft.status !== 'READY'"></label>
                   <label>Price (QAR)<input [(ngModel)]="draft.price" type="text" inputmode="decimal" [disabled]="draft.status !== 'READY'"></label>
                   <label>Description<input [(ngModel)]="draft.description" maxlength="1000" [disabled]="draft.status !== 'READY'"></label>
+                </div>
+                <div class="menu-schedule-editor">
+                  <strong>Available times <small>(leave empty for all day)</small></strong>
+                  <div class="menu-schedule-window" *ngFor="let window of draft.availabilityWindows; let windowIndex = index">
+                    <label>From<input [(ngModel)]="window.start" type="time" [disabled]="draft.status !== 'READY'"></label>
+                    <label>To<input [(ngModel)]="window.end" type="time" [disabled]="draft.status !== 'READY'"></label>
+                    <button type="button" class="text-button" [disabled]="draft.status !== 'READY'" (click)="removeAvailabilityWindow(draft.availabilityWindows, windowIndex)">Remove</button>
+                  </div>
+                  <button type="button" class="button button-quiet button-small" *ngIf="draft.availabilityWindows.length < 10" [disabled]="draft.status !== 'READY'" (click)="addAvailabilityWindow(draft.availabilityWindows)">Add time window</button>
                 </div>
                 <ul class="bulk-row-warnings" *ngIf="draft.warnings.length"><li *ngFor="let warning of draft.warnings">{{ warning }}</li></ul>
                 <small class="menu-upload-draft-result" *ngIf="draft.error" [class.menu-upload-draft-error]="draft.status === 'READY'">{{ draft.error }}</small>
@@ -1090,9 +1101,16 @@
                   <label>Description<input [(ngModel)]="row.description" (ngModelChange)="validateBulkMenuRows()"></label>
                   <label>Price (QAR)<input [(ngModel)]="row.price" (ngModelChange)="validateBulkMenuRows()" type="text" inputmode="decimal"></label>
                   <label>Size/portion<input [(ngModel)]="row.customizationOptions" (ngModelChange)="validateBulkMenuRows()" placeholder="e.g. Small, Large, Full"></label>
-                  <label>Availability Start (HH:MM)<input [(ngModel)]="row.availabilityStart" (ngModelChange)="validateBulkMenuRows()" placeholder="e.g. 09:00"></label>
-                  <label>Availability End (HH:MM)<input [(ngModel)]="row.availabilityEnd" (ngModelChange)="validateBulkMenuRows()" placeholder="e.g. 22:00"></label>
                   <label>Image URL (Optional)<input [(ngModel)]="row.imageUrl" (ngModelChange)="validateBulkMenuRows()" type="url" placeholder="https://…"></label>
+                </div>
+                <div class="menu-schedule-editor">
+                  <strong>Available times <small>(leave empty for all day)</small></strong>
+                  <div class="menu-schedule-window" *ngFor="let window of row.availabilityWindows; let windowIndex = index">
+                    <label>From<input [(ngModel)]="window.start" type="time" (ngModelChange)="validateBulkMenuRows()"></label>
+                    <label>To<input [(ngModel)]="window.end" type="time" (ngModelChange)="validateBulkMenuRows()"></label>
+                    <button type="button" class="text-button" (click)="removeAvailabilityWindow(row.availabilityWindows, windowIndex); validateBulkMenuRows()">Remove</button>
+                  </div>
+                  <button type="button" class="button button-quiet button-small" *ngIf="row.availabilityWindows.length < 10" (click)="addAvailabilityWindow(row.availabilityWindows); validateBulkMenuRows()">Add time window</button>
                 </div>
                 <ul class="bulk-row-warnings" *ngIf="row.extractionWarnings?.length"><li *ngFor="let warning of row.extractionWarnings">{{ warning }}</li></ul>
                 <ul class="bulk-row-errors" *ngIf="row.errors.length"><li *ngFor="let rowError of row.errors">{{ rowError }}</li></ul>
@@ -1109,12 +1127,33 @@
           </section>
           <div class="availability-row menu-management-row" *ngFor="let item of restaurantMenu">
             <img *ngIf="item.imageData || item.imageUrl" class="menu-management-image" [src]="item.imageData || item.imageUrl" [alt]="item.name">
-            <div><strong>{{ item.name }}</strong><small>{{ money(menuPrice(item)) }}{{ item.discountPrice !== null && item.discountPrice !== undefined ? ' (regular ' + money(item.price) + ')' : '' }} · {{ item.category }}</small><small *ngIf="item.availabilityStart && item.availabilityEnd">Scheduled {{ item.availabilityStart }}–{{ item.availabilityEnd }} Qatar time</small><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small class="menu-review-label" *ngIf="item.approvalStatus === 'PENDING_REVIEW'">Pending Admin approval — hidden from customers</small><small class="inactive-item-label" *ngIf="item.approvalStatus === 'REJECTED'">Rejected — hidden from customers</small><label class="image-file-button">Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseMenuImage(item._id, $event)"></label><button class="text-button image-action" *ngIf="menuImageDrafts[item._id] !== undefined" (click)="saveMenuImage(item)">Save photo</button><button class="text-button image-action" *ngIf="item.imageData && menuImageDrafts[item._id] === undefined" (click)="removeMenuImage(item)">Remove photo</button></div>
-            <select [ngModel]="item.availability" (ngModelChange)="changeItemAvailability(item, $event)"><option value="AVAILABLE">Available</option><option value="UNAVAILABLE">Unavailable</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select>
+            <div><strong>{{ item.name }}</strong><small>{{ money(menuPrice(item)) }}{{ item.discountPrice !== null && item.discountPrice !== undefined ? ' (regular ' + money(item.price) + ')' : '' }} · {{ item.category }}</small><small *ngIf="menuAvailabilityLabel(item)">{{ menuAvailabilityLabel(item) }}</small><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small class="menu-review-label" *ngIf="item.approvalStatus === 'PENDING_REVIEW'">Pending Admin approval — hidden from customers</small><small class="inactive-item-label" *ngIf="item.approvalStatus === 'REJECTED'">Rejected — hidden from customers</small><label class="image-file-button">Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseMenuImage(item._id, $event)"></label><button class="text-button image-action" *ngIf="menuImageDrafts[item._id] !== undefined" (click)="saveMenuImage(item)">Save photo</button><button class="text-button image-action" *ngIf="item.imageData && menuImageDrafts[item._id] === undefined" (click)="removeMenuImage(item)">Remove photo</button></div>
+            <div class="menu-schedule-editor">
+              <strong>Available times <small>(empty means all day)</small></strong>
+              <div class="menu-schedule-window" *ngFor="let window of item.availabilityWindows; let windowIndex = index">
+                <label>From<input [(ngModel)]="window.start" type="time"></label>
+                <label>To<input [(ngModel)]="window.end" type="time"></label>
+                <button type="button" class="text-button" (click)="removeAvailabilityWindow(item.availabilityWindows || [], windowIndex)">Remove</button>
+              </div>
+              <button type="button" class="button button-quiet button-small" *ngIf="(item.availabilityWindows?.length || 0) < 10" (click)="addAvailabilityWindow(item.availabilityWindows || [])">Add time window</button>
+              <button type="button" class="button button-quiet button-small" (click)="saveMenuItemAvailabilityWindows(item)">Save times</button>
+            </div>
+            <select [ngModel]="item.availability" [disabled]="menuItemAvailabilitySaving[item._id]" (ngModelChange)="changeItemAvailability(item, $event)"><option value="AVAILABLE">Available</option><option value="UNAVAILABLE">Unavailable</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select>
+            <button type="button" class="button button-quiet button-small" [disabled]="menuItemAvailabilitySaving[item._id]" [attr.aria-label]="(item.availability === 'AVAILABLE' ? 'Disable ' : 'Enable ') + item.name" (click)="changeItemAvailability(item, item.availability === 'AVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE')">{{ menuItemAvailabilitySaving[item._id] ? 'Updating…' : item.availability === 'AVAILABLE' ? 'Disable' : 'Enable' }}</button>
           </div>
           <div class="add-menu-form">
             <div class="add-menu-heading"><strong>Add an item</strong></div>
-            <input [(ngModel)]="newItemName" placeholder="Item name"><input [(ngModel)]="newItemCategory" placeholder="Category"><input [(ngModel)]="newItemPrice" type="number" min="0" placeholder="Price (QAR)"><input [(ngModel)]="newItemDescription" placeholder="Description"><button class="button button-accent" (click)="addMenuItem()">Add to menu</button>
+            <input [(ngModel)]="newItemName" placeholder="Item name"><input [(ngModel)]="newItemCategory" placeholder="Category"><input [(ngModel)]="newItemPrice" type="number" min="0" placeholder="Price (QAR)"><input [(ngModel)]="newItemDescription" placeholder="Description">
+            <div class="menu-schedule-editor">
+              <strong>Available times <small>(leave empty for all day)</small></strong>
+              <div class="menu-schedule-window" *ngFor="let window of newItemAvailabilityWindows; let windowIndex = index">
+                <label>From<input [(ngModel)]="window.start" type="time"></label>
+                <label>To<input [(ngModel)]="window.end" type="time"></label>
+                <button type="button" class="text-button" (click)="removeAvailabilityWindow(newItemAvailabilityWindows, windowIndex)">Remove</button>
+              </div>
+              <button type="button" class="button button-quiet button-small" *ngIf="newItemAvailabilityWindows.length < 10" (click)="addAvailabilityWindow(newItemAvailabilityWindows)">Add time window</button>
+            </div>
+            <button class="button button-accent" (click)="addMenuItem()">Add to menu</button>
           </div>
         </div>
       </div>
@@ -1227,7 +1266,7 @@
       </div>
       <ng-template #noAdminRestaurants><div class="empty-state"><div class="empty-icon">⌕</div><h3>{{ adminRestaurants.length ? 'No matching restaurants' : 'No restaurants yet' }}</h3><p>{{ adminRestaurants.length ? 'Try a different search.' : 'Add your first restaurant below.' }}</p></div></ng-template>
       <details class="portal-panel add-restaurant-panel"><summary><span><strong>Add a restaurant</strong><small>New restaurants are approved and start closed until you are ready to open them.</small></span><span class="button button-dark button-small">Add restaurant +</span></summary>
-        <div class="admin-restaurant-create-form"><input [(ngModel)]="newAdminRestaurantName" placeholder="Restaurant name"><input [(ngModel)]="newAdminRestaurantCuisine" placeholder="Cuisines, comma separated"><input [(ngModel)]="newAdminRestaurantAddress" placeholder="Restaurant address"><input [(ngModel)]="newAdminRestaurantPhone" placeholder="Contact phone"><input [(ngModel)]="newAdminRestaurantEmail" type="email" placeholder="Contact email"><input [(ngModel)]="newAdminRestaurantDescription" placeholder="Description"><div class="location-picker-control"><div><strong>Restaurant map pin</strong><span>{{ newAdminRestaurantLatitude !== null && newAdminRestaurantLongitude !== null ? 'Location selected' : 'Required to set delivery area' }}</span></div><button class="button button-quiet button-small" (click)="openMapPicker('adminCreateRestaurant')">{{ newAdminRestaurantLatitude !== null ? 'Change pin' : 'Choose pin' }}</button></div><label class="radius-field">Free-delivery radius (km)<input [(ngModel)]="newAdminRestaurantRadiusKm" type="number" min="0.5" max="100" step="0.5"></label><button class="button button-accent" (click)="createAdminRestaurant()">Create restaurant</button></div>
+        <div class="admin-restaurant-create-form"><input [(ngModel)]="newAdminRestaurantName" placeholder="Restaurant name"><input [(ngModel)]="newAdminRestaurantCuisine" placeholder="Cuisines, comma separated"><input [(ngModel)]="newAdminRestaurantAddress" placeholder="Restaurant address"><input [(ngModel)]="newAdminRestaurantPhone" placeholder="Contact phone"><input [(ngModel)]="newAdminRestaurantEmail" type="email" placeholder="Contact email"><input [(ngModel)]="newAdminRestaurantDescription" placeholder="Description"><div class="location-picker-control"><div><strong>Restaurant map pin</strong><span>{{ newAdminRestaurantLatitude !== null && newAdminRestaurantLongitude !== null ? 'Location selected' : 'Required to set delivery area' }}</span></div><button class="button button-quiet button-small" (click)="openMapPicker('adminCreateRestaurant')">{{ newAdminRestaurantLatitude !== null ? 'Change pin' : 'Choose pin' }}</button></div><label class="radius-field">Free-delivery radius (meters)<input [(ngModel)]="newAdminRestaurantRadiusMeters" type="number" min="500" max="100000" step="100"></label><button class="button button-accent" (click)="createAdminRestaurant()">Create restaurant</button></div>
       </details>
     </section>
 
@@ -1242,7 +1281,7 @@
         <div class="portal-panel admin-profile-panel"><div class="panel-heading"><div><span class="eyebrow">PROFILE & SERVICE</span><h2>Restaurant details</h2></div></div>
           <div class="admin-restaurant-form">
             <label>Restaurant name<input [(ngModel)]="managedRestaurant.name" placeholder="Restaurant name"></label><label>Cuisines<input [(ngModel)]="adminCuisineDraft" placeholder="Cuisines, comma separated"></label><label>Address<input [(ngModel)]="managedRestaurant.address" placeholder="Address"></label><label>Phone<input [(ngModel)]="managedRestaurant.phone" placeholder="Phone"></label><label>Email<input [(ngModel)]="managedRestaurant.email" type="email" placeholder="Email"></label><label>Description<input [(ngModel)]="managedRestaurant.description" placeholder="Description"></label><label>Preparation time (minutes)<input [(ngModel)]="managedRestaurant.preparationMinutes" type="number" min="1" max="240"></label><label>Minimum order (QAR)<input [(ngModel)]="managedRestaurant.minOrder" type="number" min="0"></label>
-            <div class="location-picker-control admin-map-control"><div><strong>Restaurant map pin</strong><span>{{ managedRestaurant.latitude != null && managedRestaurant.longitude != null ? 'Location selected' : 'Choose a pin to enable delivery coverage' }}</span></div><button class="button button-quiet button-small" (click)="openMapPicker('adminEditRestaurant')">{{ managedRestaurant.latitude != null ? 'Change pin' : 'Choose pin' }}</button></div><label>Free-delivery radius (km)<input [(ngModel)]="managedRestaurant.serviceRadiusKm" type="number" min="0.5" max="100" step="0.5"></label>
+            <div class="location-picker-control admin-map-control"><div><strong>Restaurant map pin</strong><span>{{ managedRestaurant.latitude != null && managedRestaurant.longitude != null ? 'Location selected' : 'Choose a pin to enable delivery coverage' }}</span></div><button class="button button-quiet button-small" (click)="openMapPicker('adminEditRestaurant')">{{ managedRestaurant.latitude != null ? 'Change pin' : 'Choose pin' }}</button></div><label>Free-delivery radius (meters)<input [(ngModel)]="adminRestaurantServiceRadiusMeters" type="number" min="500" max="100000" step="100"></label>
             <label>Availability<select [(ngModel)]="managedRestaurant.availability"><option value="OPEN">Open</option><option value="CLOSED">Closed</option><option value="PAUSED">Paused</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select></label>
             <label>Approval status<select [ngModel]="managedRestaurant.status" (ngModelChange)="updateAdminRestaurantStatus($event)"><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="SUSPENDED">Suspended</option></select></label>
           </div>

@@ -3,4 +3,6 @@ dist/
 .angular/
 coverage/
 *.log
+.env
+twilio_2FA_recovery_code.txt
 kabhiofficial-firebase-adminsdk-fbsvc-c252df930b.json

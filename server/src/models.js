@@ -93,6 +93,10 @@ const MenuItemSchema = new Schema(
     itemCode: { type: String, default: undefined, trim: true, maxlength: 100 },
     availabilityStart: { type: String, default: "" },
     availabilityEnd: { type: String, default: "" },
+    availabilityWindows: {
+      type: [{ start: { type: String, required: true }, end: { type: String, required: true } }],
+      default: []
+    },
     description: { type: String, default: "" },
     price: { type: Number, required: true, min: 0 },
     discountPrice: { type: Number, default: null, min: 0 },

@@ -559,6 +559,13 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
 .menu-upload-draft { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: white; }
 .menu-upload-draft-actions { display: flex; align-items: center; gap: 10px; }
 .menu-upload-draft-error { color: #a84e3c; }
+.menu-schedule-editor { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcf8; }
+.menu-schedule-editor > strong { color: var(--green); font-size: 10px; }
+.menu-schedule-editor > strong small { color: var(--muted); font-weight: 400; }
+.menu-schedule-window { display: flex; align-items: end; gap: 9px; }
+.menu-schedule-window label { display: grid; gap: 4px; color: var(--muted); font-size: 9px; }
+.menu-schedule-window input { min-width: 115px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: white; }
+.menu-schedule-window .text-button { padding-bottom: 8px; }
 .restaurant-image-manager { display: grid; grid-template-columns: minmax(190px, 1fr) 180px auto auto auto; align-items: center; gap: 14px; margin: 17px 0; }
 .restaurant-image-manager h2 { margin: 5px 0; font-size: 21px; }
 .restaurant-image-manager .muted { margin: 0; font-size: 10px; }
@@ -1610,13 +1617,25 @@ main { max-width: 1320px; padding-inline: clamp(16px, 3vw, 32px); }
 :root[data-theme="dark"] .search-clear:hover,
 :root[data-theme="dark"] .recent-search-icon { color: var(--ink); background: #374151; }
 
-.restaurant-workspace > .portal-columns { grid-template-columns: minmax(0, 1fr); }
-.restaurant-workspace #restaurant-orders { min-width: 0; overflow: hidden; }
+.restaurant-workspace > .portal-columns { grid-template-columns: minmax(0, 1fr); align-items: start; }
+.restaurant-workspace #restaurant-orders {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: fit-content;
+  align-self: start;
+  box-sizing: border-box;
+  overflow: hidden;
+}
 .restaurant-order-board {
   display: grid;
   grid-auto-columns: minmax(238px, 1fr);
   grid-auto-flow: column;
   align-items: start;
+  align-content: start;
+  min-height: 0;
+  height: fit-content;
   gap: 14px;
   overflow-x: auto;
   margin: 10px -3px 4px;
@@ -1627,7 +1646,6 @@ main { max-width: 1320px; padding-inline: clamp(16px, 3vw, 32px); }
 }
 .restaurant-order-lane {
   min-width: 0;
-  min-height: 210px;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 15px;

@@ -1,7 +1,6 @@
 const ExcelJS = require("exceljs");
 const mammoth = require("mammoth");
 const yauzl = require("yauzl");
-const { GoogleGenAI } = require("@google/genai");
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TEXT_CHARS = 2 * 1024 * 1024;
@@ -9,10 +8,31 @@ const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 1000;
 const MAX_EXTRACTED_ITEMS = 500;
 const MODEL_TIMEOUT_MS = 60 * 1000;
+const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const ZIP_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+const EXTRACTION_SCHEMA = {
+  type: "object",
+  properties: {
+    extracted_items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          item_name: { type: "string" },
+          size_or_portion: { type: ["string", "null"] },
+          price: { type: ["number", "string", "null"] }
+        },
+        required: ["item_name", "size_or_portion", "price"],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["extracted_items"],
+  additionalProperties: false
+};
 const SYSTEM_PROMPT = `You are a highly precise data extraction assistant specializing in converting menus, receipts, spreadsheets, and document images into structured JSON formats.
 Your task is to analyze the provided file data and extract all listed items. For every item found, extract or infer the following fields:
-- 'item_name': The full name of the item. Include any numbers or indices preceding the item name.
+- 'item_name': The full name of the item. Omit menu sequence numbers or numeric prefixes such as '01.' or '12)' before the name; do not remove numbers that are part of the actual item name.
 - 'size_or_portion': The portion size, quantity, or variant if explicitly listed (e.g., 'Small', 'Large', 'Full', 'Half'). If there are multiple price columns representing different sizes, split them into distinct, separate object items. If no size is listed, leave as null.
 - 'price': The exact numerical price associated with that item or size. Do not include currency symbols, but retain decimal points. If the price is a placeholder like 'Sp.' or 'Market Price', keep it exactly as text.
 Output Requirements:
@@ -31,32 +51,61 @@ class MenuExtractionError extends Error {
   }
 }
 
-function geminiErrorMessage(error) {
+function openAIErrorMessage(error) {
   const status = Number(error?.status || error?.response?.status);
   const code = error?.cause?.code || error?.code;
   if (["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "SELF_SIGNED_CERT_IN_CHAIN", "CERT_HAS_EXPIRED"].includes(code)) {
-    return "The API server could not verify Gemini's TLS certificate. Check the server's trusted CA certificates or HTTPS inspection settings; do not disable TLS verification.";
+    return "The API server could not verify OpenAI's TLS certificate. Check the server's trusted CA certificates or HTTPS inspection settings; do not disable TLS verification.";
   }
   if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT"].includes(code) ||
       (error instanceof TypeError && error.message === "fetch failed")) {
-    return "The API server could not reach Gemini. Check its internet access, DNS, and firewall settings.";
+    return "The API server could not reach OpenAI. Check its internet access, DNS, and firewall settings.";
+  }
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+    return "OpenAI menu extraction took too long. Try again with a smaller file.";
   }
   if (status === 401 || status === 403) {
-    return "Gemini rejected the API key or the key does not have access. Verify GEMINI_API_KEY in the API server environment, then restart the API.";
+    return "OpenAI rejected the API key or the key does not have access. Verify OPENAI_API_KEY in the API server environment, then restart the API.";
   }
   if (status === 404) {
-    return "Gemini could not find the configured model. Check GEMINI_MODEL and use a model enabled for this API key.";
+    return "OpenAI could not find the configured model. Check OPENAI_MODEL and use a model enabled for this API key.";
   }
   if (status === 429) {
-    return "The Gemini API quota or rate limit was reached. Check the Google AI Studio project quota and try again later.";
+    return "The OpenAI API quota or rate limit was reached. Check your OpenAI project billing and limits, then try again later.";
   }
   if (status === 400) {
-    return "Gemini rejected the extraction request. Check the configured model and the uploaded file format.";
+    return "OpenAI rejected the extraction request. Check the configured model and the uploaded file format.";
   }
   if (status >= 500) {
-    return "Gemini is temporarily unavailable. Try the menu extraction again later.";
+    return "OpenAI is temporarily unavailable. Try the menu extraction again later.";
   }
-  return "Gemini could not extract this menu. Check the API key, model configuration, and API server connectivity.";
+  return "OpenAI could not extract this menu. Check the API key, model configuration, and API server connectivity.";
+}
+
+function extractionResponseText(response) {
+  if (typeof response?.output_text === "string") return response.output_text;
+  const text = response?.output
+    ?.flatMap((entry) => entry?.type === "message" && Array.isArray(entry.content) ? entry.content : [])
+    .find((entry) => entry?.type === "output_text")?.text;
+  return typeof text === "string" ? text : "";
+}
+
+async function openAIResponse({ apiKey, request, fetchImpl }) {
+  const response = await fetchImpl(OPENAI_RESPONSES_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(request),
+    signal: AbortSignal.timeout(MODEL_TIMEOUT_MS)
+  });
+  if (!response.ok) {
+    const error = new Error("OpenAI menu extraction request failed.");
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
 }
 
 function validateArchive(buffer, label) {
@@ -138,19 +187,19 @@ async function fileContent(file) {
     if (!(file.buffer[0] === 0xff && file.buffer[1] === 0xd8 && file.buffer[2] === 0xff)) {
       throw new MenuExtractionError("The uploaded file is not a valid JPEG image.");
     }
-    return { inlineData: { mimeType: "image/jpeg", data: file.buffer.toString("base64") } };
+    return { fileData: { mimeType: "image/jpeg", data: file.buffer.toString("base64") } };
   }
   if (extension === "png") {
     if (!file.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
       throw new MenuExtractionError("The uploaded file is not a valid PNG image.");
     }
-    return { inlineData: { mimeType: "image/png", data: file.buffer.toString("base64") } };
+    return { fileData: { mimeType: "image/png", data: file.buffer.toString("base64") } };
   }
   if (extension === "pdf") {
     if (!file.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
       throw new MenuExtractionError("The uploaded file is not a valid PDF.");
     }
-    return { inlineData: { mimeType: "application/pdf", data: file.buffer.toString("base64") } };
+    return { fileData: { mimeType: "application/pdf", data: file.buffer.toString("base64") } };
   }
   if (extension === "docx") {
     if (!file.buffer.subarray(0, ZIP_SIGNATURE.length).equals(ZIP_SIGNATURE)) {
@@ -206,17 +255,17 @@ async function fileContent(file) {
 
 function validateExtractionResponse(text) {
   if (typeof text !== "string" || !text.trim()) {
-    throw new MenuExtractionError("Gemini returned an empty menu extraction response.", 502);
+    throw new MenuExtractionError("OpenAI returned an empty menu extraction response.", 502);
   }
 
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new MenuExtractionError("Gemini returned invalid JSON for the menu extraction.", 502);
+    throw new MenuExtractionError("OpenAI returned invalid JSON for the menu extraction.", 502);
   }
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.extracted_items)) {
-    throw new MenuExtractionError("Gemini returned an invalid menu extraction format.", 502);
+    throw new MenuExtractionError("OpenAI returned an invalid menu extraction format.", 502);
   }
   if (parsed.extracted_items.length > MAX_EXTRACTED_ITEMS) {
     throw new MenuExtractionError(`The menu contains more than ${MAX_EXTRACTED_ITEMS} extracted items. Split it into smaller files.`, 400);
@@ -224,16 +273,18 @@ function validateExtractionResponse(text) {
 
   const extractedItems = parsed.extracted_items.map((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
-      throw new MenuExtractionError(`Gemini returned an invalid item at position ${index + 1}.`, 502);
+      throw new MenuExtractionError(`OpenAI returned an invalid item at position ${index + 1}.`, 502);
     }
-    const itemName = typeof item.item_name === "string" ? item.item_name.trim() : "";
+    const itemName = typeof item.item_name === "string"
+      ? item.item_name.trim().replace(/^\s*\d{1,4}\s*[.)\-:]\s*/, "").trim()
+      : "";
     const portion = item.size_or_portion;
     const price = item.price;
     if (!itemName || itemName.length > 120 ||
         !(portion === null || (typeof portion === "string" && portion.length <= 80)) ||
         !(price === null || (typeof price === "string" && price.length <= 80) ||
           (typeof price === "number" && Number.isFinite(price)))) {
-      throw new MenuExtractionError(`Gemini returned invalid fields for item ${index + 1}.`, 502);
+      throw new MenuExtractionError(`OpenAI returned invalid fields for item ${index + 1}.`, 502);
     }
     return {
       item_name: itemName,
@@ -245,39 +296,64 @@ function validateExtractionResponse(text) {
 }
 
 function createMenuExtractor({
-  apiKey = process.env.GEMINI_API_KEY,
-  model = process.env.GEMINI_MODEL || "gemini-2.5-flash",
-  clientFactory = (key) => new GoogleGenAI({ apiKey: key })
+  apiKey = process.env.OPENAI_API_KEY,
+  model = process.env.OPENAI_MODEL || "gpt-4.1-mini",
+  fetchImpl = globalThis.fetch
 } = {}) {
   return async function extractMenu(file) {
-    if (!apiKey || apiKey === "YOUR_FREE_GEMINI_API_KEY") {
-      throw new MenuExtractionError("Menu extraction is not configured. Set GEMINI_API_KEY on the API server.", 503);
+    if (!apiKey || apiKey === "YOUR_OPENAI_API_KEY") {
+      throw new MenuExtractionError("Menu extraction is not configured. Set OPENAI_API_KEY on the API server.", 503);
     }
     const content = await fileContent(file);
-    const parts = [{ text: content.text || "Extract every menu item from this uploaded file." }];
-    if (content.inlineData) parts.push({ inlineData: content.inlineData });
+    const userContent = [{
+      type: "input_text",
+      text: content.text || "Extract every menu item from this uploaded file."
+    }];
+    if (content.fileData?.mimeType === "application/pdf") {
+      userContent.push({
+        type: "input_file",
+        filename: file.originalname,
+        file_data: `data:${content.fileData.mimeType};base64,${content.fileData.data}`,
+        detail: "high"
+      });
+    } else if (content.fileData) {
+      userContent.push({
+        type: "input_image",
+        image_url: `data:${content.fileData.mimeType};base64,${content.fileData.data}`,
+        detail: "high"
+      });
+    }
 
     let response;
     try {
-      const ai = clientFactory(apiKey);
-      response = await ai.models.generateContent({
-        model,
-        contents: [{ parts }],
-        config: {
-          systemInstruction: SYSTEM_PROMPT,
-          responseMimeType: "application/json",
-          httpOptions: { timeout: MODEL_TIMEOUT_MS, retryOptions: { attempts: 1 } }
+      response = await openAIResponse({
+        apiKey,
+        fetchImpl,
+        request: {
+          model,
+          input: [
+            { role: "system", content: [{ type: "input_text", text: SYSTEM_PROMPT }] },
+            { role: "user", content: userContent }
+          ],
+          text: {
+            format: {
+              type: "json_schema",
+              name: "menu_extraction",
+              strict: true,
+              schema: EXTRACTION_SCHEMA
+            }
+          }
         }
       });
     } catch (error) {
-      console.error("Gemini menu extraction request failed:", JSON.stringify({
+      console.error("OpenAI menu extraction request failed:", JSON.stringify({
         status: Number(error?.status || error?.response?.status) || null,
         code: error?.code || null,
         causeCode: error?.cause?.code || null
       }));
-      throw new MenuExtractionError(geminiErrorMessage(error), 502);
+      throw new MenuExtractionError(openAIErrorMessage(error), 502);
     }
-    return validateExtractionResponse(response?.text);
+    return validateExtractionResponse(extractionResponseText(response));
   };
 }
 
@@ -286,7 +362,7 @@ module.exports = {
   fileContent,
   validateExtractionResponse,
   SYSTEM_PROMPT,
-  geminiErrorMessage,
+  openAIErrorMessage,
   MAX_EXTRACTED_ITEMS,
   MAX_FILE_BYTES
 };
