@@ -132,9 +132,64 @@ interface FoodAssistantSuggestion {
 
 interface FoodAssistantResponse {
   reply: string;
+  searchId: string;
+  intent: {
+    keywords: string[];
+    cuisines: string[];
+    minPrice: number | null;
+    maxPrice: number | null;
+    dietaryTerms: string[];
+    mealTime: string | null;
+    locationQuery: string | null;
+    peopleCount: number | null;
+  };
   recommendations: FoodAssistantSuggestion[];
+  popularChoices: FoodAssistantSuggestion[];
   restaurants: Restaurant[];
+  promotions: {
+    _id: string;
+    code: string;
+    title: string;
+    description: string;
+    discountType: string;
+    discountValue: number;
+    minimumOrder: number;
+    maximumDiscount: number;
+    restaurantName: string;
+  }[];
+  relatedSearches: string[];
   limitations: string[];
+}
+
+interface FoodSearchSuggestion {
+  item: {
+    _id: string;
+    name: string;
+    category: string;
+    price: number;
+    currency: string;
+  };
+  restaurant: {
+    _id: string;
+    name: string;
+    cuisine: string[];
+    category: string;
+  };
+}
+
+interface AiSearchAnalytics {
+  periodDays: number;
+  summary: {
+    searches: number;
+    noResultSearches: number;
+    noResultRate: number | null;
+    resultClicks: number;
+    clickThroughRate: number | null;
+  };
+  topFoods: { term: string; searches: number }[];
+  topCuisines: { term: string; searches: number }[];
+  popularQueries: { term: string; searches: number }[];
+  trendingFoods: { term: string; searches: number }[];
 }
 
 interface AiChatMessage {
@@ -627,6 +682,8 @@ export class AppComponent implements OnInit, OnDestroy {
   aiMenuRestaurantId = '';
   aiUsageSnapshot: AiUsageSnapshot | null = null;
   aiUsageLoading = false;
+  aiSearchAnalytics: AiSearchAnalytics | null = null;
+  aiSearchAnalyticsLoading = false;
   aiContentLoading = false;
   aiGeneratedContent: AiGeneratedContent | null = null;
   aiContentItemName = '';
@@ -641,7 +698,12 @@ export class AppComponent implements OnInit, OnDestroy {
   aiAssistantLoading = false;
   aiAssistantInput = '';
   aiAssistantMessages: AiChatMessage[] = [];
-  aiSearchRecommendations: FoodAssistantSuggestion[] = [];
+  aiSearchResult: FoodAssistantResponse | null = null;
+  aiSearchLoading = false;
+  foodSearchSuggestions: FoodSearchSuggestion[] = [];
+  private foodSearchSuggestionTimer: ReturnType<typeof setTimeout> | null = null;
+  private foodSearchSuggestionRequest = 0;
+  private aiSearchClickTracked = false;
   private aiSearchRequest = 0;
   private aiAssistantRequest = 0;
   readonly adminWorkspaceNavigation: { label: string; section: AdminWorkspaceSection; icon: string }[] = [
@@ -792,6 +854,13 @@ export class AppComponent implements OnInit, OnDestroy {
   search = '';
   private submittedRestaurantSearch = '';
   searchFocused = false;
+  readonly aiSearchPrompts = [
+    'Best biriyani near me',
+    'Food under 25 QAR',
+    'Healthy lunch options',
+    'Breakfast nearby',
+    'Popular grills'
+  ];
   recentSearches: string[] = [];
   readonly popularSearches = ['Shawarma', 'Burgers', 'Qatari', 'Coffee', 'Pizza'];
   openOnly = false;
@@ -1214,6 +1283,8 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.acceptanceCountdownTimer !== null) window.clearInterval(this.acceptanceCountdownTimer);
     if (this.bannerAutoplayTimer !== null) window.clearInterval(this.bannerAutoplayTimer);
     if (this.errorDismissTimer) window.clearTimeout(this.errorDismissTimer);
+    if (this.foodSearchSuggestionTimer !== null) window.clearTimeout(this.foodSearchSuggestionTimer);
+    this.foodSearchSuggestionRequest += 1;
     document.removeEventListener('visibilitychange', this.handleOrderStatusVisibilityChange);
     this.stopOrderStatusStream();
     this.destroyMapPicker();
@@ -2250,7 +2321,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
   loadRestaurants(): void {
     this.aiSearchRequest += 1;
-    this.aiSearchRecommendations = [];
+    this.aiSearchResult = null;
+    this.aiSearchLoading = false;
+    this.aiSearchClickTracked = false;
     const requestId = ++this.restaurantListRequest;
     this.submittedRestaurantSearch = this.search.trim().toLowerCase();
     const query = new URLSearchParams();
@@ -2279,32 +2352,83 @@ export class AppComponent implements OnInit, OnDestroy {
     const query = this.search.trim();
     if (query) this.recentSearches = [query, ...this.recentSearches.filter((recent) => recent.toLowerCase() !== query.toLowerCase())].slice(0, 5);
     this.searchFocused = false;
-    this.aiSearchRecommendations = [];
-    if (query.split(/\s+/).length > 1) {
-      const requestId = ++this.aiSearchRequest;
-      this.http.post<FoodAssistantResponse>(`${this.api}/ai/food-assistant`, {
-        query,
-        latitude: this.deliveryLatitude,
-        longitude: this.deliveryLongitude
-      }, { headers: this.headers() }).subscribe({
-        next: (result) => {
-          if (requestId !== this.aiSearchRequest) return;
-          this.restaurants = result.restaurants;
-          this.aiSearchRecommendations = result.recommendations;
-          this.submittedRestaurantSearch = query.toLowerCase();
-          this.notice = result.limitations.join(' ');
-          this.error = '';
+    this.foodSearchSuggestions = [];
+    if (this.foodSearchSuggestionTimer !== null) window.clearTimeout(this.foodSearchSuggestionTimer);
+    this.foodSearchSuggestionRequest += 1;
+    this.aiSearchResult = null;
+    this.aiSearchLoading = true;
+    const requestId = ++this.aiSearchRequest;
+    if (!query) {
+      this.loadRestaurants();
+      return;
+    }
+    this.http.post<FoodAssistantResponse>(`${this.api}/ai/food-assistant`, {
+      query,
+      latitude: this.deliveryLatitude,
+      longitude: this.deliveryLongitude
+    }, { headers: this.headers() }).pipe(finalize(() => {
+      if (requestId === this.aiSearchRequest) {
+        this.aiSearchLoading = false;
+        this.changeDetector.markForCheck();
+      }
+    })).subscribe({
+      next: (result) => {
+        if (requestId !== this.aiSearchRequest) return;
+        this.restaurants = result.restaurants;
+        this.aiSearchResult = result;
+        this.aiSearchClickTracked = false;
+        this.submittedRestaurantSearch = query.toLowerCase();
+        this.notice = result.limitations.join(' ');
+        this.error = '';
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        if (requestId !== this.aiSearchRequest) return;
+        this.notice = 'AI search is unavailable right now. Showing standard restaurant search results.';
+        this.loadRestaurants();
+      }
+    });
+  }
+
+  loadFoodSearchSuggestions(value: string): void {
+    if (this.foodSearchSuggestionTimer !== null) window.clearTimeout(this.foodSearchSuggestionTimer);
+    const query = value.trim();
+    const requestId = ++this.foodSearchSuggestionRequest;
+    this.foodSearchSuggestions = [];
+    if (query.length < 2) return;
+    this.foodSearchSuggestionTimer = window.setTimeout(() => {
+      this.http.get<{ suggestions: FoodSearchSuggestion[] }>(
+        `${this.api}/ai/search/suggestions?q=${encodeURIComponent(query)}`
+      ).subscribe({
+        next: ({ suggestions }) => {
+          if (requestId !== this.foodSearchSuggestionRequest || this.search.trim() !== query) return;
+          this.foodSearchSuggestions = suggestions;
           this.changeDetector.markForCheck();
         },
         error: () => {
-          if (requestId !== this.aiSearchRequest) return;
-          this.notice = 'AI search is unavailable right now. Showing standard restaurant search results.';
-          this.loadRestaurants();
+          if (requestId !== this.foodSearchSuggestionRequest) return;
+          this.foodSearchSuggestions = [];
+          this.changeDetector.markForCheck();
         }
       });
-      return;
-    }
-    this.loadRestaurants();
+    }, 220);
+  }
+
+  selectFoodSearchSuggestion(suggestion: FoodSearchSuggestion): void {
+    this.search = suggestion.item.name;
+    this.searchFocused = false;
+    this.searchRestaurants();
+  }
+
+  trackAiSearchClick(restaurant: Restaurant): void {
+    const searchId = this.aiSearchResult?.searchId;
+    if (!searchId || this.aiSearchClickTracked) return;
+    this.aiSearchClickTracked = true;
+    this.http.post<void>(`${this.api}/ai/search/${searchId}/click`, {
+      restaurantId: restaurant._id
+    }, { headers: this.headers() }).subscribe({
+      error: () => console.warn('AI search click could not be recorded.')
+    });
   }
 
   askFoodAssistant(): void {
@@ -2346,15 +2470,34 @@ export class AppComponent implements OnInit, OnDestroy {
     this.openRestaurant(restaurant);
   }
 
+  openAiRecommendation(recommendation: FoodAssistantSuggestion, addToCart = false): void {
+    this.trackAiSearchClick(recommendation.restaurant);
+    this.openRestaurant(recommendation.restaurant, addToCart ? recommendation.item._id : undefined);
+  }
+
   loadAiUsage(): void {
     if (!this.isAdminUser && !this.isRestaurantUser) return;
     this.aiUsageLoading = true;
+    this.loadAiSearchAnalytics();
     const endpoint = this.isAdminUser ? '/admin/ai/usage' : '/restaurant/ai/usage';
     this.http.get<AiUsageSnapshot>(`${this.api}${endpoint}`, { headers: this.headers() }).pipe(finalize(() => {
       this.aiUsageLoading = false;
       this.changeDetector.markForCheck();
     })).subscribe({
       next: (snapshot) => (this.aiUsageSnapshot = snapshot),
+      error: (error) => this.showError(error)
+    });
+  }
+
+  loadAiSearchAnalytics(): void {
+    if (!this.isAdminUser && !this.isRestaurantUser) return;
+    this.aiSearchAnalyticsLoading = true;
+    const endpoint = this.isAdminUser ? '/admin/ai/search-analytics' : '/restaurant/ai/search-analytics';
+    this.http.get<AiSearchAnalytics>(`${this.api}${endpoint}`, { headers: this.headers() }).pipe(finalize(() => {
+      this.aiSearchAnalyticsLoading = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: (analytics) => (this.aiSearchAnalytics = analytics),
       error: (error) => this.showError(error)
     });
   }
@@ -2870,7 +3013,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  openRestaurant(restaurant: Restaurant): void {
+  openRestaurant(restaurant: Restaurant, addMenuItemId?: string): void {
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${restaurant._id}/menu`).subscribe({
       next: (data) => {
         this.selectedRestaurant = {
@@ -2887,6 +3030,11 @@ export class AppComponent implements OnInit, OnDestroy {
         }
         this.view = 'restaurant';
         this.error = '';
+        if (addMenuItemId) {
+          const item = data.items.find((menuItem) => menuItem._id === addMenuItemId);
+          if (item) this.addToCart(item);
+          else this.notice = 'That menu item is no longer available. Review the current menu instead.';
+        }
         this.changeDetector.markForCheck();
       },
       error: (error) => this.showError(error)
@@ -3822,7 +3970,11 @@ export class AppComponent implements OnInit, OnDestroy {
     this.aiAssistantOpen = false;
     this.aiAssistantLoading = false;
     this.aiUsageSnapshot = null;
+    this.aiSearchAnalytics = null;
     this.aiGeneratedContent = null;
+    this.aiSearchResult = null;
+    this.foodSearchSuggestions = [];
+    this.aiSearchClickTracked = false;
     this.aiContentItemName = '';
     this.aiContentCuisine = '';
     this.aiContentIngredients = '';

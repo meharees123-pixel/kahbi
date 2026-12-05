@@ -322,6 +322,26 @@ const AiUsageLogSchema = new Schema({
 AiUsageLogSchema.index({ createdAt: -1 });
 AiUsageLogSchema.index({ restaurantId: 1, createdAt: -1 });
 
+const AiSearchEventSchema = new Schema({
+  actorId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  actorRole: { type: String, default: "GUEST" },
+  queryKey: { type: String, default: "", maxlength: 120 },
+  keywords: { type: [String], default: [] },
+  cuisines: { type: [String], default: [] },
+  mealTime: { type: String, default: null },
+  minPrice: { type: Number, default: null },
+  maxPrice: { type: Number, default: null },
+  peopleCount: { type: Number, default: null },
+  restaurantIds: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }],
+  restaurantCount: { type: Number, required: true, min: 0 },
+  itemCount: { type: Number, required: true, min: 0 },
+  promotionCount: { type: Number, default: 0, min: 0 },
+  clickedAt: { type: Date, default: null },
+  clickedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null }
+}, { timestamps: true, versionKey: false });
+AiSearchEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
+AiSearchEventSchema.index({ restaurantIds: 1, createdAt: -1 });
+
 const MessageLogSchema = new Schema({
   orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },
   recipient: { type: String, required: true },
@@ -411,6 +431,7 @@ module.exports = {
   Feedback: mongoose.model("Feedback", FeedbackSchema),
   AuditLog: mongoose.model("AuditLog", AuditSchema),
   AiUsageLog: mongoose.model("AiUsageLog", AiUsageLogSchema),
+  AiSearchEvent: mongoose.model("AiSearchEvent", AiSearchEventSchema),
   MessageLog: mongoose.model("MessageLog", MessageLogSchema),
   EmailNotification: mongoose.model("EmailNotification", EmailNotificationSchema),
   PhoneAuthChallenge: mongoose.model("PhoneAuthChallenge", PhoneAuthChallengeSchema),

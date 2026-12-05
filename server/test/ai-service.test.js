@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { AiServiceError, createAiService, RESPONSES_URL } = require("../src/ai-service");
+const { FOOD_INTENT_SCHEMA } = require("../src/ai-prompts");
 
 function fakeFetch(body, status = 200, inspectRequest = () => {}) {
   return async (url, options) => {
@@ -15,6 +16,16 @@ function fakeFetch(body, status = 200, inspectRequest = () => {}) {
   };
 }
 
+test("food search intent schema contains filters only, never generated restaurant or menu results", () => {
+  assert.equal(FOOD_INTENT_SCHEMA.additionalProperties, false);
+  assert.deepEqual(FOOD_INTENT_SCHEMA.required, [
+    "keywords", "cuisines", "minPrice", "maxPrice", "dietaryTerms", "peopleCount", "mealTime", "locationQuery"
+  ]);
+  assert.equal(FOOD_INTENT_SCHEMA.properties.restaurants, undefined);
+  assert.equal(FOOD_INTENT_SCHEMA.properties.recommendations, undefined);
+  assert.equal(FOOD_INTENT_SCHEMA.properties.response, undefined);
+});
+
 test("AI service sends privacy-conscious structured requests and reports usage", async () => {
   let requestUrl;
   let requestOptions;
@@ -25,13 +36,14 @@ test("AI service sends privacy-conscious structured requests and reports usage",
     outputCostPerMillion: "0.8",
     fetchImpl: fakeFetch({
       output_text: JSON.stringify({
-        response: "Here are some nearby options.",
         keywords: ["biryani"],
         cuisines: ["Indian"],
         minPrice: null,
         maxPrice: 25,
         dietaryTerms: [],
-        peopleCount: null
+        peopleCount: 4,
+        mealTime: "DINNER",
+        locationQuery: "Lusail"
       }),
       usage: { input_tokens: 100, output_tokens: 50 }
     }, 200, (url, options) => {
@@ -50,6 +62,8 @@ test("AI service sends privacy-conscious structured requests and reports usage",
   assert.equal(request.text.format.strict, true);
   assert.equal(request.input[1].content[0].text, '{"query":"Biryani under 25 QAR"}');
   assert.deepEqual(result.result.keywords, ["biryani"]);
+  assert.equal(result.result.mealTime, "DINNER");
+  assert.equal(result.result.locationQuery, "Lusail");
   assert.equal(result.usage.inputTokens, 100);
   assert.equal(result.usage.outputTokens, 50);
   assert.equal(result.usage.estimatedCostUsd, 0.00006);

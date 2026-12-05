@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
-  Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog
+  Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog, AiSearchEvent
 } = require("./models");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
@@ -120,6 +120,7 @@ const whatsappSetupRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, 
 const whatsappTestMessageRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const whatsappRegistrationRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false });
 const aiAssistantRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const aiSearchSuggestionRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
 const aiContentRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false });
 const extractMenu = createMenuExtractor();
 const aiService = createAiService();
@@ -1401,9 +1402,11 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     previouslyOrderedCuisines: historyRestaurants.flatMap((restaurant) => restaurant.cuisine || []).slice(0, 12)
   });
   const intent = assistantResult.result;
-  if (!intent || typeof intent !== "object" || typeof intent.response !== "string" || !intent.response.trim() ||
+  if (!intent || typeof intent !== "object" ||
       !Array.isArray(intent.keywords) || !Array.isArray(intent.cuisines) ||
-      !Array.isArray(intent.dietaryTerms)) {
+      !Array.isArray(intent.dietaryTerms) ||
+      !["BREAKFAST", "LUNCH", "DINNER", "SNACK", null].includes(intent.mealTime) ||
+      (typeof intent.locationQuery !== "string" && intent.locationQuery !== null)) {
     throw new AiServiceError("The AI service returned invalid food-search filters.", 502, "INVALID_RESPONSE");
   }
   const keywords = intent.keywords
@@ -1421,9 +1424,14 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
     throw new AiServiceError("The AI service returned an inconsistent price range.", 502, "INVALID_RESPONSE");
   }
+  const peopleCount = Number.isInteger(intent.peopleCount) && intent.peopleCount > 0
+    ? Math.min(intent.peopleCount, 50)
+    : null;
   const dietaryTerms = intent.dietaryTerms.filter((value) =>
     ["VEGETARIAN", "VEGAN", "SPICY", "HEALTHY", "BREAKFAST", "DINNER"].includes(value)
   );
+  const mealTime = ["BREAKFAST", "LUNCH", "DINNER", "SNACK"].includes(intent.mealTime) ? intent.mealTime : null;
+  const locationQuery = typeof intent.locationQuery === "string" ? intent.locationQuery.trim().slice(0, 80) : "";
   const restaurantDocuments = await Restaurant.find({ status: "APPROVED", availability: "OPEN" })
     .select("name cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId")
     .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
@@ -1461,6 +1469,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
           !isValidServiceRadius(restaurant.serviceRadiusKm) ||
           !isWithinServiceArea(latitude, longitude, restaurant.latitude, restaurant.longitude, restaurant.serviceRadiusKm)) return false;
     }
+    if (locationQuery && !`${restaurant.name} ${restaurant.address}`.toLowerCase().includes(locationQuery.toLowerCase())) return false;
     return !cuisines.length || (restaurant.cuisine || []).some((cuisine) =>
       typeof cuisine === "string" && cuisine.trim() &&
       cuisines.some((requested) => cuisine.toLowerCase().includes(requested) || requested.includes(cuisine.toLowerCase()))
@@ -1484,10 +1493,13 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       .limit(2000)
       .lean()
     : [];
-  const searchableTerms = [...new Set([
-    ...keywords,
+  const searchableTerms = [...new Set(keywords
+    .map((term) => term.replace(/\b(spicy|healthy|breakfast|lunch|dinner|snack|food|meal|nearby|near me)\b/gi, "").trim())
+    .filter(Boolean))];
+  const preferenceTerms = [...new Set([
     ...(dietaryTerms.includes("SPICY") ? ["spicy"] : []),
     ...(dietaryTerms.includes("HEALTHY") ? ["healthy", "salad", "grilled"] : []),
+    ...(mealTime ? [mealTime.toLowerCase()] : []),
     ...(dietaryTerms.includes("BREAKFAST") ? ["breakfast"] : []),
     ...(dietaryTerms.includes("DINNER") ? ["dinner"] : [])
   ])];
@@ -1500,7 +1512,8 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
         .join(" ")
         .toLowerCase();
       const matchedTerms = searchableTerms.filter((term) => combinedText.includes(term.toLowerCase())).length;
-      return { item, restaurant, itemPrice, matchedTerms };
+      const matchedPreferences = preferenceTerms.filter((term) => combinedText.includes(term)).length;
+      return { item, restaurant, itemPrice, matchedTerms, matchedPreferences };
     })
     .filter(({ item, itemPrice, matchedTerms }) => {
       if (minPrice !== null && itemPrice < minPrice) return false;
@@ -1511,6 +1524,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     })
     .sort((left, right) =>
       right.matchedTerms - left.matchedTerms ||
+      right.matchedPreferences - left.matchedPreferences ||
       (latitude !== null ? left.restaurant.distanceKm - right.restaurant.distanceKm : 0) ||
       Number(right.item.bestSeller) - Number(left.item.bestSeller) ||
       Number(right.item.chefRecommended) - Number(left.item.chefRecommended) ||
@@ -1554,6 +1568,49 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       ratingCount: restaurant.ratingCount || 0
     }
   }));
+  const popularItemIds = new Set(rankedItems
+    .filter(({ item }) => item.bestSeller || item.chefRecommended)
+    .map(({ item }) => String(item._id)));
+  const popularChoices = recommendations
+    .filter(({ item }) => popularItemIds.has(item._id))
+    .slice(0, 5);
+  const activePromotions = restaurantResults.length
+    ? await Promotion.find({
+      active: true,
+      startsAt: { $lte: new Date() },
+      $or: [
+        { endsAt: null },
+        { endsAt: { $gte: new Date() } }
+      ],
+      $and: [{
+        $or: [
+          { restaurantId: null },
+          { restaurantId: { $in: restaurantResults.map((restaurant) => restaurant._id) } }
+        ]
+      }]
+    })
+      .select("restaurantId code title description discountType discountValue minimumOrder maximumDiscount")
+      .limit(10)
+      .lean()
+    : [];
+  const promotionResults = activePromotions.map((promotion) => ({
+    _id: String(promotion._id),
+    code: promotion.code,
+    title: promotion.title,
+    description: promotion.description,
+    discountType: promotion.discountType,
+    discountValue: promotion.discountValue,
+    minimumOrder: promotion.minimumOrder,
+    maximumDiscount: promotion.maximumDiscount,
+    restaurantName: promotion.restaurantId
+      ? restaurantById.get(String(promotion.restaurantId))?.name || ""
+      : "KABHI"
+  }));
+  const relatedSearches = [...new Set(rankedItems.flatMap(({ item, restaurant }) => [
+    item.category,
+    ...(restaurant.cuisine || [])
+  ]).filter((value) => typeof value === "string" && value.trim()))]
+    .slice(0, 6);
   const limitations = [];
   if (dietaryTerms.some((term) => ["SPICY", "HEALTHY"].includes(term))) {
     limitations.push("Spice and nutrition details are not verified in the menu data.");
@@ -1561,20 +1618,57 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   if (dietaryTerms.some((term) => ["VEGETARIAN", "VEGAN"].includes(term))) {
     limitations.push("Dietary labels are based on restaurant-provided menu data; confirm ingredients with the restaurant.");
   }
+  if (mealTime || peopleCount !== null) {
+    limitations.push("Meal time and group size guide ranking only; item availability and serving sizes are not guaranteed.");
+  }
+  if (locationQuery && latitude === null) {
+    limitations.push("Area matching uses the restaurant address text. Set a delivery pin to verify service coverage.");
+  }
+  const analyticsKeywords = keywords.filter((keyword) => menuItems.some((item) =>
+    `${item.name} ${item.category}`.toLowerCase().includes(keyword.toLowerCase())
+  ));
+  const analyticsCuisines = [...new Set(rankedItems.flatMap(({ restaurant }) => restaurant.cuisine || []))];
+  const queryKey = [
+    analyticsKeywords.slice(0, 3).join(" "),
+    analyticsCuisines[0],
+    mealTime?.toLowerCase(),
+    maxPrice !== null ? `under ${maxPrice} QAR` : null
+  ].filter(Boolean).join(" · ").slice(0, 120);
+  const searchEvent = await AiSearchEvent.create({
+    actorId: req.user?._id || null,
+    actorRole: req.user?.role || "GUEST",
+    queryKey,
+    keywords: analyticsKeywords,
+    cuisines: analyticsCuisines,
+    mealTime,
+    minPrice,
+    maxPrice,
+    peopleCount,
+    restaurantIds: restaurantResults.map((restaurant) => restaurant._id),
+    restaurantCount: restaurantResults.length,
+    itemCount: recommendations.length,
+    promotionCount: promotionResults.length
+  });
   res.json({
-    reply: intent.response.trim().slice(0, 500),
+    reply: recommendations.length
+      ? "Here are available dishes from open restaurants that match your request."
+      : "I couldn't find an available menu match. Try adjusting the dish, area, or budget.",
     intent: {
       keywords,
       cuisines,
       minPrice,
       maxPrice,
       dietaryTerms,
-      peopleCount: Number.isInteger(intent.peopleCount) && intent.peopleCount > 0
-        ? Math.min(intent.peopleCount, 50)
-        : null
+      mealTime,
+      locationQuery: locationQuery || null,
+      peopleCount
     },
+    searchId: String(searchEvent._id),
     restaurants: restaurantResults,
     recommendations,
+    popularChoices,
+    promotions: promotionResults,
+    relatedSearches,
     limitations,
     usage: {
       inputTokens: assistantResult.usage.inputTokens,
@@ -1582,6 +1676,88 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       estimatedCostUsd: assistantResult.usage.estimatedCostUsd
     }
   });
+}));
+
+app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (query.length < 2 || query.length > 40) return res.json({ suggestions: [] });
+  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const menuItems = await MenuItem.find({
+    name: { $regex: escapedQuery, $options: "i" },
+    active: true,
+    availability: "AVAILABLE",
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  })
+    .select("restaurantId name category price discountPrice currency availabilityWindows availabilityStart availabilityEnd")
+    .limit(30)
+    .lean();
+  const availableItems = menuItems.filter(isMenuItemWithinAvailability);
+  const restaurantIds = [...new Set(availableItems.map((item) => String(item.restaurantId)))];
+  if (!restaurantIds.length) return res.json({ suggestions: [] });
+  const restaurants = await Restaurant.find({
+    _id: { $in: restaurantIds },
+    status: "APPROVED",
+    availability: "OPEN"
+  }).select("name cuisine address category partnerRegistrationId").lean();
+  const partnerIds = restaurants.filter((restaurant) => restaurant.partnerRegistrationId).map((restaurant) => restaurant._id);
+  const [partnerMenus, approvedRegistrations] = partnerIds.length
+    ? await Promise.all([
+      MenuItem.find({
+        restaurantId: { $in: partnerIds },
+        active: true,
+        availability: "AVAILABLE",
+        $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+      }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean(),
+      RestaurantRegistration.find({
+        restaurantId: { $in: partnerIds },
+        status: "APPROVED",
+        activatedAt: { $ne: null }
+      }).select("restaurantId").lean()
+    ])
+    : [[], []];
+  const partnersWithMenus = new Set(partnerMenus.filter(isMenuItemWithinAvailability).map((item) => String(item.restaurantId)));
+  const activatedPartners = new Set(approvedRegistrations.map((registration) => String(registration.restaurantId)));
+  const visibleRestaurants = new Map(restaurants
+    .filter((restaurant) => !restaurant.partnerRegistrationId ||
+      (partnersWithMenus.has(String(restaurant._id)) && activatedPartners.has(String(restaurant._id))))
+    .map((restaurant) => [String(restaurant._id), restaurant]));
+  const suggestions = availableItems
+    .filter((item) => visibleRestaurants.has(String(item.restaurantId)))
+    .slice(0, 8)
+    .map((item) => {
+      const restaurant = visibleRestaurants.get(String(item.restaurantId));
+      return {
+        item: {
+          _id: String(item._id),
+          name: item.name,
+          category: item.category,
+          price: item.discountPrice ?? item.price,
+          currency: item.currency || currency
+        },
+        restaurant: {
+          _id: String(restaurant._id),
+          name: restaurant.name,
+          cuisine: restaurant.cuisine || [],
+          category: restaurant.category || "Restaurant"
+        }
+      };
+    });
+  res.json({ suggestions });
+}));
+
+app.post("/api/ai/search/:id/click", aiSearchSuggestionRateLimit, auth(false), asyncRoute(async (req, res) => {
+  const restaurantId = typeof req.body?.restaurantId === "string" && mongoose.isValidObjectId(req.body.restaurantId)
+    ? req.body.restaurantId
+    : null;
+  if (mongoose.isValidObjectId(req.params.id) && restaurantId) {
+    await AiSearchEvent.updateOne({
+      _id: req.params.id,
+      actorId: req.user?._id || null,
+      restaurantIds: restaurantId,
+      clickedAt: null
+    }, { $set: { clickedAt: new Date(), clickedRestaurantId: restaurantId } });
+  }
+  res.status(204).end();
 }));
 
 app.post("/api/ai/content", aiContentRateLimit, auth(), asyncRoute(async (req, res) => {
@@ -1684,6 +1860,70 @@ app.get("/api/admin/ai/usage", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute
 
 app.get("/api/restaurant/ai/usage", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"), asyncRoute(async (req, res) => {
   res.json(await getAiUsageSnapshot({ restaurantId: req.user.restaurantId }));
+}));
+
+async function getAiSearchAnalytics(match = {}) {
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const recentSince = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const baseMatch = { ...match, createdAt: { $gte: since } };
+  const clicksMatch = match.restaurantIds
+    ? { ...baseMatch, clickedRestaurantId: match.restaurantIds }
+    : { ...baseMatch, clickedAt: { $ne: null } };
+  const [searches, noResultSearches, clickedSearches, topFoods, topCuisines, popularQueries, trendingFoods] = await Promise.all([
+    AiSearchEvent.countDocuments(baseMatch),
+    AiSearchEvent.countDocuments({ ...baseMatch, itemCount: 0 }),
+    AiSearchEvent.countDocuments(clicksMatch),
+    AiSearchEvent.aggregate([
+      { $match: baseMatch },
+      { $unwind: "$keywords" },
+      { $group: { _id: "$keywords", searches: { $sum: 1 } } },
+      { $sort: { searches: -1, _id: 1 } },
+      { $limit: 8 }
+    ]),
+    AiSearchEvent.aggregate([
+      { $match: baseMatch },
+      { $unwind: "$cuisines" },
+      { $group: { _id: "$cuisines", searches: { $sum: 1 } } },
+      { $sort: { searches: -1, _id: 1 } },
+      { $limit: 8 }
+    ]),
+    AiSearchEvent.aggregate([
+      { $match: { ...baseMatch, queryKey: { $ne: "" } } },
+      { $group: { _id: "$queryKey", searches: { $sum: 1 } } },
+      { $sort: { searches: -1, _id: 1 } },
+      { $limit: 8 }
+    ]),
+    AiSearchEvent.aggregate([
+      { $match: { ...baseMatch, createdAt: { $gte: recentSince } } },
+      { $unwind: "$keywords" },
+      { $group: { _id: "$keywords", searches: { $sum: 1 } } },
+      { $sort: { searches: -1, _id: 1 } },
+      { $limit: 8 }
+    ])
+  ]);
+  return {
+    periodDays: 30,
+    summary: {
+      searches,
+      noResultSearches,
+      noResultRate: searches ? noResultSearches / searches : null,
+      resultClicks: clickedSearches,
+      clickThroughRate: searches ? clickedSearches / searches : null
+    },
+    topFoods: topFoods.map((entry) => ({ term: entry._id, searches: entry.searches })),
+    topCuisines: topCuisines.map((entry) => ({ term: entry._id, searches: entry.searches })),
+    popularQueries: popularQueries.map((entry) => ({ term: entry._id, searches: entry.searches })),
+    trendingFoods: trendingFoods.map((entry) => ({ term: entry._id, searches: entry.searches }))
+  };
+}
+
+app.get("/api/admin/ai/search-analytics", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  res.json(await getAiSearchAnalytics());
+}));
+
+app.get("/api/restaurant/ai/search-analytics", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"), asyncRoute(async (req, res) => {
+  res.json(await getAiSearchAnalytics({ restaurantIds: req.user.restaurantId }));
 }));
 
 app.get("/api/restaurants/:id/menu", asyncRoute(async (req, res) => {

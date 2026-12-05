@@ -228,19 +228,24 @@
       <div class="search-module">
         <div class="search-box" role="search" aria-label="Find restaurants and dishes">
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-          <input id="restaurant-search" [(ngModel)]="search" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Search dishes, cuisines, restaurants" aria-label="Search dishes, cuisines, and restaurants" autocomplete="off">
+          <input id="restaurant-search" [(ngModel)]="search" (ngModelChange)="loadFoodSearchSuggestions($event)" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Ask KABHI AI what you'd like to eat..." aria-label="Ask KABHI AI what you would like to eat" autocomplete="off">
           <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()">×</button>
           <button class="button button-dark" type="button" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()">Search</button>
         </div>
         <div class="search-suggestions" *ngIf="searchFocused">
           <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
-            <div class="search-suggestions-heading"><span>Matching restaurants</span><small>Search for dishes and cuisines too</small></div>
+            <div class="search-suggestions-heading"><span>Search suggestions</span><small>Live menu matches · no AI call</small></div>
+            <button class="search-suggestion" type="button" *ngFor="let suggestion of foodSearchSuggestions" (mousedown)="$event.preventDefault()" (click)="selectFoodSearchSuggestion(suggestion)">
+              <span class="search-suggestion-icon" aria-hidden="true">✦</span>
+              <span><strong>{{ suggestion.item.name }}</strong><small>{{ suggestion.restaurant.name }} · {{ suggestion.item.category }} · {{ money(suggestion.item.price, suggestion.item.currency) }}</small></span>
+              <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
+            </button>
             <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
               <span class="search-suggestion-icon" aria-hidden="true">⌕</span>
               <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
               <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
             </button>
-            <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length">Press Enter to search all restaurants, dishes, and cuisines.</p>
+            <p class="search-suggestion-empty" *ngIf="!foodSearchSuggestions.length && !visibleRestaurants.length">Press Enter to ask KABHI AI to search restaurants and dishes.</p>
           </ng-container>
           <ng-template #popularSearchSuggestions>
             <div *ngIf="recentSearches.length" class="search-suggestion-group">
@@ -256,6 +261,10 @@
               </div>
             </div>
           </ng-template>
+        </div>
+        <div class="ai-search-prompts" aria-label="Try a food search">
+          <span>Try</span>
+          <button type="button" *ngFor="let prompt of aiSearchPrompts" (mousedown)="$event.preventDefault()" (click)="search = prompt; searchRestaurants()">{{ prompt }}</button>
         </div>
       </div>
     </div>
@@ -531,15 +540,73 @@
         <button type="button" class="cuisine-chip" [class.active]="search === 'Seafood'" [attr.aria-pressed]="search === 'Seafood'" (click)="search = 'Seafood'; searchRestaurants()">Seafood</button>
         <button type="button" class="cuisine-chip" [class.active]="search === 'Cafe'" [attr.aria-pressed]="search === 'Cafe'" (click)="search = 'Cafe'; searchRestaurants()">Cafés</button>
       </div>
-      <section class="ai-search-results" *ngIf="aiSearchRecommendations.length" aria-labelledby="ai-search-results-title">
-        <div class="section-heading compact"><div><span class="eyebrow">KABHI AI MATCHES</span><h2 id="ai-search-results-title">Menu picks for your search</h2></div></div>
-        <div class="ai-search-result-grid">
-          <article class="ai-search-result-card" *ngFor="let recommendation of aiSearchRecommendations">
-            <div><strong>{{ recommendation.item.name }}</strong><span>{{ recommendation.item.category }} · {{ recommendation.restaurant.name }}</span><small>{{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
-            <button type="button" class="button button-quiet button-small" (click)="openAssistantRestaurant(recommendation.restaurant)">{{ money(recommendation.item.price, recommendation.item.currency) }} · View menu</button>
-          </article>
+      <section class="ai-search-results" *ngIf="aiSearchLoading || aiSearchResult" aria-labelledby="ai-search-results-title">
+        <div class="section-heading compact">
+          <div><span class="eyebrow">KABHI AI FOOD DISCOVERY</span><h2 id="ai-search-results-title">{{ aiSearchLoading ? 'Finding your next favourite…' : 'Based on your request' }}</h2></div>
+          <span class="ai-search-live-badge" *ngIf="!aiSearchLoading">Live menu data</span>
         </div>
-        <p class="fine-print">Suggestions use current restaurant menu data. Confirm ingredients and dietary needs with the restaurant.</p>
+        <p class="ai-search-summary" *ngIf="!aiSearchLoading && aiSearchResult">{{ aiSearchResult.reply }}</p>
+        <div class="ai-search-intent" *ngIf="aiSearchResult as intentResult">
+          <span *ngFor="let cuisine of intentResult.intent.cuisines">{{ cuisine }}</span>
+          <span *ngFor="let term of intentResult.intent.keywords">{{ term }}</span>
+          <span *ngIf="intentResult.intent.mealTime">{{ intentResult.intent.mealTime | titlecase }}</span>
+          <span *ngIf="intentResult.intent.locationQuery">Near {{ intentResult.intent.locationQuery }}</span>
+          <span *ngIf="intentResult.intent.peopleCount">{{ intentResult.intent.peopleCount }} people</span>
+          <span *ngIf="intentResult.intent.minPrice !== null || intentResult.intent.maxPrice !== null">
+            {{ intentResult.intent.minPrice === null ? 'Up to ' : 'From ' }}{{ intentResult.intent.minPrice === null ? intentResult.intent.maxPrice : intentResult.intent.minPrice }}{{ intentResult.intent.maxPrice !== null && intentResult.intent.minPrice !== null ? '–' + intentResult.intent.maxPrice : '' }} QAR
+          </span>
+        </div>
+        <div class="ai-search-loading" *ngIf="aiSearchLoading" role="status"><span class="ai-processing-orb"></span><span>Understanding your craving and checking available menus…</span></div>
+        <ng-container *ngIf="aiSearchResult as result">
+          <section class="ai-search-section" *ngIf="result.restaurants.length">
+            <h3>Recommended restaurants</h3>
+            <div class="ai-search-restaurant-grid">
+              <article class="ai-search-restaurant-card" *ngFor="let restaurant of result.restaurants">
+                <div><strong>{{ restaurant.name }}</strong><span>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</span><small>{{ restaurant.address }}<ng-container *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined"> · {{ restaurant.distanceKm }} km</ng-container></small></div>
+                <button type="button" class="button button-quiet button-small" (click)="trackAiSearchClick(restaurant); openRestaurant(restaurant)">View menu</button>
+              </article>
+            </div>
+          </section>
+          <section class="ai-search-section" *ngIf="result.recommendations.length">
+            <h3>Recommended dishes</h3>
+            <div class="ai-search-result-grid">
+              <article class="ai-search-result-card ai-search-food-card" *ngFor="let recommendation of result.recommendations">
+                <img *ngIf="recommendation.item.imageUrl" [src]="recommendation.item.imageUrl" [alt]="recommendation.item.name" loading="lazy">
+                <div><strong>{{ recommendation.item.name }}</strong><span>{{ recommendation.item.category }} · {{ recommendation.restaurant.name }}</span><small>{{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
+                <div class="ai-search-card-actions">
+                  <strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong>
+                  <button type="button" class="button button-quiet button-small" (click)="openAiRecommendation(recommendation)">View</button>
+                  <button type="button" class="button button-accent button-small" (click)="openAiRecommendation(recommendation, true)">Add</button>
+                </div>
+              </article>
+            </div>
+          </section>
+          <section class="ai-search-section" *ngIf="result.popularChoices.length">
+            <h3>Popular choices</h3>
+            <div class="ai-search-popular-list">
+              <button type="button" *ngFor="let choice of result.popularChoices" (click)="openAiRecommendation(choice)">
+                <span>★</span><strong>{{ choice.item.name }}</strong><small>{{ choice.restaurant.name }}</small><b>{{ money(choice.item.price, choice.item.currency) }}</b>
+              </button>
+            </div>
+          </section>
+          <section class="ai-search-section" *ngIf="result.promotions.length">
+            <h3>Available offers</h3>
+            <div class="ai-search-promotion-grid">
+              <article class="ai-search-promotion-card" *ngFor="let promotion of result.promotions">
+                <span>✦ {{ promotion.restaurantName }}</span><strong>{{ promotion.title }}</strong><p>{{ promotion.description }}</p><small>Code: {{ promotion.code }} · Check minimum order and offer terms.</small>
+              </article>
+            </div>
+          </section>
+          <section class="ai-search-related" *ngIf="result.relatedSearches.length">
+            <strong>You might also like</strong>
+            <button type="button" *ngFor="let relatedSearch of result.relatedSearches" (click)="search = relatedSearch; searchRestaurants()">{{ relatedSearch }}</button>
+          </section>
+          <div class="ai-search-no-results" *ngIf="!result.recommendations.length">
+            <strong>No matching dishes found just now.</strong>
+            <span>Try a different cuisine, dish, or budget. Recommendations only include currently available KABHI menu items.</span>
+          </div>
+          <p class="fine-print">Prices and offers come from current KABHI data. Confirm menu details, offer terms, and dietary needs with the restaurant.</p>
+        </ng-container>
       </section>
       <section class="featured-restaurants-block" *ngIf="featuredRestaurants.length" aria-labelledby="featured-restaurants-title">
         <div class="section-heading compact">
@@ -1067,6 +1134,13 @@
           <div><span class="eyebrow">KABHI AI · RESTAURANT CENTER</span><h2>AI tools for your menu and campaigns.</h2><p>Generate editable copy, translate menu text, and review your recent AI usage. Verify every generated claim before using it.</p></div>
           <div class="ai-studio-mark" aria-hidden="true"><span>AI</span><i></i><i></i><i></i></div>
         </div>
+        <section class="ai-search-analytics" *ngIf="aiSearchAnalytics as searchAnalytics">
+          <div class="panel-heading"><div><span class="eyebrow">DISCOVERY · 30 DAYS</span><h3>How diners find your restaurant</h3></div><button type="button" class="text-button" (click)="loadAiSearchAnalytics()">Refresh ↻</button></div>
+          <div class="ai-search-analytics-metrics"><article><span>Searches featuring you</span><strong>{{ searchAnalytics.summary.searches }}</strong></article><article><span>Restaurant click-through</span><strong>{{ searchAnalytics.summary.clickThroughRate === null ? '—' : (searchAnalytics.summary.clickThroughRate | percent:'1.0-1') }}</strong></article><article><span>Result clicks</span><strong>{{ searchAnalytics.summary.resultClicks }}</strong></article></div>
+          <div class="ai-search-analytics-lists"><div><strong>Requested foods</strong><span *ngFor="let food of searchAnalytics.topFoods">{{ food.term }} <small>{{ food.searches }}</small></span><small *ngIf="!searchAnalytics.topFoods.length">No search terms yet.</small></div><div><strong>Popular searches</strong><span *ngFor="let query of searchAnalytics.popularQueries">{{ query.term }} <small>{{ query.searches }}</small></span><small *ngIf="!searchAnalytics.popularQueries.length">No query data yet.</small></div><div><strong>Trending this week</strong><span *ngFor="let food of searchAnalytics.trendingFoods">{{ food.term }} <small>{{ food.searches }}</small></span><small *ngIf="!searchAnalytics.trendingFoods.length">No recent trend data yet.</small></div></div>
+          <p class="fine-print">Only searches that returned your restaurant are included. Click-through measures restaurant-card visits, not completed orders.</p>
+        </section>
+        <p class="muted" *ngIf="aiSearchAnalyticsLoading">Loading search analytics…</p>
         <div class="ai-usage-grid" *ngIf="aiUsageSnapshot as usage">
           <article><span>Requests · 30 days</span><strong>{{ usage.summary.requests }}</strong></article>
           <article><span>Successful requests</span><strong>{{ usage.summary.succeeded }}</strong></article>
@@ -1427,6 +1501,13 @@
           <div><span class="eyebrow">KABHI AI · ADMIN CENTER</span><h2>Usage, operational copy, and governance.</h2><p>Review tracked AI requests and create draft campaign copy. Provider confidence and accuracy are not reported because they are not measured.</p></div>
           <div class="ai-studio-mark" aria-hidden="true"><span>AI</span><i></i><i></i><i></i></div>
         </div>
+        <section class="ai-search-analytics" *ngIf="aiSearchAnalytics as searchAnalytics">
+          <div class="panel-heading"><div><span class="eyebrow">FOOD DISCOVERY · 30 DAYS</span><h3>AI search performance</h3></div><button type="button" class="text-button" (click)="loadAiSearchAnalytics()">Refresh ↻</button></div>
+          <div class="ai-search-analytics-metrics"><article><span>Searches</span><strong>{{ searchAnalytics.summary.searches }}</strong></article><article><span>No-result searches</span><strong>{{ searchAnalytics.summary.noResultSearches }}<small *ngIf="searchAnalytics.summary.noResultRate !== null"> · {{ searchAnalytics.summary.noResultRate | percent:'1.0-1' }}</small></strong></article><article><span>Result click-through</span><strong>{{ searchAnalytics.summary.clickThroughRate === null ? '—' : (searchAnalytics.summary.clickThroughRate | percent:'1.0-1') }}</strong></article></div>
+          <div class="ai-search-analytics-lists"><div><strong>Most requested foods</strong><span *ngFor="let food of searchAnalytics.topFoods">{{ food.term }} <small>{{ food.searches }}</small></span><small *ngIf="!searchAnalytics.topFoods.length">No food terms yet.</small></div><div><strong>Popular queries</strong><span *ngFor="let query of searchAnalytics.popularQueries">{{ query.term }} <small>{{ query.searches }}</small></span><small *ngIf="!searchAnalytics.popularQueries.length">No query data yet.</small></div><div><strong>Popular cuisines</strong><span *ngFor="let cuisine of searchAnalytics.topCuisines">{{ cuisine.term }} <small>{{ cuisine.searches }}</small></span><small *ngIf="!searchAnalytics.topCuisines.length">No cuisine searches yet.</small></div><div><strong>Trending · 7 days</strong><span *ngFor="let food of searchAnalytics.trendingFoods">{{ food.term }} <small>{{ food.searches }}</small></span><small *ngIf="!searchAnalytics.trendingFoods.length">No recent trend data yet.</small></div></div>
+          <p class="fine-print">Search analytics use extracted terms only; customer prompts and precise location are not stored. Click-through counts restaurant visits, not completed orders.</p>
+        </section>
+        <p class="muted" *ngIf="aiSearchAnalyticsLoading">Loading search analytics…</p>
         <div class="ai-usage-grid" *ngIf="aiUsageSnapshot as usage">
           <article><span>Requests · 30 days</span><strong>{{ usage.summary.requests }}</strong></article>
           <article><span>Success rate · tracked</span><strong>{{ usage.summary.successRate === null ? '—' : (usage.summary.successRate | percent:'1.0-1') }}</strong></article>
