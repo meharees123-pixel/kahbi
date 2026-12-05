@@ -9,9 +9,20 @@ const performanceIndexes = [
     key: { demo: -1, name: 1 }
   },
   {
+    collection: "restaurants",
+    name: "restaurant_search_status_availability_rating",
+    key: { status: 1, availability: 1, ratingAverage: -1, ratingCount: -1 }
+  },
+  {
     collection: "menuitems",
     name: "menuitem_restaurant_approval_active_availability",
     key: { restaurantId: 1, approvalStatus: 1, active: 1, availability: 1 }
+  },
+  {
+    collection: "menuitems",
+    name: "menuitem_food_text",
+    key: { name: "text", category: "text", description: "text" },
+    options: { weights: { name: 10, category: 5, description: 1 } }
   },
   {
     collection: "ratings",
@@ -27,6 +38,16 @@ const performanceIndexes = [
     collection: "promotions",
     name: "promotion_active_restaurant_dates",
     key: { active: 1, restaurantId: 1, startsAt: 1, endsAt: 1 }
+  },
+  {
+    collection: "aiusagelogs",
+    name: "ai_usage_feature_status_created",
+    key: { feature: 1, status: 1, createdAt: -1 }
+  },
+  {
+    collection: "aisearchevents",
+    name: "ai_search_quality_created",
+    key: { qualitySignal: 1, createdAt: -1 }
   }
 ];
 
@@ -38,7 +59,10 @@ async function createPerformanceIndexes() {
   await mongoose.connect(process.env.MONGODB_URI);
   try {
     for (const index of performanceIndexes) {
-      await mongoose.connection.db.collection(index.collection).createIndex(index.key, { name: index.name });
+      await mongoose.connection.db.collection(index.collection).createIndex(index.key, {
+        name: index.name,
+        ...index.options
+      });
       console.log(`Ensured ${index.collection}.${index.name}`);
     }
   } finally {

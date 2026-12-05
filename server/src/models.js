@@ -82,6 +82,7 @@ const RestaurantSchema = new Schema(
   },
   { timestamps: true }
 );
+RestaurantSchema.index({ status: 1, availability: 1, ratingAverage: -1, ratingCount: -1 });
 
 const MenuItemSchema = new Schema(
   {
@@ -116,6 +117,10 @@ const MenuItemSchema = new Schema(
 MenuItemSchema.index({ restaurantId: 1, itemCode: 1 }, {
   unique: true,
   partialFilterExpression: { itemCode: { $type: "string" } }
+});
+MenuItemSchema.index({ name: "text", category: "text", description: "text" }, {
+  name: "menuitem_food_text",
+  weights: { name: 10, category: 5, description: 1 }
 });
 
 const CustomerCartSchema = new Schema({
@@ -321,6 +326,7 @@ const AiUsageLogSchema = new Schema({
 }, { versionKey: false });
 AiUsageLogSchema.index({ createdAt: -1 });
 AiUsageLogSchema.index({ restaurantId: 1, createdAt: -1 });
+AiUsageLogSchema.index({ feature: 1, status: 1, createdAt: -1 });
 
 const AiSearchEventSchema = new Schema({
   actorId: { type: Schema.Types.ObjectId, ref: "User", default: null },
@@ -335,12 +341,18 @@ const AiSearchEventSchema = new Schema({
   restaurantIds: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }],
   restaurantCount: { type: Number, required: true, min: 0 },
   itemCount: { type: Number, required: true, min: 0 },
+  matchingItemCount: { type: Number, default: 0, min: 0 },
+  topRelevanceScore: { type: Number, default: null, min: 0, max: 100 },
+  qualitySignal: { type: String, enum: ["NO_RESULTS", "WEAK_MATCH", "GOOD_MATCH"], default: "NO_RESULTS" },
+  searchMode: { type: String, enum: ["RULE_BASED", "OPENAI"], default: "OPENAI" },
+  searchDurationMs: { type: Number, default: null, min: 0 },
   promotionCount: { type: Number, default: 0, min: 0 },
   clickedAt: { type: Date, default: null },
   clickedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null }
 }, { timestamps: true, versionKey: false });
 AiSearchEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
 AiSearchEventSchema.index({ restaurantIds: 1, createdAt: -1 });
+AiSearchEventSchema.index({ qualitySignal: 1, createdAt: -1 });
 
 const MessageLogSchema = new Schema({
   orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },

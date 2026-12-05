@@ -541,7 +541,7 @@
           <span class="ai-search-live-badge" *ngIf="!aiSearchLoading">Live menu data</span>
         </div>
         <p class="ai-search-summary" *ngIf="!aiSearchLoading && aiSearchResult">
-          AI found these restaurants for “{{ aiSearchQuery }}”. Showing {{ aiSearchResult.restaurants.length }} restaurants and {{ aiSearchResult.recommendations.length }} matching menu items.
+          AI understood “{{ aiSearchQuery }}”. Found {{ aiSearchResult.matchingRestaurantCount }} restaurants and {{ aiSearchResult.matchingItemCount }} matching menu items; showing up to {{ aiSearchResult.restaurants.length }} restaurants and {{ aiSearchResult.recommendations.length }} dishes.
         </p>
         <div class="ai-search-intent" *ngIf="aiSearchResult as intentResult">
           <strong>Recommendations based on</strong>
@@ -588,7 +588,7 @@
             <div class="ai-search-result-grid">
               <article class="ai-search-result-card ai-search-food-card" *ngFor="let recommendation of result.recommendations">
                 <img *ngIf="recommendation.item.imageUrl" [src]="recommendation.item.imageUrl" [alt]="recommendation.item.name" loading="lazy">
-                <div><strong>{{ recommendation.item.name }}</strong><span>{{ recommendation.item.category }} · {{ recommendation.restaurant.name }}</span><small>{{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
+                <div><strong>{{ recommendation.item.name }}</strong><span>{{ recommendation.item.category }} · {{ recommendation.restaurant.name }}</span><small>{{ recommendation.restaurant.cuisine.join(' · ') }}</small><small *ngIf="recommendation.relevanceReasons.length">Match {{ recommendation.relevanceScore }}/100 · {{ recommendation.relevanceReasons.join(' · ') }}</small></div>
                 <div class="ai-search-card-actions">
                   <strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong>
                   <button type="button" class="button button-quiet button-small" (click)="openAiRecommendation(recommendation)">View</button>
@@ -617,7 +617,7 @@
             <strong>You might also like</strong>
             <button type="button" *ngFor="let relatedSearch of result.relatedSearches" (click)="search = relatedSearch; searchRestaurants()">{{ relatedSearch }}</button>
           </section>
-          <div class="ai-search-no-results" *ngIf="!result.recommendations.length">
+          <div class="ai-search-no-results" *ngIf="!result.recommendations.length && !result.promotions.length">
             <strong>No matching dishes found just now.</strong>
             <span>Try a different cuisine, dish, or budget. Recommendations only include currently available KABHI menu items.</span>
           </div>
@@ -1519,9 +1519,9 @@
         </div>
         <section class="ai-search-analytics" *ngIf="aiSearchAnalytics as searchAnalytics">
           <div class="panel-heading"><div><span class="eyebrow">FOOD DISCOVERY · 30 DAYS</span><h3>AI search performance</h3></div><button type="button" class="text-button" (click)="loadAiSearchAnalytics()">Refresh ↻</button></div>
-          <div class="ai-search-analytics-metrics"><article><span>Searches</span><strong>{{ searchAnalytics.summary.searches }}</strong></article><article><span>No-result searches</span><strong>{{ searchAnalytics.summary.noResultSearches }}<small *ngIf="searchAnalytics.summary.noResultRate !== null"> · {{ searchAnalytics.summary.noResultRate | percent:'1.0-1' }}</small></strong></article><article><span>Result click-through</span><strong>{{ searchAnalytics.summary.clickThroughRate === null ? '—' : (searchAnalytics.summary.clickThroughRate | percent:'1.0-1') }}</strong></article></div>
+          <div class="ai-search-analytics-metrics"><article><span>Searches</span><strong>{{ searchAnalytics.summary.searches }}</strong></article><article><span>No-result searches</span><strong>{{ searchAnalytics.summary.noResultSearches }}<small *ngIf="searchAnalytics.summary.noResultRate !== null"> · {{ searchAnalytics.summary.noResultRate | percent:'1.0-1' }}</small></strong></article><article><span>Weak match signals</span><strong>{{ searchAnalytics.summary.lowQualitySearches }}</strong></article><article><span>Avg. heuristic relevance</span><strong>{{ searchAnalytics.summary.averageTopRelevanceScore === null ? '—' : (searchAnalytics.summary.averageTopRelevanceScore | number:'1.0-0') + ' / 100' }}</strong></article><article><span>Avg. search response time</span><strong>{{ searchAnalytics.summary.averageSearchDurationMs === null ? '—' : (searchAnalytics.summary.averageSearchDurationMs | number:'1.0-0') + ' ms' }}</strong></article><article><span>Result click-through</span><strong>{{ searchAnalytics.summary.clickThroughRate === null ? '—' : (searchAnalytics.summary.clickThroughRate | percent:'1.0-1') }}</strong></article></div>
           <div class="ai-search-analytics-lists"><div><strong>Most requested foods</strong><span *ngFor="let food of searchAnalytics.topFoods">{{ food.term }} <small>{{ food.searches }}</small></span><small *ngIf="!searchAnalytics.topFoods.length">No food terms yet.</small></div><div><strong>Popular queries</strong><span *ngFor="let query of searchAnalytics.popularQueries">{{ query.term }} <small>{{ query.searches }}</small></span><small *ngIf="!searchAnalytics.popularQueries.length">No query data yet.</small></div><div><strong>Popular cuisines</strong><span *ngFor="let cuisine of searchAnalytics.topCuisines">{{ cuisine.term }} <small>{{ cuisine.searches }}</small></span><small *ngIf="!searchAnalytics.topCuisines.length">No cuisine searches yet.</small></div><div><strong>Trending · 7 days</strong><span *ngFor="let food of searchAnalytics.trendingFoods">{{ food.term }} <small>{{ food.searches }}</small></span><small *ngIf="!searchAnalytics.trendingFoods.length">No recent trend data yet.</small></div></div>
-          <p class="fine-print">Search analytics use extracted terms only; customer prompts and precise location are not stored. Click-through counts restaurant visits, not completed orders.</p>
+          <p class="fine-print">Quality signals and relevance are heuristic, not labeled accuracy. Search analytics use extracted facets only; customer prompts and precise location are not stored. Click-through counts restaurant visits, not completed orders.</p>
         </section>
         <p class="muted" *ngIf="aiSearchAnalyticsLoading">Loading search analytics…</p>
         <div class="ai-usage-grid" *ngIf="aiUsageSnapshot as usage">

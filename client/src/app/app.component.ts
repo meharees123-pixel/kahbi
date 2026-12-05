@@ -131,12 +131,25 @@ interface FoodAssistantSuggestion {
     currency: string;
     imageUrl: string;
   };
+  relevanceScore: number;
+  relevanceReasons: string[];
+  taxonomy: {
+    mealTypes: string[];
+    groupTypes: string[];
+    cuisine: string[];
+    foodCategory: string;
+    dietTypes: string[];
+    popularity: string;
+    timeAvailability: { start: string; end: string }[];
+  };
   restaurant: Restaurant;
 }
 
 interface FoodAssistantResponse {
   reply: string;
   searchId: string;
+  matchingItemCount: number;
+  matchingRestaurantCount: number;
   intent: {
     keywords: string[];
     cuisines: string[];
@@ -172,6 +185,9 @@ interface AiSearchAnalytics {
     searches: number;
     noResultSearches: number;
     noResultRate: number | null;
+    lowQualitySearches: number;
+    averageTopRelevanceScore: number | null;
+    averageSearchDurationMs: number | null;
     resultClicks: number;
     clickThroughRate: number | null;
   };
