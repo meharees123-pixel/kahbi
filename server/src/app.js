@@ -1263,7 +1263,7 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
   }
   if (req.query.open === "true") query.availability = "OPEN";
   const restaurants = await Restaurant.find(query)
-    .select("name imageData hotelName cuisine description address phone latitude longitude serviceRadiusKm preparationMinutes minOrder maxOrder paymentMethods status availability category ratingAverage ratingCount demo partnerRegistrationId")
+    .select("name hotelName cuisine description address phone latitude longitude serviceRadiusKm preparationMinutes minOrder maxOrder paymentMethods status availability category ratingAverage ratingCount demo partnerRegistrationId")
     .sort({ demo: -1, name: 1 })
     .limit(50)
     .lean();
@@ -1549,7 +1549,6 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       _id: String(restaurant._id),
       name: restaurant.name,
       cuisine: restaurant.cuisine || [],
-      imageData: "",
       description: restaurant.description || "",
       address: restaurant.address,
       latitude: restaurant.latitude,
@@ -1594,6 +1593,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       .lean()
     : [];
   const promotionResults = activePromotions.map((promotion) => ({
+    restaurantId: promotion.restaurantId ? String(promotion.restaurantId) : null,
     _id: String(promotion._id),
     code: promotion.code,
     title: promotion.title,
@@ -1924,6 +1924,27 @@ app.get("/api/admin/ai/search-analytics", auth(), roles("ADMIN", "SUPER_ADMIN"),
 
 app.get("/api/restaurant/ai/search-analytics", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"), asyncRoute(async (req, res) => {
   res.json(await getAiSearchAnalytics({ restaurantIds: req.user.restaurantId }));
+}));
+
+app.get("/api/restaurants/:id/image", asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Restaurant image not found." });
+  const restaurant = await Restaurant.findOne({ _id: req.params.id, status: "APPROVED" })
+    .select("imageData")
+    .lean();
+  const match = typeof restaurant?.imageData === "string"
+    ? restaurant.imageData.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/)
+    : null;
+  if (!match) {
+    res.set("Cache-Control", "public, max-age=60");
+    return res.status(404).json({ error: "Restaurant image not found." });
+  }
+  const image = Buffer.from(match[2], "base64");
+  if (!image.length || image.length > 256 * 1024) {
+    res.set("Cache-Control", "public, max-age=60");
+    return res.status(404).json({ error: "Restaurant image not found." });
+  }
+  res.set("Cache-Control", "public, max-age=900, stale-while-revalidate=3600");
+  res.type(match[1]).send(image);
 }));
 
 app.get("/api/restaurants/:id/menu", asyncRoute(async (req, res) => {

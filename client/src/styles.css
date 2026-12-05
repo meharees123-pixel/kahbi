@@ -2101,6 +2101,8 @@ img { max-width: 100%; }
 .home-hero .search-box { width: 100%; max-width: 620px; border: 2px solid rgb(233 197 107 / 85%); box-shadow: 0 16px 36px rgb(17 24 39 / 30%); }
 .home-hero .search-box .button { min-height: 46px; }
 .home-hero .search-suggestions { z-index: 12; }
+.search-inline-spinner { display: inline-block; width: 13px; height: 13px; margin-right: 7px; border: 2px solid rgb(255 255 255 / 45%); border-top-color: white; border-radius: 50%; vertical-align: -2px; animation: search-spin .7s linear infinite; }
+@keyframes search-spin { to { transform: rotate(360deg); } }
 
 .banner-management { scroll-margin-top: 150px; }
 .banner-management-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
@@ -2445,11 +2447,30 @@ img { max-width: 100%; }
 .ai-search-loading .ai-processing-orb { width: 28px; height: 28px; flex: 0 0 28px; }
 .ai-search-section { display: grid; gap: 10px; min-width: 0; }
 .ai-search-section > h3 { margin: 0; color: var(--premium-dark); font-size: 15px; }
-.ai-search-restaurant-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
-.ai-search-restaurant-card { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: white; }
-.ai-search-restaurant-card > div { display: grid; min-width: 0; gap: 4px; }
-.ai-search-restaurant-card strong, .ai-search-restaurant-card span, .ai-search-restaurant-card small { overflow-wrap: anywhere; }
-.ai-search-restaurant-card span, .ai-search-restaurant-card small { color: var(--muted); font-size: 10px; line-height: 1.4; }
+.ai-search-intent > strong { flex: 0 0 100%; color: var(--premium-dark); font-size: 10px; }
+.ai-search-restaurant-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; }
+.ai-search-restaurant-card { display: grid; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: white; box-shadow: 0 4px 14px rgb(17 24 39 / 4%); }
+.ai-search-restaurant-cover { position: relative; height: clamp(140px, 17vw, 190px); overflow: hidden; background: linear-gradient(135deg, #6e102c, #e9c56b); }
+.ai-search-restaurant-cover > img, .ai-search-cover-placeholder, .ai-search-cover-placeholder > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ai-search-cover-placeholder { display: grid; place-items: center; overflow: hidden; background: linear-gradient(135deg, #511c3c, #8a1538 60%, #e9c56b); }
+.ai-search-cover-placeholder > img { opacity: .46; }
+.ai-search-cover-placeholder > span { z-index: 1; display: grid; width: 68px; height: 68px; place-items: center; border: 1px solid rgb(255 255 255 / 75%); border-radius: 21px 21px 21px 5px; color: white; background: rgb(81 28 60 / 75%); font-family: 'Playfair Display', serif; font-size: 35px; }
+.ai-search-restaurant-logo { position: absolute; top: 12px; left: 12px; z-index: 1; display: grid; width: 42px; height: 42px; place-items: center; overflow: hidden; border: 2px solid white; border-radius: 13px; color: var(--premium-dark); background: white; box-shadow: 0 4px 14px rgb(17 24 39 / 16%); font-weight: 800; }
+.ai-search-restaurant-logo > img { width: 100%; height: 100%; object-fit: cover; }
+.ai-search-rating { position: absolute; top: 12px; right: 12px; padding: 6px 9px; border: 1px solid rgb(255 255 255 / 80%); border-radius: 999px; color: #513d16; background: rgb(255 255 255 / 94%); font-size: 10px; font-weight: 750; }
+.ai-search-rating > small { color: var(--muted); font-size: 9px; font-weight: 500; }
+.ai-search-restaurant-cover > .status-pill { position: absolute; bottom: 11px; left: 11px; z-index: 1; }
+.ai-search-offer-badge { position: absolute; right: 11px; bottom: 11px; z-index: 1; max-width: 55%; padding: 6px 9px; border: 1px solid rgb(255 255 255 / 80%); border-radius: 999px; color: #624a22; background: #fff4d8; font-size: 9px; font-weight: 750; overflow-wrap: anywhere; }
+.ai-search-restaurant-info { display: grid; gap: 7px; padding: 13px; }
+.ai-search-restaurant-info > div { display: grid; min-width: 0; gap: 4px; }
+.ai-search-restaurant-info strong, .ai-search-restaurant-info span, .ai-search-restaurant-info small { overflow-wrap: anywhere; }
+.ai-search-restaurant-info strong { color: var(--ink); font-size: 14px; }
+.ai-search-restaurant-info span, .ai-search-restaurant-info small { color: var(--muted); font-size: 10px; line-height: 1.4; }
+.ai-search-restaurant-info .button { width: 100%; margin-top: 2px; }
+.restaurant-cover-placeholder { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: linear-gradient(135deg, #511c3c, #8a1538 60%, #e9c56b); }
+.restaurant-cover-placeholder > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; }
+.restaurant-cover-placeholder .cover-initial { z-index: 1; border-color: rgb(255 255 255 / 75%); background: rgb(81 28 60 / 72%); }
+.featured-restaurant-placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: white; background: linear-gradient(rgb(81 28 60 / 48%), rgb(81 28 60 / 65%)), url('/assets/banners/qatars-local-table.webp') center / cover; }
 .ai-search-result-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
 .ai-search-result-card { display: flex; min-width: 0; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); }
 .ai-search-result-card > div:not(.ai-search-card-actions) { display: grid; min-width: 0; gap: 4px; }

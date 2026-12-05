@@ -228,24 +228,19 @@
       <div class="search-module">
         <div class="search-box" role="search" aria-label="Find restaurants and dishes">
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-          <input id="restaurant-search" [(ngModel)]="search" (ngModelChange)="loadFoodSearchSuggestions($event)" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Ask KABHI AI what you'd like to eat..." aria-label="Ask KABHI AI what you would like to eat" autocomplete="off">
+          <input id="restaurant-search" [(ngModel)]="search" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Ask KABHI AI what you'd like to eat..." aria-label="Ask KABHI AI what you would like to eat" autocomplete="off">
           <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()">×</button>
-          <button class="button button-dark" type="button" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()">Search</button>
+          <button class="button button-dark" type="button" [disabled]="aiSearchLoading" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()"><span class="search-inline-spinner" *ngIf="aiSearchLoading" aria-hidden="true"></span>{{ aiSearchLoading ? 'Searching' : 'Search' }}</button>
         </div>
         <div class="search-suggestions" *ngIf="searchFocused">
           <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
-            <div class="search-suggestions-heading"><span>Search suggestions</span><small>Live menu matches · no AI call</small></div>
-            <button class="search-suggestion" type="button" *ngFor="let suggestion of foodSearchSuggestions" (mousedown)="$event.preventDefault()" (click)="selectFoodSearchSuggestion(suggestion)">
-              <span class="search-suggestion-icon" aria-hidden="true">✦</span>
-              <span><strong>{{ suggestion.item.name }}</strong><small>{{ suggestion.restaurant.name }} · {{ suggestion.item.category }} · {{ money(suggestion.item.price, suggestion.item.currency) }}</small></span>
-              <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
-            </button>
+            <div class="search-suggestions-heading"><span>Matching restaurants</span><small>Press Search or Enter for AI results</small></div>
             <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
               <span class="search-suggestion-icon" aria-hidden="true">⌕</span>
               <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
               <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
             </button>
-            <p class="search-suggestion-empty" *ngIf="!foodSearchSuggestions.length && !visibleRestaurants.length">Press Enter to ask KABHI AI to search restaurants and dishes.</p>
+            <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length">No loaded restaurant matches. Press Search or Enter to ask KABHI AI.</p>
           </ng-container>
           <ng-template #popularSearchSuggestions>
             <div *ngIf="recentSearches.length" class="search-suggestion-group">
@@ -545,8 +540,11 @@
           <div><span class="eyebrow">KABHI AI FOOD DISCOVERY</span><h2 id="ai-search-results-title">{{ aiSearchLoading ? 'Finding your next favourite…' : 'Based on your request' }}</h2></div>
           <span class="ai-search-live-badge" *ngIf="!aiSearchLoading">Live menu data</span>
         </div>
-        <p class="ai-search-summary" *ngIf="!aiSearchLoading && aiSearchResult">{{ aiSearchResult.reply }}</p>
+        <p class="ai-search-summary" *ngIf="!aiSearchLoading && aiSearchResult">
+          AI found these restaurants for “{{ aiSearchQuery }}”. Showing {{ aiSearchResult.restaurants.length }} restaurants and {{ aiSearchResult.recommendations.length }} matching menu items.
+        </p>
         <div class="ai-search-intent" *ngIf="aiSearchResult as intentResult">
+          <strong>Recommendations based on</strong>
           <span *ngFor="let cuisine of intentResult.intent.cuisines">{{ cuisine }}</span>
           <span *ngFor="let term of intentResult.intent.keywords">{{ term }}</span>
           <span *ngIf="intentResult.intent.mealTime">{{ intentResult.intent.mealTime | titlecase }}</span>
@@ -559,11 +557,29 @@
         <div class="ai-search-loading" *ngIf="aiSearchLoading" role="status"><span class="ai-processing-orb"></span><span>Understanding your craving and checking available menus…</span></div>
         <ng-container *ngIf="aiSearchResult as result">
           <section class="ai-search-section" *ngIf="result.restaurants.length">
-            <h3>Recommended restaurants</h3>
+            <h3>Matching restaurants</h3>
             <div class="ai-search-restaurant-grid">
               <article class="ai-search-restaurant-card" *ngFor="let restaurant of result.restaurants">
-                <div><strong>{{ restaurant.name }}</strong><span>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</span><small>{{ restaurant.address }}<ng-container *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined"> · {{ restaurant.distanceKm }} km</ng-container></small></div>
-                <button type="button" class="button button-quiet button-small" (click)="trackAiSearchClick(restaurant); openRestaurant(restaurant)">View menu</button>
+                <div class="ai-search-restaurant-cover">
+                  <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id)" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
+                  <div class="ai-search-cover-placeholder" *ngIf="!restaurant.imageUrl || failedRestaurantImages.has(restaurant._id)">
+                    <img src="/assets/banners/qatars-local-table.webp" alt="" aria-hidden="true" loading="lazy">
+                    <span>{{ restaurant.name.slice(0, 1) }}</span>
+                  </div>
+                  <span class="ai-search-restaurant-logo" aria-label="Restaurant monogram">
+                    <img *ngIf="restaurant.logoUrl || restaurant.logoImageData" [src]="restaurant.logoUrl || restaurant.logoImageData" [alt]="restaurant.name + ' logo'" loading="lazy">
+                    <span *ngIf="!restaurant.logoUrl && !restaurant.logoImageData" aria-hidden="true">{{ restaurant.name.slice(0, 1) }}</span>
+                  </span>
+                  <span class="status-pill" [class.status-open]="restaurant.availability === 'OPEN'">{{ restaurant.availability === 'OPEN' ? 'Open now' : statusLabel(restaurant.availability) }}</span>
+                  <span class="ai-search-rating" *ngIf="restaurant.ratingCount; else noSearchRating">★ {{ restaurant.ratingAverage | number:'1.1-1' }} <small>({{ restaurant.ratingCount }})</small></span>
+                  <ng-template #noSearchRating><span class="ai-search-rating">New</span></ng-template>
+                  <span class="ai-search-offer-badge" *ngIf="hasSearchOffer(restaurant)">Offer available</span>
+                </div>
+                <div class="ai-search-restaurant-info">
+                  <div><strong>{{ restaurant.name }}</strong><span>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</span></div>
+                  <small>Prep ~{{ restaurant.preparationMinutes }} min<ng-container *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined"> · {{ restaurant.distanceKm }} km away</ng-container></small>
+                  <button type="button" class="button button-quiet button-small" (click)="trackAiSearchClick(restaurant); openRestaurant(restaurant)">View menu</button>
+                </div>
               </article>
             </div>
           </section>
@@ -616,8 +632,8 @@
         <div class="featured-restaurant-rail">
           <button class="featured-restaurant-card" type="button" *ngFor="let restaurant of featuredRestaurants" (click)="openRestaurant(restaurant)" [attr.aria-label]="restaurant.ratingCount ? 'Explore ' + restaurant.name + ', rated ' + (restaurant.ratingAverage | number:'1.1-1') + ' out of 5' : 'Explore ' + restaurant.name + ', no reviews yet'">
             <span class="featured-restaurant-cover">
-              <img *ngIf="restaurant.imageData; else featuredRestaurantInitial" [src]="restaurant.imageData" [alt]="restaurant.name" loading="lazy">
-              <ng-template #featuredRestaurantInitial><span class="featured-restaurant-initial" aria-hidden="true">{{ restaurant.name.slice(0, 1) }}</span></ng-template>
+              <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id); else featuredRestaurantInitial" [src]="restaurant.imageUrl" [alt]="restaurant.name" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
+              <ng-template #featuredRestaurantInitial><span class="featured-restaurant-initial featured-restaurant-placeholder" aria-hidden="true">{{ restaurant.name.slice(0, 1) }}</span></ng-template>
               <span class="featured-rating" *ngIf="restaurant.ratingCount; else featuredNoRating">★ {{ restaurant.ratingAverage | number:'1.1-1' }}</span>
               <ng-template #featuredNoRating><span class="featured-rating">No reviews yet</span></ng-template>
             </span>
@@ -642,8 +658,8 @@
       <div id="restaurant-grid" class="restaurant-grid" *ngIf="visibleRestaurants.length; else noRestaurants">
         <article class="restaurant-card" *ngFor="let restaurant of visibleRestaurants" (click)="openRestaurant(restaurant)">
           <div class="restaurant-cover" [class.cover-closed]="restaurant.availability !== 'OPEN'">
-            <img *ngIf="restaurant.imageData; else restaurantInitial" class="restaurant-cover-image" [src]="restaurant.imageData" [alt]="restaurant.name">
-            <ng-template #restaurantInitial><div class="cover-initial">{{ restaurant.name.slice(0, 1) }}</div></ng-template>
+            <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id); else restaurantInitial" class="restaurant-cover-image" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
+            <ng-template #restaurantInitial><div class="restaurant-cover-placeholder"><img src="/assets/banners/qatars-local-table.webp" alt="" aria-hidden="true" loading="lazy"><span class="cover-initial">{{ restaurant.name.slice(0, 1) }}</span></div></ng-template>
             <span class="restaurant-rating-chip" *ngIf="restaurant.ratingCount; else noRestaurantRating">★ {{ restaurant.ratingAverage | number:'1.1-1' }} <small>· {{ restaurant.ratingCount }} reviews</small></span>
             <ng-template #noRestaurantRating><span class="restaurant-rating-chip no-ratings">No ratings yet</span></ng-template>
             <span class="status-pill" [class.status-open]="restaurant.availability === 'OPEN'">{{ restaurant.availability === 'OPEN' ? 'Open now' : statusLabel(restaurant.availability) }}</span>
@@ -669,10 +685,10 @@
 
     <section class="content-section restaurant-page" *ngIf="view === 'restaurant' && selectedRestaurant">
       <header class="restaurant-cover-hero">
-        <img *ngIf="selectedRestaurant.imageData" class="restaurant-cover-photo" [src]="selectedRestaurant.imageData" [alt]="selectedRestaurant.name + ' restaurant cover'">
+        <img *ngIf="selectedRestaurant.imageUrl && !failedRestaurantImages.has(selectedRestaurant._id)" class="restaurant-cover-photo" [src]="selectedRestaurant.imageUrl" [alt]="selectedRestaurant.name + ' restaurant cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(selectedRestaurant._id)">
         <div class="restaurant-cover-scrim"></div>
         <button class="restaurant-back-button" type="button" (click)="view = 'home'; loadRestaurants()">← All restaurants</button>
-        <div class="restaurant-cover-caption" *ngIf="!selectedRestaurant.imageData" aria-hidden="true">{{ selectedRestaurant.name.slice(0, 1) }}</div>
+        <div class="restaurant-cover-caption restaurant-cover-fallback" *ngIf="!selectedRestaurant.imageUrl || failedRestaurantImages.has(selectedRestaurant._id)" aria-hidden="true">{{ selectedRestaurant.name.slice(0, 1) }}</div>
       </header>
       <section class="restaurant-floating-info" aria-label="Restaurant information">
         <div class="restaurant-floating-logo">
