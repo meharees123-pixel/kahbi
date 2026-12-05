@@ -49,6 +49,7 @@ const queryCases = [
   ["Grill", { cuisines: ["Grill"] }],
   ["Seafood", { cuisines: ["Seafood"] }],
   ["Biriyani", { keywords: ["biryani"] }],
+  ["Al Faham", { keywords: ["alfaham"] }],
   ["Burger", { keywords: ["burger"] }],
   ["Pizza", { keywords: ["pizza"] }],
   ["Dosa", { keywords: ["dosa"] }],
@@ -79,12 +80,15 @@ const queryCases = [
   ["Best value meal", { valueMode: "VALUE" }],
   ["Restaurants near Lusail", { locationQuery: "Lusail" }],
   ["Restaurants near Doha", { locationQuery: "Doha" }],
+  ["Restaurants in Pearl", { locationQuery: "The Pearl" }],
+  ["Restaurants open now", { needsAi: false }],
   ["Closest breakfast", { closest: true, mealTime: "BREAKFAST" }],
   ["Nearby restaurants", { closest: true }],
   ["I am hungry", { genericQuery: true }],
   ["I'm hungry", { genericQuery: true }],
   ["What should I eat?", { genericQuery: true }],
   ["Popular today", { popularity: true }],
+  ["Show restaurants with highest ratings", { popularity: true }],
   ["Popular food", { popularity: true }],
   ["Something sweet", { keywords: ["dessert"] }],
   ["sweet food", { keywords: ["dessert"] }],
@@ -97,8 +101,12 @@ const queryCases = [
   ["non vegetarian", { dietaryTerms: ["NON_VEGETARIAN"] }],
   ["Quick snack", { mealTime: "SNACK" }],
   ["Discounted food", { promotionSearch: true }],
+  ["Happy hour discount", { promotionSearch: true }],
   ["Best deals", { promotionSearch: true, popularity: true }],
   ["Offers today", { promotionSearch: true }],
+  ["Coupons", { promotionSearch: true }],
+  ["Promo codes", { promotionSearch: true }],
+  ["Free delivery", { promotionSearch: true }],
   ["Promotions near me", { promotionSearch: true, closest: true }],
   ["Late-night delivery", { mealTime: "LATE_NIGHT" }]
 ];
@@ -136,6 +144,8 @@ test("the complete requested query matrix resolves common filters without OpenAI
 test("restaurant and food queries are routed to separate search intents", () => {
   const intentCases = [
     ["Search for Paradise Restaurant", "RESTAURANT_SEARCH", "paradise"],
+    ["Give me restaurant list", "RESTAURANT_SEARCH", ""],
+    ["Restaurants open now", "RESTAURANT_SEARCH", ""],
     ["KFC", "RESTAURANT_SEARCH", "kfc"],
     ["McDonalds", "RESTAURANT_SEARCH", "mcdonalds"],
     ["Demo Hotel", "RESTAURANT_SEARCH", "demo"],
@@ -143,6 +153,7 @@ test("restaurant and food queries are routed to separate search intents", () => 
     ["xyzabc123", "FUZZY_SEARCH", "xyzabc123"],
     ["Indian restaurant", "CUISINE_SEARCH", ""],
     ["Chinese restaurant", "CUISINE_SEARCH", ""],
+    ["Show restaurants with highest ratings", "RESTAURANT_SEARCH", ""],
     ["Restaurants near Lusail", "LOCATION_SEARCH", ""],
     ["Food under 20 QAR", "MENU_ITEM_SEARCH", ""],
     ["Vegetarian", "MENU_ITEM_SEARCH", ""],
@@ -173,6 +184,15 @@ test("restaurant and food queries are routed to separate search intents", () => 
   assert.equal(shouldUseFoodIntentAi(naturalLanguageIntent, classifySearchIntent("I need something savory", naturalLanguageIntent), "I need something savory"), true);
 });
 
+test("non-English food requests are sent to OpenAI intent understanding", () => {
+  for (const query of ["دجاج برياني", "ചിക്കൻ ബിരിയാണി", "चिकन बिरयानी"]) {
+    const intent = parseRuleBasedIntent(query);
+    const searchIntent = classifySearchIntent(query, intent);
+    assert.equal(intent.needsAi, true, `${query} should be routed for language understanding`);
+    assert.equal(shouldUseFoodIntentAi(intent, searchIntent, query), true, `${query} should reach OpenAI`);
+  }
+});
+
 test("restaurant matching returns only catalog-backed exact, partial, or close fuzzy candidates", () => {
   const catalog = [
     { _id: "paradise", name: "Paradise Biryani", searchAliases: ["Paradise Restaurant"], ratingAverage: 4.7, ratingCount: 20 },
@@ -186,6 +206,14 @@ test("restaurant matching returns only catalog-backed exact, partial, or close f
   assert.equal(rankRestaurantMatches(catalog, "Popular restaurants")[0].matchType, "CATALOG");
   assert.equal(rankRestaurantMatches(catalog, "xyzabc123").length, 0);
   assert.equal(rankRestaurantMatches(catalog, "Lusail Spice Hous")[0].restaurant._id, "lusail");
+  const typoCatalog = [
+    { _id: "paradise", name: "Paradise Kitchen", ratingAverage: 4.7, ratingCount: 20 },
+    { _id: "burger-king", name: "Burger King", ratingAverage: 4.2, ratingCount: 40 },
+    { _id: "alfaham", name: "Alfaham House", ratingAverage: 4.5, ratingCount: 10 }
+  ];
+  assert.equal(rankRestaurantMatches(typoCatalog, "paradaise restaurant")[0].restaurant._id, "paradise");
+  assert.equal(rankRestaurantMatches(typoCatalog, "burgr king")[0].restaurant._id, "burger-king");
+  assert.equal(rankRestaurantMatches(typoCatalog, "al faham restaurant")[0].restaurant._id, "alfaham");
 });
 
 test("confidence bands use the documented inclusive thresholds", () => {

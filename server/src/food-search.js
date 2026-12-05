@@ -26,9 +26,10 @@ const STOP_WORDS = new Set([
   "a", "an", "and", "am", "are", "at", "best", "by", "can", "cheap", "closest", "deal", "deals",
   "delivered", "delivery", "discount", "discounted", "do", "for", "food", "give", "good", "hungry",
   "i", "in", "is", "it", "late", "me", "meal", "meals", "near", "nearby", "need", "of", "offers",
-  "on", "options", "or", "order", "people", "person", "please", "popular", "promotion", "promotions",
-  "quick", "recommend", "restaurant", "restaurants", "show", "should", "something", "suggest", "today",
-  "want", "what", "with", "under", "up", "to", "qar", "the", "eat", "my", "your", "near", "value"
+  "on", "open", "now", "currently", "options", "or", "order", "people", "person", "please", "popular", "promotion", "promotions",
+  "quick", "recommend", "restaurant", "restaurants", "show", "should", "something", "suggest", "today", "list",
+  "want", "what", "with", "under", "up", "to", "qar", "the", "eat", "my", "your", "near", "value",
+  "highest", "rating", "ratings", "rated", "top", "free", "coupon", "coupons", "promo", "code", "codes"
 ]);
 
 const FOOD_ALIASES = [
@@ -37,6 +38,7 @@ const FOOD_ALIASES = [
   ["pizza", ["pizza", "pizzas"]],
   ["dosa", ["dosa", "dosai"]],
   ["shawarma", ["shawarma", "shawerma"]],
+  ["alfaham", ["alfaham", "al faham"]],
   ["rice", ["rice", "fried rice"]],
   ["chicken", ["chicken"]],
   ["soup", ["soup", "soups"]],
@@ -183,6 +185,7 @@ function buildMongoTextSearch(keywords) {
 }
 
 function parseRuleBasedIntent(query) {
+  const containsNonAsciiText = /[^\x00-\x7F]/.test(String(query ?? ""));
   const text = normalizeFoodText(query);
   const keywords = matchedAliases(text, FOOD_ALIASES).slice(0, 6);
   if ((text === "sweet" || /\b(something sweet|sweet food|sweet dish|sweet dishes)\b/.test(text)) &&
@@ -194,6 +197,8 @@ function parseRuleBasedIntent(query) {
     .slice(0, 4);
   const locations = LOCATION_NAMES
     .filter((location) => hasPhrase(text, location))
+    .concat(/\bpearl(?:\s+qatar)?\b/.test(text) ? ["The Pearl"] : [])
+    .filter((location, index, matches) => matches.indexOf(location) === index)
     .sort((left, right) => right.length - left.length);
   const budget = parseBudget(text);
   const dietaryTerms = detectDietaryTerms(text).slice(0, 9);
@@ -206,11 +211,12 @@ function parseRuleBasedIntent(query) {
     .map(([canonical]) => canonical);
   const mealTime = detectMealTime(text);
   const groupType = detectGroupType(text);
-  const promotionSearch = /\b(deal|deals|discount|discounted|offer|offers|promotion|promotions)\b/.test(text);
-  const popularity = /\b(popular|popularity|trending|best|top rated)\b/.test(text);
+  const promotionSearch = /\b(deal|deals|discount|discounted|offer|offers|promotion|promotions|coupons?|promo(?:\s+codes?)?|free delivery)\b/.test(text);
+  const popularity = /\b(popular|popularity|trending|best|top rated|highest rated|highest rating|highest ratings)\b/.test(text);
   const valueMode = /\b(cheap|cheapest|affordable|best value|value for money)\b/.test(text)
     ? "VALUE"
     : null;
+  const openNow = /\b(?:open now|currently open|open restaurants)\b/.test(text);
   const closest = /\b(closest|nearest|nearest to me|nearby|near me)\b/.test(text);
   const genericQuery = !text ||
     /\b(i am hungry|what should i eat|what should i have|what is popular nearby|nearby restaurants|best food|popular food|what to eat)\b/.test(text);
@@ -232,7 +238,9 @@ function parseRuleBasedIntent(query) {
     "party", "celebration", "today", "spicy", "sweet", "something", "what", "hungry",
     "people", "person", "two", "three", "four", "five", "six", "one", "seven", "eight",
     "nine", "ten", "less", "than", "above", "over", "more", "from", "maximum", "max",
+    "highest", "rating", "ratings", "rated", "top", "free",
     "near", "nearby", "lusail", "doha", "west", "bay", "the", "pearl", "al", "wakrah",
+    "now", "open", "currently",
     "rayyan", "msheireb", "sadd", "old", "airport", "education", "city", "katara",
     "deals", "deal", "discount", "discounted", "offer", "offers", "promotion", "promotions",
     "under", "below", "up", "to", "within", "qar", "best", "value", "cheap", "cheapest",
@@ -253,7 +261,7 @@ function parseRuleBasedIntent(query) {
   const hasDeterministicFacet = Boolean(
     keywords.length || cuisines.length || locations.length || mealTime || groupType ||
     dietaryTerms.length || budget.minPrice !== null || budget.maxPrice !== null ||
-    promotionSearch || popularity || valueMode || closest || parsePeopleCount(text)
+    promotionSearch || popularity || valueMode || closest || openNow || parsePeopleCount(text)
   );
   return {
     keywords,
@@ -272,7 +280,7 @@ function parseRuleBasedIntent(query) {
     closest,
     foodOnly,
     genericQuery,
-    needsAi: !hasDeterministicFacet && !genericQuery || unknownTokens.length > 0
+    needsAi: containsNonAsciiText || (!hasDeterministicFacet && !genericQuery) || (!promotionSearch && unknownTokens.length > 0)
   };
 }
 
@@ -370,9 +378,10 @@ function searchIntentAllowsMenuResults(intentType) {
 
 function shouldUseFoodIntentAi(ruleIntent, searchIntent, query) {
   const queryWordCount = String(query ?? "").trim().split(/\s+/).filter(Boolean).length;
+  const containsNonAsciiText = /[^\x00-\x7F]/.test(String(query ?? ""));
   return Boolean(ruleIntent.needsAi) &&
-    searchIntent.type !== "RESTAURANT_SEARCH" &&
-    !(searchIntent.type === "FUZZY_SEARCH" && queryWordCount < 3);
+    (searchIntent.type !== "RESTAURANT_SEARCH" || containsNonAsciiText) &&
+    (searchIntent.type !== "FUZZY_SEARCH" || queryWordCount >= 3 || containsNonAsciiText);
 }
 
 function editDistance(left, right) {
@@ -420,16 +429,21 @@ function rankRestaurantMatches(restaurants, query, limit = 5) {
     const allText = [...primaryFields, ...keywordFields].join(" ");
     const allWordsMatchPrimary = searchWords.every((word) => primaryText.split(" ").includes(word));
     const allWordsMatchCatalog = searchWords.every((word) => allText.split(" ").includes(word));
-    const exactPhrase = primaryFields.some((field) => field === exactQuery || field === searchTerm);
-    const phraseMatch = primaryFields.some((field) => field.includes(searchTerm));
+    const compactSearchTerm = searchTerm.replace(/\s+/g, "");
+    const exactPhrase = primaryFields.some((field) =>
+      field === exactQuery || field === searchTerm || field.replace(/\s+/g, "") === compactSearchTerm
+    );
+    const phraseMatch = primaryFields.some((field) =>
+      field.includes(searchTerm) || field.replace(/\s+/g, "").includes(compactSearchTerm)
+    );
     let score = exactPhrase ? 100 : phraseMatch ? 92 : allWordsMatchPrimary ? 84 : allWordsMatchCatalog ? 70 : 0;
 
     if (!score) {
-      const candidateWords = primaryText.split(" ").filter((word) => word.length >= 4);
+      const candidateWords = primaryText.split(" ").filter(Boolean);
       const wordSimilarities = searchWords.map((searchWord) => {
         const similarity = candidateWords.reduce((best, word) => {
           if (searchWord === word) return 1;
-          if (searchWord.length < 5) return best;
+          if (searchWord.length < 4 || word.length < 4) return best;
           const distance = editDistance(searchWord, word);
           return Math.max(best, 1 - distance / Math.max(searchWord.length, word.length));
         }, 0);

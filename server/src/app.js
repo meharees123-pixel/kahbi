@@ -60,6 +60,7 @@ const {
   confidenceBand,
   mergeSearchIntent,
   buildMongoTextSearch,
+  normalizeFoodText,
   relevanceScore,
   buildSearchLimitations
 } = require("./food-search");
@@ -1410,6 +1411,18 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       (latitude !== null && (!isValidCoordinate(latitude, -90, 90) || !isValidCoordinate(longitude, -180, 180)))) {
     return res.status(400).json({ error: "Provide both valid latitude and longitude coordinates, or neither." });
   }
+  const conversationHistory = Array.isArray(req.body?.conversationHistory)
+    ? req.body.conversationHistory
+      .slice(-6)
+      .filter((message) =>
+        message && ["user", "assistant"].includes(message.role) &&
+        typeof message.content === "string"
+      )
+      .map((message) => ({
+        role: message.role,
+        content: message.content.trim().slice(0, 500)
+      }))
+    : [];
 
   const searchStartedAt = Date.now();
   const qatarHour = Number(new Intl.DateTimeFormat("en", {
@@ -1438,6 +1451,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       : [];
     assistantResult = await runTrackedAiTask(req, "food_assistant", "food_intent", {
       query,
+      conversationHistory,
       qatarTimeOfDay: timeOfDay,
       recentOrderContext: recentOrders.map((order) => ({
         restaurant: order.restaurantName,
@@ -1478,6 +1492,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const mealTime = MEAL_TYPES.includes(intent.mealTime) ? intent.mealTime : null;
   const locationQuery = intent.locationQuery;
   const restaurantNameSearch = ["RESTAURANT_SEARCH", "FUZZY_SEARCH"].includes(searchIntent.type);
+  const openNowRequested = /\b(?:open now|currently open|open restaurants)\b/.test(normalizeFoodText(query));
   const restaurantSearchTerm = restaurantNameSearch ? extractRestaurantSearchTerm(query) : "";
   const restaurantProjection = "name hotelName searchAliases searchKeywords cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId";
   let restaurantDocuments;
@@ -1534,6 +1549,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     (partnersWithAvailableMenus.has(String(restaurant._id)) && activatedPartnerIds.has(String(restaurant._id)))
   );
   const restaurants = publicRestaurantDocuments.filter((restaurant) => {
+    if (openNowRequested && restaurant.availability !== "OPEN") return false;
     if (latitude !== null) {
       if (restaurant.latitude == null || restaurant.longitude == null ||
           !isValidServiceRadius(restaurant.serviceRadiusKm) ||
@@ -1616,17 +1632,19 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     });
     const matchMessage = searchIntent.type === "RESTAURANT_SEARCH"
       ? matchingRestaurantCount
-        ? `Here are KABHI restaurants matching "${searchIntent.entity || query}".`
-        : `No restaurant named "${searchIntent.entity || query}" was found.`
+        ? restaurantMatchType === "FUZZY"
+          ? `I couldn't find an exact match for "${searchIntent.entity || query}", but these restaurants look similar.`
+          : `Here are KABHI restaurants matching "${searchIntent.entity || query}".`
+        : `I couldn't find an exact match for "${searchIntent.entity || query}". Try popular restaurants, nearby options, or current offers.`
       : matchingRestaurantCount
         ? "Here are restaurants matching your cuisine or location search."
-        : "No restaurants matched that cuisine or location in the current KABHI catalog.";
+        : "I couldn't find restaurants matching that cuisine or area just now. Try nearby options, popular restaurants, or current offers.";
     res.json({
-      reply: searchIntent.type === "FUZZY_SEARCH" && !matchingRestaurantCount
-        ? "No confident restaurant or menu match was found in the KABHI catalog."
-        : matchMessage,
+      reply: matchMessage,
       searchIntent: { ...searchIntent, matchType: restaurantMatchType },
-      suggestedAlternatives,
+      suggestedAlternatives: matchingRestaurantCount
+        ? suggestedAlternatives
+        : ["Popular restaurants", "Nearby restaurants", "Current offers"],
       restaurantMatchType,
       intent: {
         keywords,
@@ -1751,7 +1769,30 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const popularChoices = recommendations
     .filter(({ item }) => popularItemIds.has(item._id))
     .slice(0, 5);
-  const promotionRestaurantScope = intent.promotionSearch ? restaurants : restaurantResults;
+  const promotionRestaurantScope = intent.promotionSearch && !keywords.length ? restaurants : restaurantResults;
+  const promotionStopWords = new Set([
+    "a", "an", "and", "are", "best", "code", "codes", "current", "deal", "deals", "discount",
+    "discounted", "for", "from", "in", "me", "near", "nearby", "offer", "offers", "of",
+    "on", "promo", "promos", "promotion", "promotions", "restaurant", "restaurants", "show",
+    "the", "today", "up", "with", "coupon", "coupons", "free", "delivery"
+  ]);
+  const namedAreaWords = new Set(normalizeFoodText(locationQuery).split(" ").filter(Boolean));
+  const searchFacetWords = new Set([
+    ...buildMongoTextSearch(keywords).split(" "),
+    ...cuisines.flatMap((cuisine) => normalizeFoodText(cuisine).split(" "))
+  ].filter(Boolean));
+  const promotionSearchTerms = intent.promotionSearch
+    ? [...new Set([
+      ...normalizeFoodText(query).split(" ").filter((term) =>
+        term.length > 2 && !/^\d+$/.test(term) &&
+        !promotionStopWords.has(term) && !namedAreaWords.has(term) &&
+        !searchFacetWords.has(term)
+      )
+    ])]
+    : [];
+  if (intent.promotionSearch && /\bfree delivery\b/i.test(normalizeFoodText(query))) {
+    promotionSearchTerms.push("free", "delivery");
+  }
   const activePromotions = promotionRestaurantScope.length
     ? await Promotion.find({
       active: true,
@@ -1768,24 +1809,31 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       }]
     })
       .select("restaurantId code title description discountType discountValue minimumOrder maximumDiscount")
-      .limit(10)
+    .limit(100)
       .lean()
     : [];
-  const promotionResults = activePromotions.map((promotion) => ({
-    restaurantId: promotion.restaurantId ? String(promotion.restaurantId) : null,
-    _id: String(promotion._id),
-    code: promotion.code,
-    title: promotion.title,
-    description: promotion.description,
-    discountType: promotion.discountType,
-    discountValue: promotion.discountValue,
-    minimumOrder: promotion.minimumOrder,
-    maximumDiscount: promotion.maximumDiscount,
-    relevanceReasons: ["Active catalog promotion"],
-    restaurantName: promotion.restaurantId
-      ? restaurantById.get(String(promotion.restaurantId))?.name || ""
-      : "KABHI"
-  }));
+  const promotionResults = activePromotions
+    .filter((promotion) => {
+      if (!promotionSearchTerms.length) return true;
+      const searchablePromotion = normalizeFoodText(`${promotion.title} ${promotion.description} ${promotion.code}`);
+      return promotionSearchTerms.every((term) => searchablePromotion.includes(term));
+    })
+    .slice(0, 10)
+    .map((promotion) => ({
+      restaurantId: promotion.restaurantId ? String(promotion.restaurantId) : null,
+      _id: String(promotion._id),
+      code: promotion.code,
+      title: promotion.title,
+      description: promotion.description,
+      discountType: promotion.discountType,
+      discountValue: promotion.discountValue,
+      minimumOrder: promotion.minimumOrder,
+      maximumDiscount: promotion.maximumDiscount,
+      relevanceReasons: ["Active catalog promotion"],
+      restaurantName: promotion.restaurantId
+        ? restaurantById.get(String(promotion.restaurantId))?.name || ""
+        : "KABHI"
+    }));
   if (intent.promotionSearch && !restaurantResults.length) {
     const promotionRestaurantIds = [...new Set(promotionResults
       .map((promotion) => promotion.restaurantId)
@@ -1846,9 +1894,11 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       ? "Here are available dishes from open restaurants that match your request."
       : promotionResults.length
         ? "Here are active offers currently available from KABHI restaurants."
-        : "I couldn't find an available menu match. Try adjusting the dish, area, or budget.",
+        : "I couldn't find an exact menu match just now. Try a nearby restaurant, a similar dish, or current offers.",
     searchIntent: { ...searchIntent, matchType: "CATALOG" },
-    suggestedAlternatives: [],
+    suggestedAlternatives: recommendations.length || promotionResults.length
+      ? []
+      : ["Popular restaurants", "Nearby restaurants", "Current offers"],
     restaurantMatchType: "CATALOG",
     intent: {
       keywords,

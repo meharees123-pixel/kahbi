@@ -228,19 +228,25 @@
       <div class="search-module">
         <div class="search-box" role="search" aria-label="Find restaurants and dishes">
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-          <input id="restaurant-search" [(ngModel)]="search" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Ask KABHI AI what you'd like to eat..." aria-label="Ask KABHI AI what you would like to eat" autocomplete="off">
+          <input id="restaurant-search" [(ngModel)]="search" (ngModelChange)="onSearchInput()" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Search restaurants, dishes, cuisines or offers" aria-label="Search restaurants, dishes, cuisines or offers" autocomplete="off">
           <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()">×</button>
           <button class="button button-dark" type="button" [disabled]="aiSearchLoading" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()"><span class="search-inline-spinner" *ngIf="aiSearchLoading" aria-hidden="true"></span>{{ aiSearchLoading ? 'Searching' : 'Search' }}</button>
         </div>
         <div class="search-suggestions" *ngIf="searchFocused">
           <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
-            <div class="search-suggestions-heading"><span>Matching restaurants</span><small>Press Search or Enter for AI results</small></div>
+            <div class="search-suggestions-heading"><span>Matching dishes</span><small>Choose a dish or press Enter to search everything</small></div>
+            <button class="search-suggestion" type="button" *ngFor="let suggestion of searchSuggestions | slice:0:5" (mousedown)="$event.preventDefault()" (click)="selectFoodSearchSuggestion(suggestion)">
+              <span class="search-suggestion-icon" aria-hidden="true">🍽</span>
+              <span><strong>{{ suggestion.item.name }}</strong><small>{{ suggestion.restaurant.name }} · {{ money(suggestion.item.price, suggestion.item.currency) }}</small></span>
+              <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
+            </button>
+            <div class="search-suggestions-heading" *ngIf="visibleRestaurants.length"><span>Restaurants</span></div>
             <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
               <span class="search-suggestion-icon" aria-hidden="true">⌕</span>
               <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
               <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
             </button>
-            <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length">No loaded restaurant matches. Press Search or Enter to ask KABHI AI.</p>
+            <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length && !searchSuggestions.length">No quick matches yet. Press Enter to search restaurants, dishes and offers.</p>
           </ng-container>
           <ng-template #popularSearchSuggestions>
             <div *ngIf="recentSearches.length" class="search-suggestion-group">
@@ -535,9 +541,9 @@
         <button type="button" class="cuisine-chip" [class.active]="search === 'Seafood'" [attr.aria-pressed]="search === 'Seafood'" (click)="search = 'Seafood'; searchRestaurants()">Seafood</button>
         <button type="button" class="cuisine-chip" [class.active]="search === 'Cafe'" [attr.aria-pressed]="search === 'Cafe'" (click)="search = 'Cafe'; searchRestaurants()">Cafés</button>
       </div>
-      <section class="ai-search-results" *ngIf="aiSearchLoading || aiSearchResult" aria-labelledby="ai-search-results-title">
+      <section id="search-results" class="ai-search-results" *ngIf="aiSearchLoading || aiSearchResult" [class.search-results-highlighted]="searchResultsHighlighted" aria-labelledby="ai-search-results-title" aria-live="polite">
         <div class="section-heading compact">
-          <div><span class="eyebrow">KABHI AI FOOD DISCOVERY</span><h2 id="ai-search-results-title">{{ aiSearchLoading ? 'Finding your next favourite…' : 'Based on your request' }}</h2></div>
+          <div><span class="eyebrow">KABHI FOOD DISCOVERY</span><h2 id="ai-search-results-title">{{ aiSearchLoading ? 'Searching KABHI…' : 'Results for “' + aiSearchQuery + '”' }}</h2></div>
           <span class="ai-search-live-badge" *ngIf="!aiSearchLoading">Live menu data</span>
         </div>
         <p class="ai-search-summary" *ngIf="!aiSearchLoading && aiSearchResult as summaryResult">
@@ -569,9 +575,9 @@
         </div>
         <div class="ai-search-loading" *ngIf="aiSearchLoading" role="status"><span class="ai-processing-orb"></span><span>Understanding your craving and checking available menus…</span></div>
         <ng-container *ngIf="aiSearchResult as result">
-          <section class="ai-search-section" *ngIf="result.restaurants.length">
+          <section class="ai-search-section ai-search-restaurants" *ngIf="result.restaurants.length">
             <h3 *ngIf="result.restaurantMatchType === 'PARTIAL' || result.restaurantMatchType === 'FUZZY'; else matchingRestaurantsTitle">Did you mean?</h3>
-            <ng-template #matchingRestaurantsTitle><h3>Matching restaurants</h3></ng-template>
+            <ng-template #matchingRestaurantsTitle><h3>Matching restaurants <span class="ai-search-section-count">{{ result.restaurants.length }}</span></h3></ng-template>
             <div class="ai-search-restaurant-grid">
               <article class="ai-search-restaurant-card" *ngFor="let restaurant of result.restaurants">
                 <div class="ai-search-restaurant-cover">
@@ -597,8 +603,8 @@
               </article>
             </div>
           </section>
-          <section class="ai-search-section" *ngIf="result.recommendations.length">
-            <h3>Recommended dishes</h3>
+          <section class="ai-search-section ai-search-menu-items" *ngIf="result.recommendations.length">
+            <h3>Matching menu items <span class="ai-search-section-count">{{ result.matchingItemCount }}</span></h3>
             <div class="ai-search-result-grid">
               <article class="ai-search-result-card ai-search-food-card" *ngFor="let recommendation of result.recommendations">
                 <img *ngIf="recommendation.item.imageUrl" [src]="recommendation.item.imageUrl" [alt]="recommendation.item.name" loading="lazy">
@@ -611,8 +617,8 @@
                 </div>
                 <div class="ai-search-card-actions">
                   <strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong>
-                  <button type="button" class="button button-quiet button-small" (click)="openAiRecommendation(recommendation)">View</button>
-                  <button type="button" class="button button-accent button-small" (click)="openAiRecommendation(recommendation, true)">Add</button>
+                  <button type="button" class="button button-quiet button-small" (click)="openAiRecommendation(recommendation)">View item</button>
+                  <button type="button" class="button button-accent button-small" (click)="openAiRecommendation(recommendation, true)">Add to cart</button>
                 </div>
               </article>
             </div>
@@ -625,8 +631,8 @@
               </button>
             </div>
           </section>
-          <section class="ai-search-section" *ngIf="result.promotions.length">
-            <h3>Available offers</h3>
+          <section class="ai-search-section ai-search-offers" *ngIf="result.promotions.length">
+            <h3>Related offers <span class="ai-search-section-count">{{ result.promotions.length }}</span></h3>
             <div class="ai-search-promotion-grid">
               <article class="ai-search-promotion-card" *ngFor="let promotion of result.promotions">
                 <span>✦ {{ promotion.restaurantName }}</span><strong>{{ promotion.title }}</strong><p>{{ promotion.description }}</p><small>Code: {{ promotion.code }} · {{ promotion.relevanceReasons.join(' · ') }} · Check minimum order and offer terms.</small>
@@ -642,12 +648,14 @@
             <button type="button" *ngFor="let alternative of result.suggestedAlternatives" (click)="search = alternative; searchRestaurants()">{{ alternative }}</button>
           </section>
           <div class="ai-search-no-results" *ngIf="!result.recommendations.length && !result.promotions.length && !result.restaurants.length">
-            <strong *ngIf="result.searchIntent.type === 'RESTAURANT_SEARCH'; else otherSearchEmpty">No restaurant named “{{ result.searchIntent.entity || aiSearchQuery }}” was found.</strong>
-            <ng-template #otherSearchEmpty>
-              <strong *ngIf="result.searchIntent.type === 'FUZZY_SEARCH'; else generalSearchEmpty">No confident match was found in the KABHI catalog.</strong>
-              <ng-template #generalSearchEmpty><strong>No matching dishes or restaurants were found just now.</strong></ng-template>
-            </ng-template>
-            <span>Try a different restaurant, cuisine, dish, or area. Results are limited to restaurants and menu items in KABHI.</span>
+            <strong>No exact matches for “{{ aiSearchQuery }}” just yet.</strong>
+            <span>Try a popular category, explore nearby restaurants, or see what's trending.</span>
+            <div class="ai-search-related" aria-label="Popular search ideas">
+              <button type="button" *ngFor="let prompt of emptySearchPrompts" (click)="search = prompt; searchRestaurants()">{{ prompt }}</button>
+              <button type="button" (click)="search = 'Nearby restaurants'; searchRestaurants()">Nearby restaurants</button>
+              <button type="button" (click)="search = 'Trending dishes'; searchRestaurants()">Trending dishes</button>
+              <button type="button" (click)="search = 'Current offers'; searchRestaurants()">Current offers</button>
+            </div>
           </div>
           <p class="fine-print">Prices and offers come from current KABHI data. Confirm menu details, offer terms, and dietary needs with the restaurant.</p>
         </ng-container>
@@ -767,7 +775,7 @@
           <div class="menu-list">
             <section class="menu-category-section" *ngFor="let category of menuCategories; let categoryIndex = index" [id]="'menu-category-' + categoryIndex">
               <h3 class="menu-category-heading">{{ category }}</h3>
-              <article class="menu-card" *ngFor="let item of menuItemsForCategory(category)">
+              <article class="menu-card" *ngFor="let item of menuItemsForCategory(category)" [id]="'menu-item-' + item._id" [class.assistant-item-highlight]="highlightedMenuItemId === item._id">
                 <img *ngIf="item.imageData || item.imageUrl; else menuImagePlaceholder" class="menu-item-image" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
                 <ng-template #menuImagePlaceholder><div class="menu-item-image menu-item-image-placeholder" aria-hidden="true">✦</div></ng-template>
                 <div class="menu-copy"><div class="menu-badges"><span *ngIf="item.bestSeller" class="dish-badge bestseller">BEST SELLER</span><span *ngIf="item.chefRecommended" class="dish-badge chef">CHEF'S PICK</span></div><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }} <del *ngIf="item.discountPrice !== null && item.discountPrice !== undefined">{{ money(item.price) }}</del></strong><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small *ngIf="item.customizationOptions">Options: {{ item.customizationOptions }}</small><small *ngIf="menuAvailabilityLabel(item)">{{ menuAvailabilityLabel(item) }}</small></div>
@@ -1775,28 +1783,48 @@
     </section>
   </div>
     <section class="food-assistant" *ngIf="showFoodAssistant" [class.is-open]="aiAssistantOpen">
-      <button *ngIf="!aiAssistantOpen" type="button" class="food-assistant-launcher" (click)="aiAssistantOpen = true" aria-label="Open KABHI food assistant">
+      <button *ngIf="!aiAssistantOpen" type="button" class="food-assistant-launcher" (click)="openFoodAssistant()" aria-label="Open KABHI food assistant">
         <span aria-hidden="true">✦</span><span>Ask KABHI AI</span>
       </button>
       <div *ngIf="aiAssistantOpen" class="food-assistant-panel" role="dialog" aria-modal="false" aria-labelledby="food-assistant-title">
         <header class="food-assistant-header">
           <div><span class="food-assistant-spark" aria-hidden="true">✦</span><div><strong id="food-assistant-title">KABHI Food Assistant</strong><small>Restaurant and menu suggestions</small></div></div>
-          <button type="button" (click)="aiAssistantOpen = false" aria-label="Close food assistant">×</button>
+          <div class="food-assistant-header-actions">
+            <button type="button" class="food-assistant-cart-button" *ngIf="cartCount" (click)="openAssistantCart()">Cart {{ cartCount }} · {{ money(subtotal) }}</button>
+            <button type="button" (click)="aiAssistantOpen = false" aria-label="Close food assistant">×</button>
+          </div>
         </header>
-        <div class="food-assistant-messages" aria-live="polite">
+        <div id="food-assistant-messages" class="food-assistant-messages" aria-live="polite">
           <div class="food-assistant-message assistant-message"><p>Tell me what you’re in the mood for. I can search available restaurant menus and prices.</p></div>
           <div class="food-assistant-message" *ngFor="let message of aiAssistantMessages" [class.user-message]="message.role === 'user'" [class.assistant-message]="message.role === 'assistant'">
             <p>{{ message.content }}</p>
+            <small class="food-assistant-timestamp" *ngIf="message.createdAt">{{ message.createdAt | date:'shortTime' }}</small>
+            <article class="food-assistant-recommendation assistant-restaurant-card" *ngFor="let restaurant of message.restaurants">
+              <div><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}<ng-container *ngIf="restaurant.ratingCount"> · ★ {{ restaurant.ratingAverage | number:'1.1-1' }} ({{ restaurant.ratingCount }})</ng-container></small></div>
+              <div class="food-assistant-item-footer"><button type="button" (click)="showAssistantRestaurantMenu(restaurant, message.searchId)">Show menu</button><button type="button" (click)="viewAssistantRestaurant(restaurant, message.searchId)">View restaurant</button></div>
+            </article>
             <article class="food-assistant-recommendation" *ngFor="let recommendation of message.recommendations">
               <div><strong>{{ recommendation.item.name }}</strong><small>{{ recommendation.restaurant.name }} · {{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
-              <div class="food-assistant-item-footer"><strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong><button type="button" (click)="openAssistantRestaurant(recommendation.restaurant)">View restaurant</button></div>
+              <div class="food-assistant-item-footer"><strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong></div>
+              <div class="food-assistant-item-actions"><button type="button" (click)="addAssistantSuggestion(recommendation, message.searchId)">Add to cart</button><button type="button" (click)="buyAssistantSuggestion(recommendation, message.searchId)">Buy now</button><button type="button" (click)="openAssistantRestaurant(recommendation, message.searchId)">View restaurant</button></div>
             </article>
+            <article class="food-assistant-recommendation" *ngFor="let promotion of message.promotions">
+              <div><strong>{{ promotion.title }}</strong><small>{{ promotion.description }} · {{ promotion.restaurantName }}<ng-container *ngIf="promotion.code"> · Code: {{ promotion.code }}</ng-container></small></div>
+            </article>
+            <div class="food-assistant-quick-prompts" *ngIf="message.suggestedAlternatives?.length">
+              <button type="button" *ngFor="let suggestion of message.suggestedAlternatives" (click)="aiAssistantInput = suggestion; askFoodAssistant()">{{ suggestion }}</button>
+            </div>
           </div>
-          <div class="food-assistant-message assistant-message" *ngIf="aiAssistantLoading"><p>Finding suitable options…</p></div>
+          <div class="food-assistant-message assistant-message food-assistant-thinking" *ngIf="aiAssistantLoading" aria-label="KABHI is thinking"><span></span><span></span><span></span></div>
           <div class="food-assistant-quick-prompts" *ngIf="!aiAssistantMessages.length">
-            <button type="button" (click)="aiAssistantInput = 'Best biryani under 25 QAR'; askFoodAssistant()">Biryani under 25 QAR</button>
-            <button type="button" (click)="aiAssistantInput = 'Show Arabic food nearby'; askFoodAssistant()">Arabic food nearby</button>
-            <button type="button" (click)="aiAssistantInput = 'I need breakfast'; askFoodAssistant()">Breakfast ideas</button>
+            <button type="button" (click)="aiAssistantInput = 'Popular restaurants'; askFoodAssistant()">Popular restaurants</button>
+            <button type="button" (click)="aiAssistantInput = 'Current offers'; askFoodAssistant()">Offers</button>
+            <button type="button" (click)="aiAssistantInput = 'Healthy meals'; askFoodAssistant()">Healthy meals</button>
+            <button type="button" (click)="aiAssistantInput = 'Breakfast'; askFoodAssistant()">Breakfast</button>
+            <button type="button" (click)="aiAssistantInput = 'Arabic food'; askFoodAssistant()">Arabic food</button>
+            <button type="button" (click)="aiAssistantInput = 'Indian food'; askFoodAssistant()">Indian food</button>
+            <button type="button" (click)="aiAssistantInput = 'Nearby restaurants'; askFoodAssistant()">Nearby</button>
+            <button type="button" (click)="trackOrderFromAssistant()">Track order</button>
           </div>
         </div>
         <form class="food-assistant-form" (ngSubmit)="askFoodAssistant()">
