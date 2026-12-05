@@ -82,7 +82,7 @@
   <header class="topbar">
     <a class="brand" href="/" (click)="$event.preventDefault(); navigateHome()">
       <img *ngIf="brandLogoData; else textBrand" class="brand-logo" [src]="brandLogoData" alt="KABHI">
-      <ng-template #textBrand><span class="brand-mark">K</span><span>KABHI</span></ng-template>
+      <ng-template #textBrand><img class="brand-icon" src="/assets/kabhi-logo.svg" alt=""><span>KABHI</span></ng-template>
     </a>
     <nav class="top-nav">
       <ng-container *ngIf="!user || isCustomer">
@@ -93,6 +93,7 @@
       </ng-container>
       <button class="nav-link" *ngIf="isRestaurantUser" (click)="loadRestaurantPortal()">Restaurant dashboard</button>
       <button class="nav-link" *ngIf="isAdminUser" (click)="loadAdmin()">Admin dashboard</button>
+      <button class="nav-link mobile-partner-link" *ngIf="!isRestaurantUser && !isAdminUser" (click)="openPartnerRegistration()">Become a partner</button>
     </nav>
     <div class="nav-actions">
       <button class="button button-accent button-small" *ngIf="!isRestaurantUser && !isAdminUser" (click)="openPartnerRegistration()">Become a partner</button>
@@ -628,7 +629,7 @@
       </div>
     </section>
 
-    <section class="content-section checkout-page" *ngIf="view === 'cart'">
+    <section class="content-section checkout-page" [class.checkout-has-customer-nav]="isCustomer" *ngIf="view === 'cart'">
       <button class="back-link" (click)="view = 'restaurant'">← Back to menu</button>
       <div class="checkout-grid">
         <div><span class="eyebrow">ALMOST THERE</span><h1>Your order.</h1><p class="muted">{{ selectedRestaurant?.name }} · Direct from the restaurant</p>
@@ -734,7 +735,10 @@
             <input id="customer-terms-accepted" [(ngModel)]="customerTermsAccepted" type="checkbox" [disabled]="customerTermsLoading || !customerTerms">
             <span><label for="customer-terms-accepted">I have read and agree to KABHI</label> <a class="customer-terms-link" href="#customer-terms" (click)="$event.preventDefault(); openCustomerTerms()">Terms and Conditions</a>.</span>
           </div>
-          <button class="button button-accent button-wide" [disabled]="loading || orderQuoteLoading || !orderQuote || !isCustomer || !customerTerms || customerTermsLoading || (customerTerms.acceptanceRequired && !customerTermsAccepted) || !cartItems.length || deliveryLatitude === null || deliveryLongitude === null || !isSelectedRestaurantInDeliveryRange" (click)="placeOrder()">{{ loading ? 'Working…' : isCustomer ? 'Place order' : 'Verify phone to continue' }} <span>→</span></button>
+          <div class="checkout-action-dock">
+            <div class="checkout-action-total" *ngIf="orderQuote as quote"><span>Order total</span><strong>{{ money(quote.total, quote.currency) }}</strong></div>
+            <button class="button button-accent button-wide" [disabled]="loading || orderQuoteLoading || !orderQuote || !isCustomer || !customerTerms || customerTermsLoading || (customerTerms.acceptanceRequired && !customerTermsAccepted) || !cartItems.length || deliveryLatitude === null || deliveryLongitude === null || !isSelectedRestaurantInDeliveryRange" (click)="placeOrder()">{{ loading ? 'Working…' : isCustomer ? 'Place order' : 'Verify phone to continue' }} <span>→</span></button>
+          </div>
           <p class="fine-print">The displayed total is calculated by KABHI using current menu prices and any valid promotion. Tax is not charged by KABHI.</p>
         </aside>
       </div>
@@ -1386,5 +1390,5 @@
     <button type="button" [class.active]="view === 'orders' || view === 'track' || view === 'confirmation'" (click)="loadMyOrders()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"></path><path d="M9 8h6M9 12h6M9 16h3"></path></svg>Orders</button>
     <button type="button" [class.active]="view === 'customerAddresses'" (click)="openCustomerAddressManager()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10.2c0 5-7 10.3-7 10.3S5 15.2 5 10.2a7 7 0 1 1 14 0Z"></path><circle cx="12" cy="10" r="2.2"></circle></svg>Addresses</button>
   </nav>
-  <footer class="footer"><a class="brand" href="/" (click)="$event.preventDefault(); navigateHome()"><img *ngIf="brandLogoData; else footerTextBrand" class="brand-logo" [src]="brandLogoData" alt="KABHI"><ng-template #footerTextBrand><span class="brand-mark">K</span><span>KABHI</span></ng-template></a><span>Good food, from Qatar's own kitchens.</span><nav class="footer-links"><a href="/about" (click)="$event.preventDefault(); openLegalPage('/about')">About KABHI</a><a href="/contact" (click)="$event.preventDefault(); openLegalPage('/contact')">Contact Us</a><a href="/terms/restaurant-partner" (click)="$event.preventDefault(); openLegalPage('/terms/restaurant-partner')">Terms</a><a href="/privacy" (click)="$event.preventDefault(); openLegalPage('/privacy')">Privacy</a><a href="/policies" (click)="$event.preventDefault(); openLegalPage('/policies')">Platform policies</a></nav><span class="footer-currency">QATAR · QAR</span></footer>
+  <footer class="footer"><a class="brand" href="/" (click)="$event.preventDefault(); navigateHome()"><img *ngIf="brandLogoData; else footerTextBrand" class="brand-logo" [src]="brandLogoData" alt="KABHI"><ng-template #footerTextBrand><img class="brand-icon" src="/assets/kabhi-logo.svg" alt=""><span>KABHI</span></ng-template></a><span>Good food, from Qatar's own kitchens.</span><nav class="footer-links"><a href="/about" (click)="$event.preventDefault(); openLegalPage('/about')">About KABHI</a><a href="/contact" (click)="$event.preventDefault(); openLegalPage('/contact')">Contact Us</a><a href="/terms/restaurant-partner" (click)="$event.preventDefault(); openLegalPage('/terms/restaurant-partner')">Terms</a><a href="/privacy" (click)="$event.preventDefault(); openLegalPage('/privacy')">Privacy</a><a href="/policies" (click)="$event.preventDefault(); openLegalPage('/policies')">Platform policies</a></nav><span class="footer-currency">QATAR · QAR</span></footer>
 </div>

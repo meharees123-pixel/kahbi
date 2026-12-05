@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title id="title">Kabhi restaurant technology logo</title>
+  <desc id="description">A white K with a golden fork integrated on the left and a golden flame on the right, on a dark red gradient background.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#511C3C"/>
+      <stop offset=".52" stop-color="#6E102C"/>
+      <stop offset="1" stop-color="#8A1538"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="208" fill="url(#background)"/>
+
+  <g fill="#FFFFFF">
+    <path d="M398 270h98v484h-98z"/>
+    <path d="M464 504 665 302c20-20 52-20 72 0l26 26-215 214z"/>
+    <path d="m466 521 78-14 220 213c21 20 21 52 1 72l-27 27z"/>
+  </g>
+
+  <g fill="#E9C56B">
+    <path d="M331 290c0-14 11-25 25-25s25 11 25 25v74h22v-74c0-14 11-25 25-25s25 11 25 25v94c0 41-28 76-66 86v231c0 18-14 32-32 32s-32-14-32-32V470c-38-10-66-45-66-86v-94c0-14 11-25 25-25s25 11 25 25v74h24z" transform="translate(0 0) scale(.82) translate(78 72)"/>
+    <path d="M697 421c-6-45 19-89 63-126-7 42 17 51 24 83 11-15 17-34 17-55 42 40 56 77 48 113-8 39-41 64-78 64-42 0-68-30-74-79z"/>
+    <path d="M737 455c-2-17 8-34 23-48-2 17 8 25 14 35 6-7 9-14 10-24 18 19 23 34 19 49-4 15-17 25-33 25-18 0-31-14-33-37z" fill="#FFFFFF"/>
+  </g>
+</svg>
