@@ -2359,6 +2359,21 @@ app.post(
 );
 
 app.post(
+  "/api/admin/restaurants/:id/menu/extract",
+  auth(),
+  roles("ADMIN", "SUPER_ADMIN"),
+  menuImportRateLimit,
+  menuExtractionUpload.single("file"),
+  asyncRoute(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Restaurant not found." });
+    const restaurantExists = await Restaurant.exists({ _id: req.params.id });
+    if (!restaurantExists) return res.status(404).json({ error: "Restaurant not found." });
+    if (!req.file) return res.status(400).json({ error: "Choose a menu file to extract." });
+    res.json(await extractMenu(req.file));
+  })
+);
+
+app.post(
   "/api/restaurant/menu/bulk/preview",
   auth(),
   roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER"),
@@ -2621,19 +2636,39 @@ app.post(
 );
 
 app.get("/api/admin/summary", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const [customers, approvedRestaurants, pendingRestaurants, ordersToday, totalOrders, completedOrders, cancelledOrders, rejectedOrders, gross, commission, activePromotions, activeAdvertisements, advertisementImpressions, orders, pendingReview, recentAudit, whatsappFailures] = await Promise.all([
+  const qatarDateParts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Qatar",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const qatarPart = (type) => qatarDateParts.find((part) => part.type === type)?.value;
+  const year = qatarPart("year");
+  const month = qatarPart("month");
+  const day = qatarPart("day");
+  const today = new Date(`${year}-${month}-${day}T00:00:00+03:00`);
+  const monthStart = new Date(`${year}-${month}-01T00:00:00+03:00`);
+  const [
+    customers, approvedRestaurants, activeRestaurants, pendingRestaurants, ordersToday, ordersThisMonth,
+    totalOrders, completedOrders, cancelledOrders, rejectedOrders, gross, commission, monthlyBilling,
+    activePromotions, activeAdvertisements, advertisementImpressions, orders, pendingReview, recentAudit, whatsappFailures
+  ] = await Promise.all([
     User.countDocuments({ role: "CUSTOMER" }),
     Restaurant.countDocuments({ status: "APPROVED" }),
+    Restaurant.countDocuments({ status: "APPROVED", availability: "OPEN" }),
     Restaurant.countDocuments({ status: "PENDING_REVIEW" }),
     Order.countDocuments({ createdAt: { $gte: today } }),
+    Order.countDocuments({ createdAt: { $gte: monthStart } }),
     Order.countDocuments(),
     Order.countDocuments({ status: "CLOSED" }),
     Order.countDocuments({ status: "CANCELLED" }),
     Order.countDocuments({ status: { $in: ["REJECTED", "AUTO_REJECTED"] } }),
     Order.aggregate([{ $group: { _id: null, amount: { $sum: "$total" } } }]),
     BillingTransaction.aggregate([{ $group: { _id: null, amount: { $sum: "$commissionAmount" } } }]),
+    BillingTransaction.aggregate([
+      { $match: { createdAt: { $gte: monthStart } } },
+      { $group: { _id: null, grossAmount: { $sum: "$grossAmount" }, commissionAmount: { $sum: "$commissionAmount" } } }
+    ]),
     Promotion.countDocuments({ active: true, startsAt: { $lte: new Date() }, $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }] }),
     Advertisement.countDocuments({ active: true, startsAt: { $lte: new Date() }, $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }] }),
     AdvertisementEvent.countDocuments({ eventType: "IMPRESSION" }),
@@ -2647,6 +2682,7 @@ app.get("/api/admin/summary", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(
     approvedRestaurants,
     pendingRestaurants,
     ordersToday,
+    ordersThisMonth,
     totalOrders,
     completedOrders,
     cancelledOrders,
@@ -2655,6 +2691,10 @@ app.get("/api/admin/summary", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(
     activeAdvertisements,
     advertisementImpressions,
     grossOrderValue: roundMoney(gross[0] ? gross[0].amount : 0),
+    revenueThisMonth: roundMoney(monthlyBilling[0] ? monthlyBilling[0].grossAmount : 0),
+    commissionThisMonth: roundMoney(monthlyBilling[0] ? monthlyBilling[0].commissionAmount : 0),
+    averageOrderValue: totalOrders ? roundMoney((gross[0] ? gross[0].amount : 0) / totalOrders) : 0,
+    activeRestaurants,
     commission: roundMoney(commission[0] ? commission[0].amount : 0),
     whatsappFailures
   };
@@ -2840,6 +2880,10 @@ app.post("/api/admin/restaurants/:id/menu", auth(), roles("ADMIN", "SUPER_ADMIN"
   if (!name || !category || !Number.isFinite(price) || price <= 0) {
     return res.status(400).json({ error: "Item name, category and a positive price are required." });
   }
+  const checkedWindows = validateAvailabilityWindows(req.body.availabilityWindows || []);
+  if (checkedWindows.error) return res.status(400).json({ error: checkedWindows.error });
+  const customizationOptions = String(req.body.customizationOptions || "").trim();
+  if (customizationOptions.length > 1000) return res.status(400).json({ error: "Customization details are too long." });
   const image = Object.hasOwn(req.body, "imageData") ? validateImageDataUrl(req.body.imageData) : null;
   if (image?.error) return res.status(400).json({ error: image.error });
   const item = await MenuItem.create({
@@ -2847,6 +2891,8 @@ app.post("/api/admin/restaurants/:id/menu", auth(), roles("ADMIN", "SUPER_ADMIN"
     name,
     category,
     description: String(req.body.description || "").trim(),
+    customizationOptions,
+    availabilityWindows: checkedWindows.windows,
     price: roundMoney(price),
     currency,
     imageData: image?.imageData || ""

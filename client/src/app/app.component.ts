@@ -392,6 +392,21 @@ type PartnerFormErrorField =
   | 'declaration_adminReview' | 'logoImageData' | 'coverImageData' | 'termsVersion';
 
 type LoginPortal = 'CUSTOMER' | 'RESTAURANT' | 'ADMIN';
+type AdminWorkspaceSection =
+  | 'dashboard'
+  | 'restaurants'
+  | 'customers'
+  | 'orders'
+  | 'marketing'
+  | 'banners'
+  | 'ai-menu-studio'
+  | 'communications'
+  | 'finance'
+  | 'analytics'
+  | 'reports'
+  | 'audit'
+  | 'settings';
+type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 'analytics' | 'finance' | 'settings';
 type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 
 @Component({
@@ -534,6 +549,35 @@ export class AppComponent implements OnInit, OnDestroy {
   private bannerTouchStartX: number | null = null;
   private bannerDragSourceId: string | null = null;
   view = 'home';
+  adminWorkspaceSection: AdminWorkspaceSection = 'dashboard';
+  restaurantWorkspaceSection: RestaurantWorkspaceSection = 'dashboard';
+  portalSidebarCollapsed = false;
+  mobilePortalNavOpen = false;
+  aiMenuRestaurantId = '';
+  readonly adminWorkspaceNavigation: { label: string; section: AdminWorkspaceSection; icon: string }[] = [
+    { label: 'Dashboard', section: 'dashboard', icon: 'OV' },
+    { label: 'Restaurants', section: 'restaurants', icon: 'RS' },
+    { label: 'Customers', section: 'customers', icon: 'CU' },
+    { label: 'Orders', section: 'orders', icon: 'OR' },
+    { label: 'Marketing', section: 'marketing', icon: 'MK' },
+    { label: 'Homepage banners', section: 'banners', icon: 'BN' },
+    { label: 'AI Menu Studio', section: 'ai-menu-studio', icon: 'AI' },
+    { label: 'Communications', section: 'communications', icon: 'CM' },
+    { label: 'Finance', section: 'finance', icon: 'FI' },
+    { label: 'Analytics', section: 'analytics', icon: 'AN' },
+    { label: 'Reports', section: 'reports', icon: 'RP' },
+    { label: 'Audit Center', section: 'audit', icon: 'AU' },
+    { label: 'Settings', section: 'settings', icon: 'ST' }
+  ];
+  readonly restaurantWorkspaceNavigation: { label: string; section: RestaurantWorkspaceSection; icon: string }[] = [
+    { label: 'Dashboard', section: 'dashboard', icon: 'OV' },
+    { label: 'Orders', section: 'orders', icon: 'OR' },
+    { label: 'Menu', section: 'menu', icon: 'MN' },
+    { label: 'AI Menu Studio', section: 'ai-menu', icon: 'AI' },
+    { label: 'Analytics', section: 'analytics', icon: 'AN' },
+    { label: 'Finance', section: 'finance', icon: 'FI' },
+    { label: 'Settings', section: 'settings', icon: 'ST' }
+  ];
   authModalOpen = false;
   authModalView: 'login' | 'signup' = 'login';
   loginPortal: LoginPortal = 'CUSTOMER';
@@ -823,6 +867,11 @@ export class AppComponent implements OnInit, OnDestroy {
   menuUploadStatus = '';
   menuUploadDrafts: MenuUploadDraft[] = [];
   menuImportFiles: File[] = [];
+  menuPreviewUrl = '';
+  menuPreviewIsImage = false;
+  menuPreviewFileName = '';
+  private menuPreviewObjectUrl = '';
+  private menuPreviewRequest = 0;
   bulkMenuOpen = false;
   bulkMenuFile: File | null = null;
   bulkMenuRows: BulkMenuRow[] = [];
@@ -890,6 +939,117 @@ export class AppComponent implements OnInit, OnDestroy {
         this.changeDetector.markForCheck();
       }, 6000);
     }
+  }
+
+  get adminWorkspaceTitle(): string {
+    return this.adminWorkspaceNavigation.find((item) => item.section === this.adminWorkspaceSection)?.label || 'Dashboard';
+  }
+
+  get restaurantWorkspaceTitle(): string {
+    return this.restaurantWorkspaceNavigation.find((item) => item.section === this.restaurantWorkspaceSection)?.label || 'Dashboard';
+  }
+
+  get menuUploadCategoryCount(): number {
+    return new Set(this.menuUploadDrafts.map((draft) => draft.category.trim().toLowerCase()).filter(Boolean)).size;
+  }
+
+  get menuUploadPriceCount(): number {
+    return this.menuUploadDrafts.filter((draft) => draft.price !== '' && Number.isFinite(Number(draft.price))).length;
+  }
+
+  get menuUploadDuplicateCount(): number {
+    const names = this.menuUploadDrafts.map((draft) => draft.name.trim().toLowerCase()).filter(Boolean);
+    return names.length - new Set(names).size;
+  }
+
+  get menuUploadMissingPriceCount(): number {
+    return this.menuUploadDrafts.length - this.menuUploadPriceCount;
+  }
+
+  get menuUploadPublishedCount(): number {
+    return this.menuUploadDrafts.filter((draft) => draft.status === 'SAVED').length;
+  }
+
+  get adminOrderTrend(): { label: string; dateKey: string; count: number }[] {
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(Date.now() - (6 - index) * 24 * 60 * 60 * 1000);
+      return {
+        dateKey: this.qatarDateKey(date),
+        label: new Intl.DateTimeFormat('en', { timeZone: 'Asia/Qatar', weekday: 'short' }).format(date),
+        count: 0
+      };
+    });
+    const totals = new Map(days.map((day) => [day.dateKey, day]));
+    for (const order of this.allOrders) {
+      const createdAt = new Date(order.createdAt);
+      if (!Number.isFinite(createdAt.getTime())) continue;
+      const dateKey = this.qatarDateKey(createdAt);
+      const day = totals.get(dateKey);
+      if (day) day.count += 1;
+    }
+    return days;
+  }
+
+  get adminOrderTrendMax(): number {
+    return Math.max(1, ...this.adminOrderTrend.map((day) => day.count));
+  }
+
+  restaurantOrderCountForStatus(status: string): number {
+    return this.restaurantOrders.filter((order) => order.status === status).length;
+  }
+
+  get restaurantRevenueToday(): number {
+    const todayKey = this.qatarDateKey(new Date());
+    return this.restaurantBilling.reduce((total, transaction) => {
+      const createdAt = new Date(transaction.createdAt);
+      const dateKey = Number.isFinite(createdAt.getTime()) ? this.qatarDateKey(createdAt) : '';
+      return dateKey === todayKey ? total + transaction.grossAmount : total;
+    }, 0);
+  }
+
+  private qatarDateKey(date: Date): string {
+    const parts = new Intl.DateTimeFormat('en', {
+      timeZone: 'Asia/Qatar',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date);
+    const part = (type: 'year' | 'month' | 'day') => parts.find((entry) => entry.type === type)?.value || '';
+    return `${part('year')}-${part('month')}-${part('day')}`;
+  }
+
+  get restaurantRevenueThisWeek(): number {
+    const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return this.restaurantBilling.reduce((total, transaction) => {
+      const createdAt = Date.parse(transaction.createdAt);
+      return Number.isFinite(createdAt) && createdAt >= weekStart ? total + transaction.grossAmount : total;
+    }, 0);
+  }
+
+  menuDraftPriceLabel(draft: MenuUploadDraft): string {
+    return draft.price !== '' && Number.isFinite(Number(draft.price))
+      ? this.money(Number(draft.price))
+      : 'Price needed';
+  }
+
+  downloadAdminOrderReport(): void {
+    const rows: (string | number)[][] = [
+      ['Order reference', 'Restaurant', 'Status', 'Total', 'Currency', 'Created at'],
+      ...this.allOrders.map((order) => [
+        order.reference,
+        order.restaurantName,
+        this.statusLabel(order.status),
+        order.total,
+        order.currency,
+        order.createdAt
+      ])
+    ];
+    const csv = rows.map((row) => row.map((value) => {
+      const text = String(value ?? '');
+      const safeText = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safeText.replace(/"/g, '""')}"`;
+    }).join(',')).join('\r\n');
+    this.downloadFile(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), 'kahbi-recent-orders.csv', 'text/csv');
   }
 
   ngOnInit(): void {
@@ -960,6 +1120,7 @@ export class AppComponent implements OnInit, OnDestroy {
     document.removeEventListener('visibilitychange', this.handleOrderStatusVisibilityChange);
     this.stopOrderStatusStream();
     this.destroyMapPicker();
+    this.clearMenuSourcePreview();
   }
 
   @HostListener('window:resize')
@@ -1732,18 +1893,24 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private loadRoleLanding(): void {
     this.authModalOpen = false;
-    window.history.replaceState(null, '', '/');
     if (this.user?.role === 'CUSTOMER') {
+      window.history.replaceState(null, '', '/');
       this.view = 'home';
       this.loadFeedbackOrders(false);
       this.loadCustomerAddresses();
       this.loadCustomerCart();
       this.loadRestaurants();
     } else if (this.user?.role.startsWith('RESTAURANT_')) {
-      this.loadRestaurantPortal();
+      this.restaurantWorkspaceSection = this.restaurantSectionForPath(window.location.pathname) || 'dashboard';
+      if (!this.restaurantSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/restaurant/dashboard');
+      if (this.isAdminUser) this.loadAdmin();
+      else this.loadRestaurantPortal();
     } else if (this.user?.role === 'ADMIN' || this.user?.role === 'SUPER_ADMIN') {
+      this.adminWorkspaceSection = this.adminSectionForPath(window.location.pathname) || 'dashboard';
+      if (!this.adminSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/admin/dashboard');
       this.loadAdmin();
     } else {
+      window.history.replaceState(null, '', '/');
       this.view = 'home';
       this.loadRestaurants();
     }
@@ -1751,6 +1918,57 @@ export class AppComponent implements OnInit, OnDestroy {
       this.syncOrderStatusStream();
       this.loadNotifications(1, 6);
     }
+  }
+
+  private adminSectionForPath(path: string): AdminWorkspaceSection | null {
+    const routes: Record<string, AdminWorkspaceSection> = {
+      '/admin': 'dashboard',
+      '/admin/dashboard': 'dashboard',
+      '/admin/restaurants': 'restaurants',
+      '/admin/customers': 'customers',
+      '/admin/orders': 'orders',
+      '/admin/marketing': 'marketing',
+      '/admin/banners': 'banners',
+      '/admin/ai-menu-studio': 'ai-menu-studio',
+      '/admin/communications': 'communications',
+      '/admin/finance': 'finance',
+      '/admin/analytics': 'analytics',
+      '/admin/reports': 'reports',
+      '/admin/audit': 'audit',
+      '/admin/settings': 'settings'
+    };
+    return routes[path] || null;
+  }
+
+  private restaurantSectionForPath(path: string): RestaurantWorkspaceSection | null {
+    const routes: Record<string, RestaurantWorkspaceSection> = {
+      '/restaurant': 'dashboard',
+      '/restaurant/dashboard': 'dashboard',
+      '/restaurant/orders': 'orders',
+      '/restaurant/menu': 'menu',
+      '/restaurant/ai-menu': 'ai-menu',
+      '/restaurant/analytics': 'analytics',
+      '/restaurant/finance': 'finance',
+      '/restaurant/settings': 'settings'
+    };
+    return routes[path] || null;
+  }
+
+  navigateAdminSection(section: AdminWorkspaceSection): void {
+    this.adminWorkspaceSection = section;
+    this.view = 'adminPortal';
+    this.mobilePortalNavOpen = false;
+    window.history.pushState(null, '', `/admin/${section}`);
+    if ((section === 'restaurants' || section === 'ai-menu-studio') && !this.adminRestaurants.length) this.loadAdminRestaurants();
+    this.changeDetector.markForCheck();
+  }
+
+  navigateRestaurantSection(section: RestaurantWorkspaceSection): void {
+    this.restaurantWorkspaceSection = section;
+    this.view = 'restaurantPortal';
+    this.mobilePortalNavOpen = false;
+    window.history.pushState(null, '', `/restaurant/${section}`);
+    this.changeDetector.markForCheck();
   }
 
   openLogin(portal: LoginPortal): void {
@@ -1877,6 +2095,22 @@ export class AppComponent implements OnInit, OnDestroy {
   private applyLocationRoute(): void {
     const route = window.location.pathname.replace(/\/+$/, '') || '/';
     this.authModalOpen = false;
+    const adminSection = this.adminSectionForPath(route);
+    if (adminSection) {
+      this.adminWorkspaceSection = adminSection;
+      if (this.isAdminUser) this.view = 'adminPortal';
+      else if (this.user) this.view = 'home';
+      else this.openLogin('ADMIN');
+      return;
+    }
+    const restaurantSection = this.restaurantSectionForPath(route);
+    if (restaurantSection) {
+      this.restaurantWorkspaceSection = restaurantSection;
+      if (this.isRestaurantUser) this.view = 'restaurantPortal';
+      else if (this.user) this.view = 'home';
+      else this.openLogin('RESTAURANT');
+      return;
+    }
     const portalByRoute: Record<string, LoginPortal> = {
       '/login/customer': 'CUSTOMER',
       '/login/restaurant': 'RESTAURANT',
@@ -3467,7 +3701,8 @@ export class AppComponent implements OnInit, OnDestroy {
               this.syncOrderStatusStream();
             } else if (this.isRestaurantUser) {
               this.focusedNotificationOrder = order;
-              this.loadRestaurantPortal();
+              if (this.isAdminUser) this.loadAdmin();
+              else this.loadRestaurantPortal();
             }
             this.changeDetector.markForCheck();
           },
@@ -4088,39 +4323,96 @@ export class AppComponent implements OnInit, OnDestroy {
     const input = event.currentTarget as HTMLInputElement;
     const selectedFiles = Array.from(input.files || []);
     input.value = '';
+    await this.addMenuImportFiles(selectedFiles);
+  }
+
+  allowMenuFileDrop(event: DragEvent): void {
+    event.preventDefault();
+  }
+
+  dropMenuFiles(event: DragEvent): void {
+    event.preventDefault();
+    void this.addMenuImportFiles(Array.from(event.dataTransfer?.files || []));
+  }
+
+  private async addMenuImportFiles(selectedFiles: File[]): Promise<void> {
     if (!selectedFiles.length || this.menuUploadLoading) return;
     const files = [...this.menuImportFiles, ...selectedFiles];
-    const supportedExtensions = new Set(['jpg', 'jpeg', 'png', 'pdf', 'docx', 'xlsx', 'csv']);
+    const supportedExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'pdf', 'docx', 'xlsx', 'csv']);
     if (files.length > this.maxMenuImportFiles || files.some((file) => {
       const extension = file.name.toLowerCase().split('.').pop() || '';
       return !supportedExtensions.has(extension) || file.size > this.maxSourceImageBytes;
     }) ||
         files.reduce((total, file) => total + file.size, 0) > this.maxMenuPhotoBatchBytes) {
-      this.error = `Choose up to ${this.maxMenuImportFiles} JPG, PNG, PDF, DOCX, XLSX, or CSV files. Each file may be up to 10 MB and the combined size limit is 20 MB.`;
+      this.error = `Choose up to ${this.maxMenuImportFiles} JPG, PNG, WebP, PDF, DOCX, XLSX, or CSV files. Each file may be up to 10 MB and the combined size limit is 20 MB.`;
       return;
     }
     for (const file of selectedFiles) {
-      if (['jpg', 'jpeg', 'png'].includes(file.name.toLowerCase().split('.').pop() || '') &&
+      if (['jpg', 'jpeg', 'png', 'webp'].includes(file.name.toLowerCase().split('.').pop() || '') &&
           !await this.isSupportedMenuPhoto(file)) {
-        this.error = `${file.name} is not a valid JPEG or PNG image.`;
+        this.error = `${file.name} is not a valid JPEG, PNG, or WebP image.`;
         return;
       }
     }
 
     this.menuImportFiles = files;
+    this.updateMenuSourcePreview(files[0] || null);
     this.menuUploadStatus = `${files.length} file${files.length === 1 ? '' : 's'} ready to extract.`;
     this.error = '';
   }
 
   removeMenuImportFile(index: number): void {
     this.menuImportFiles = this.menuImportFiles.filter((_, fileIndex) => fileIndex !== index);
+    this.updateMenuSourcePreview(this.menuImportFiles[0] || null);
     this.menuUploadStatus = this.menuImportFiles.length
       ? `${this.menuImportFiles.length} file${this.menuImportFiles.length === 1 ? '' : 's'} ready to extract.`
       : '';
   }
 
+  private updateMenuSourcePreview(file: File | null): void {
+    this.clearMenuSourcePreview();
+    if (!file) return;
+    this.menuPreviewIsImage = file.type.startsWith('image/');
+    this.menuPreviewFileName = file.name;
+    if (this.menuPreviewIsImage) {
+      const request = this.menuPreviewRequest;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (request !== this.menuPreviewRequest || typeof reader.result !== 'string') return;
+        this.menuPreviewUrl = reader.result;
+        this.changeDetector.markForCheck();
+      };
+      reader.onerror = () => {
+        if (request === this.menuPreviewRequest) this.error = 'Could not preview the selected menu image.';
+      };
+      reader.readAsDataURL(file);
+    } else {
+      this.menuPreviewObjectUrl = URL.createObjectURL(file);
+    }
+  }
+
+  private clearMenuSourcePreview(): void {
+    this.menuPreviewRequest += 1;
+    if (this.menuPreviewObjectUrl) URL.revokeObjectURL(this.menuPreviewObjectUrl);
+    this.menuPreviewObjectUrl = '';
+    this.menuPreviewUrl = '';
+    this.menuPreviewIsImage = false;
+    this.menuPreviewFileName = '';
+  }
+
+  openMenuSourcePreview(): void {
+    if (!this.menuPreviewObjectUrl) return;
+    if (!window.open(this.menuPreviewObjectUrl, '_blank', 'noopener,noreferrer')) {
+      this.error = 'Your browser blocked the document preview. Allow pop-ups to open the original menu.';
+    }
+  }
+
   async extractMenuSource(): Promise<void> {
     if (!this.menuImportFiles.length || this.menuUploadLoading) return;
+    if (this.isAdminUser && !this.aiMenuRestaurantId) {
+      this.error = 'Choose a restaurant before extracting its menu.';
+      return;
+    }
     this.menuUploadLoading = true;
     this.menuUploadStatus = 'Reading your menu files…';
     this.error = '';
@@ -4130,11 +4422,14 @@ export class AppComponent implements OnInit, OnDestroy {
         this.changeDetector.markForCheck();
         const body = new FormData();
         body.append('file', file);
+        const extractionUrl = this.isAdminUser
+          ? `${this.api}/admin/restaurants/${encodeURIComponent(this.aiMenuRestaurantId)}/menu/extract`
+          : `${this.api}/restaurant/menu/extract`;
         const result = await firstValueFrom(this.http.post<{
-          extracted_items: Array<{ item_name: string; size_or_portion: string | null; price: number | string | null }>;
-        }>(`${this.api}/restaurant/menu/extract`, body, { headers: this.headers() }));
+          extracted_items: Array<{ item_name: string; category?: string | null; size_or_portion: string | null; price: number | string | null }>;
+        }>(extractionUrl, body, { headers: this.headers() }));
         this.addMenuUploadDrafts(result.extracted_items.map((item) => ({
-          category: '',
+          category: item.category || '',
           name: item.item_name.replace(/^\s*\d{1,4}\s*[.)\-:]\s*/, '').trim(),
           sizeOrPortion: item.size_or_portion || '',
           description: '',
@@ -4142,7 +4437,7 @@ export class AppComponent implements OnInit, OnDestroy {
           availabilityWindows: [],
           warnings: [
             `Extracted from ${file.name}; check all fields against the original file.`,
-            'Category was not extracted; enter a category.',
+            ...(!item.category ? ['No menu category heading was identified; choose a category.'] : []),
             ...(item.price === null ? ['No price was extracted; enter a price.'] : []),
             ...(typeof item.price === 'string' && !Number.isFinite(Number(item.price))
               ? ['This is a text price placeholder; enter a numeric QAR price before adding the item.']
@@ -4238,7 +4533,11 @@ export class AppComponent implements OnInit, OnDestroy {
   private async createMenuItemFromDraft(draft: MenuUploadDraft): Promise<void> {
     const validationError = this.validateMenuUploadDraft(draft);
     if (validationError) throw new Error(validationError);
-    const result = await firstValueFrom(this.http.post<{ item: MenuItem }>(`${this.api}/restaurant/menu`, {
+    if (this.isAdminUser && !this.aiMenuRestaurantId) throw new Error('Choose a restaurant before publishing menu items.');
+    const destination = this.isAdminUser
+      ? `${this.api}/admin/restaurants/${encodeURIComponent(this.aiMenuRestaurantId)}/menu`
+      : `${this.api}/restaurant/menu`;
+    const result = await firstValueFrom(this.http.post<{ item: MenuItem }>(destination, {
       name: draft.name.trim(),
       category: draft.category.trim(),
       price: Number(draft.price),
@@ -4247,7 +4546,7 @@ export class AppComponent implements OnInit, OnDestroy {
       availabilityWindows: draft.availabilityWindows
     }, { headers: this.headers() }));
     draft.status = 'SAVED';
-    draft.error = result.item.approvalStatus === 'PENDING_REVIEW'
+    draft.error = this.isAdminUser ? 'Published to the restaurant menu.' : result.item.approvalStatus === 'PENDING_REVIEW'
       ? 'Added and submitted for Admin approval.'
       : 'Added to the menu.';
   }
@@ -4351,13 +4650,16 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private async isSupportedMenuPhoto(file: File): Promise<boolean> {
-    if (!['image/jpeg', 'image/png'].includes(file.type) || !/\.(jpe?g|png)$/i.test(file.name)) return false;
-    const signature = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !/\.(jpe?g|png|webp)$/i.test(file.name)) return false;
+    const signature = new Uint8Array(await file.slice(0, 12).arrayBuffer());
     const isJpeg = signature.length >= 3 && signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff;
     const isPng = signature.length >= 8 &&
       signature[0] === 0x89 && signature[1] === 0x50 && signature[2] === 0x4e && signature[3] === 0x47 &&
       signature[4] === 0x0d && signature[5] === 0x0a && signature[6] === 0x1a && signature[7] === 0x0a;
-    return isJpeg || isPng;
+    const isWebp = signature.length >= 12 &&
+      String.fromCharCode(...signature.slice(0, 4)) === 'RIFF' &&
+      String.fromCharCode(...signature.slice(8, 12)) === 'WEBP';
+    return isJpeg || isPng || isWebp;
   }
 
   previewBulkMenu(): void {

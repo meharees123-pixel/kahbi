@@ -28,6 +28,7 @@ function fakeFetch(response, onRequest = () => {}) {
 
 test("images and PDFs are mapped to base64 file data with verified MIME types", async () => {
   const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+  const webp = Buffer.from("RIFF0000WEBPimage");
   const pdf = Buffer.from("%PDF-1.7\nexample");
   assert.deepEqual((await fileContent(createFile("menu.png", image))).fileData, {
     mimeType: "image/png",
@@ -37,6 +38,11 @@ test("images and PDFs are mapped to base64 file data with verified MIME types", 
     mimeType: "application/pdf",
     data: pdf.toString("base64")
   });
+  assert.deepEqual((await fileContent(createFile("menu.webp", webp))).fileData, {
+    mimeType: "image/webp",
+    data: webp.toString("base64")
+  });
+  await assert.rejects(fileContent(createFile("menu.webp", Buffer.from("not an image"))), /valid WebP/);
   await assert.rejects(fileContent(createFile("menu.png", Buffer.from("not an image"))), /valid PNG/);
 });
 
@@ -61,7 +67,7 @@ test("OpenAI Responses API gets image input and returns validated structured obj
       type: "output_text",
       text: JSON.stringify({
         extracted_items: [
-          { item_name: "Chicken Biryani", size_or_portion: "Large", price: 25.5 },
+          { item_name: "Chicken Biryani", category: "Rice", size_or_portion: "Large", price: 25.5 },
           { item_name: "Chef's special", size_or_portion: null, price: "Market Price" }
         ]
       })
@@ -74,8 +80,8 @@ test("OpenAI Responses API gets image input and returns validated structured obj
   const result = await extract(createFile("menu.jpg", Buffer.from([0xff, 0xd8, 0xff, 1])));
   assert.deepEqual(result, {
     extracted_items: [
-      { item_name: "Chicken Biryani", size_or_portion: "Large", price: 25.5 },
-      { item_name: "Chef's special", size_or_portion: null, price: "Market Price" }
+      { item_name: "Chicken Biryani", category: "Rice", size_or_portion: "Large", price: 25.5 },
+      { item_name: "Chef's special", category: null, size_or_portion: null, price: "Market Price" }
     ]
   });
   assert.equal(url, "https://api.openai.com/v1/responses");
@@ -153,10 +159,24 @@ test("validated output keeps price placeholders unchanged", () => {
     ]
   })), {
     extracted_items: [
-      { item_name: "Soup", size_or_portion: "Cup", price: "Sp." },
-      { item_name: "Hot & Sour Soup - Chicken", size_or_portion: null, price: 18 },
-      { item_name: "7-Up", size_or_portion: null, price: 5 }
+      { item_name: "Soup", category: null, size_or_portion: "Cup", price: "Sp." },
+      { item_name: "Hot & Sour Soup - Chicken", category: null, size_or_portion: null, price: 18 },
+      { item_name: "7-Up", category: null, size_or_portion: null, price: 5 }
     ]
+  });
+
+  test("validated output keeps only explicit menu categories and rejects oversized categories", () => {
+    assert.deepEqual(validateExtractionResponse(JSON.stringify({
+      extracted_items: [{ item_name: "Chicken Biryani", category: "  Main Courses  ", size_or_portion: null, price: 25 }]
+    })).extracted_items[0], {
+      item_name: "Chicken Biryani",
+      category: "Main Courses",
+      size_or_portion: null,
+      price: 25
+    });
+    assert.throws(() => validateExtractionResponse(JSON.stringify({
+      extracted_items: [{ item_name: "Chicken Biryani", category: "x".repeat(81), size_or_portion: null, price: 25 }]
+    })), /invalid fields/);
   });
   assert.match(SYSTEM_PROMPT, /Output Requirements/);
 });

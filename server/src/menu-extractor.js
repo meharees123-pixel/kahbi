@@ -19,10 +19,11 @@ const EXTRACTION_SCHEMA = {
         type: "object",
         properties: {
           item_name: { type: "string" },
+          category: { type: ["string", "null"] },
           size_or_portion: { type: ["string", "null"] },
           price: { type: ["number", "string", "null"] }
         },
-        required: ["item_name", "size_or_portion", "price"],
+        required: ["item_name", "category", "size_or_portion", "price"],
         additionalProperties: false
       }
     }
@@ -33,6 +34,7 @@ const EXTRACTION_SCHEMA = {
 const SYSTEM_PROMPT = `You are a highly precise data extraction assistant specializing in converting menus, receipts, spreadsheets, and document images into structured JSON formats.
 Your task is to analyze the provided file data and extract all listed items. For every item found, extract or infer the following fields:
 - 'item_name': The full name of the item. Omit menu sequence numbers or numeric prefixes such as '01.' or '12)' before the name; do not remove numbers that are part of the actual item name.
+- 'category': The printed section/category heading that clearly applies to the item. If no heading can be identified, use null; never invent a category.
 - 'size_or_portion': The portion size, quantity, or variant if explicitly listed (e.g., 'Small', 'Large', 'Full', 'Half'). If there are multiple price columns representing different sizes, split them into distinct, separate object items. If no size is listed, leave as null.
 - 'price': The exact numerical price associated with that item or size. Do not include currency symbols, but retain decimal points. If the price is a placeholder like 'Sp.' or 'Market Price', keep it exactly as text.
 Output Requirements:
@@ -179,8 +181,8 @@ async function fileContent(file) {
   }
 
   const extension = String(file.originalname || "").toLowerCase().split(".").pop();
-  if (!["jpg", "jpeg", "png", "pdf", "docx", "xlsx", "csv"].includes(extension)) {
-    throw new MenuExtractionError("Choose a JPG, PNG, PDF, DOCX, XLSX, or CSV menu file.");
+  if (!["jpg", "jpeg", "png", "webp", "pdf", "docx", "xlsx", "csv"].includes(extension)) {
+    throw new MenuExtractionError("Choose a JPG, PNG, WebP, PDF, DOCX, XLSX, or CSV menu file.");
   }
 
   if (extension === "jpg" || extension === "jpeg") {
@@ -194,6 +196,12 @@ async function fileContent(file) {
       throw new MenuExtractionError("The uploaded file is not a valid PNG image.");
     }
     return { fileData: { mimeType: "image/png", data: file.buffer.toString("base64") } };
+  }
+  if (extension === "webp") {
+    if (file.buffer.subarray(0, 4).toString() !== "RIFF" || file.buffer.subarray(8, 12).toString() !== "WEBP") {
+      throw new MenuExtractionError("The uploaded file is not a valid WebP image.");
+    }
+    return { fileData: { mimeType: "image/webp", data: file.buffer.toString("base64") } };
   }
   if (extension === "pdf") {
     if (!file.buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
@@ -278,9 +286,11 @@ function validateExtractionResponse(text) {
     const itemName = typeof item.item_name === "string"
       ? item.item_name.trim().replace(/^\s*\d{1,4}\s*[.)\-:]\s*/, "").trim()
       : "";
+    const category = item.category;
     const portion = item.size_or_portion;
     const price = item.price;
     if (!itemName || itemName.length > 120 ||
+        !(category === undefined || category === null || (typeof category === "string" && category.trim().length <= 80)) ||
         !(portion === null || (typeof portion === "string" && portion.length <= 80)) ||
         !(price === null || (typeof price === "string" && price.length <= 80) ||
           (typeof price === "number" && Number.isFinite(price)))) {
@@ -288,6 +298,7 @@ function validateExtractionResponse(text) {
     }
     return {
       item_name: itemName,
+      category: typeof category === "string" && category.trim() ? category.trim() : null,
       size_or_portion: portion,
       price
     };

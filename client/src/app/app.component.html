@@ -91,8 +91,8 @@
         <button class="nav-link" *ngIf="isCustomer" (click)="loadMyOrders()">My orders</button>
         <button class="nav-link" *ngIf="isCustomer" (click)="openCustomerAddressManager()">My addresses</button>
       </ng-container>
-      <button class="nav-link" *ngIf="isRestaurantUser" (click)="loadRestaurantPortal()">Restaurant dashboard</button>
-      <button class="nav-link" *ngIf="isAdminUser" (click)="loadAdmin()">Admin dashboard</button>
+      <button class="nav-link" *ngIf="isRestaurantUser" (click)="navigateRestaurantSection('dashboard')">Restaurant dashboard</button>
+      <button class="nav-link" *ngIf="isAdminUser" (click)="navigateAdminSection('dashboard')">Admin dashboard</button>
       <button class="nav-link mobile-partner-link" *ngIf="!isRestaurantUser && !isAdminUser" (click)="openPartnerRegistration()">Become a partner</button>
     </nav>
     <div class="nav-actions">
@@ -984,12 +984,25 @@
     </div>
 
     <section class="content-section portal restaurant-workspace" *ngIf="view === 'restaurantPortal'">
-      <div class="portal-heading"><div><span class="eyebrow">RESTAURANT PORTAL · {{ selectedRestaurant?.name }}</span><h1>Service, simply.</h1></div><label class="availability-select">Restaurant status <select [ngModel]="selectedRestaurant?.availability" (ngModelChange)="changeAvailability($event)"><option value="OPEN">Open</option><option value="PAUSED">Paused</option><option value="CLOSED">Closed</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select></label></div>
-      <nav class="portal-shortcuts" aria-label="Restaurant dashboard sections">
-        <a href="#restaurant-orders">Orders</a><a href="#restaurant-menu-management">Menu</a><a href="#restaurant-billing">Sales &amp; billing</a>
-      </nav>
-      <div class="portal-stats"><div><span>Incoming & active</span><strong>{{ restaurantOrders.length }}</strong></div><div><span>Restaurant responsibility</span><strong>Preparation + delivery</strong></div><div><span>Account</span><strong>{{ statusLabel(selectedRestaurant?.status || '') }}</strong></div></div>
-      <div class="portal-panel restaurant-image-manager">
+      <div class="portal-workspace-layout" [class.sidebar-collapsed]="portalSidebarCollapsed" [class.drawer-open]="mobilePortalNavOpen">
+        <button type="button" class="portal-drawer-backdrop" *ngIf="mobilePortalNavOpen" aria-label="Close navigation" (click)="mobilePortalNavOpen = false"></button>
+        <aside class="portal-sidebar" aria-label="Restaurant workspace navigation">
+          <div class="portal-sidebar-brand"><span class="portal-sidebar-monogram">K</span><span>KABHI<span class="portal-sidebar-caption">RESTAURANT</span></span></div>
+          <button type="button" class="portal-sidebar-collapse" (click)="portalSidebarCollapsed = !portalSidebarCollapsed" [attr.aria-label]="portalSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'">{{ portalSidebarCollapsed ? '›' : '‹' }}</button>
+          <nav>
+            <button type="button" *ngFor="let item of restaurantWorkspaceNavigation" [class.active]="restaurantWorkspaceSection === item.section" [attr.aria-current]="restaurantWorkspaceSection === item.section ? 'page' : null" (click)="navigateRestaurantSection(item.section)">
+              <span class="portal-nav-icon" aria-hidden="true">{{ item.icon }}</span><span class="portal-nav-label">{{ item.label }}</span>
+            </button>
+          </nav>
+          <div class="portal-sidebar-footer"><span>{{ selectedRestaurant?.name || 'Restaurant workspace' }}</span><small>QATAR · QAR</small></div>
+        </aside>
+        <div class="portal-workspace-content">
+      <div class="portal-heading">
+        <div class="portal-heading-title"><button type="button" class="portal-mobile-menu" aria-label="Open navigation" (click)="mobilePortalNavOpen = true">☰</button><div><span class="eyebrow">RESTAURANT PORTAL · {{ selectedRestaurant?.name }}</span><h1>{{ restaurantWorkspaceTitle }}</h1></div></div>
+        <label class="availability-select">Restaurant status <select [ngModel]="selectedRestaurant?.availability" (ngModelChange)="changeAvailability($event)"><option value="OPEN">Open</option><option value="PAUSED">Paused</option><option value="CLOSED">Closed</option><option value="TEMPORARILY_UNAVAILABLE">Temporarily unavailable</option></select></label>
+      </div>
+      <div class="portal-stats" [class.workspace-hidden]="restaurantWorkspaceSection !== 'dashboard'"><div><span>Incoming &amp; active orders</span><strong>{{ restaurantOrders.length }}</strong></div><div><span>Average rating</span><strong>{{ selectedRestaurant?.ratingAverage ? (selectedRestaurant.ratingAverage | number:'1.1-1') + ' / 5' : '—' }}</strong></div><div><span>Restaurant account</span><strong>{{ statusLabel(selectedRestaurant?.status || '') }}</strong></div></div>
+      <div class="portal-panel restaurant-image-manager" [class.workspace-hidden]="restaurantWorkspaceSection !== 'settings'">
         <div><span class="eyebrow">CUSTOMER-FACING PHOTO</span><h2>Restaurant photo</h2><p class="muted">JPEG, PNG, or WebP · optimized to a maximum of 256 KB.</p></div>
         <img *ngIf="restaurantImageDraft ?? selectedRestaurant?.imageData; else restaurantImagePlaceholder" class="restaurant-image-preview" [src]="restaurantImageDraft ?? selectedRestaurant?.imageData" [alt]="selectedRestaurant?.name || 'Restaurant photo preview'">
         <ng-template #restaurantImagePlaceholder><div class="restaurant-image-placeholder">No restaurant photo yet</div></ng-template>
@@ -997,13 +1010,13 @@
         <button class="button button-accent button-small" *ngIf="restaurantImageDraft !== null" (click)="saveRestaurantImage()">Save photo</button>
         <button class="text-button" *ngIf="selectedRestaurant?.imageData && restaurantImageDraft === null" (click)="removeRestaurantImage()">Remove photo</button>
       </div>
-      <section class="portal-panel service-radius-settings" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'">
+      <section class="portal-panel service-radius-settings" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" [class.workspace-hidden]="restaurantWorkspaceSection !== 'settings'">
         <div class="panel-heading"><div><span class="eyebrow">DELIVERY AREA</span><h2>Delivery radius</h2></div></div>
         <p class="muted">Set the maximum distance customers can order from your restaurant. Enter a value from 500 to 100,000 meters.</p>
         <label class="radius-field">Delivery radius (meters)<input [(ngModel)]="restaurantServiceRadiusMeters" type="number" min="500" max="100000" step="100"></label>
         <button class="button button-accent button-small" [disabled]="restaurantServiceRadiusSaving" (click)="saveRestaurantServiceRadius()">{{ restaurantServiceRadiusSaving ? 'Saving…' : 'Save delivery radius' }}</button>
       </section>
-      <section class="portal-panel payment-method-settings">
+      <section class="portal-panel payment-method-settings" [class.workspace-hidden]="restaurantWorkspaceSection !== 'settings'">
         <div class="panel-heading"><div><span class="eyebrow">PAYMENT SETTINGS</span><h2>Accepted payment methods</h2></div></div>
         <p class="muted">Choose at least one way for customers to pay. Changes apply to new orders only; payment choices on orders already placed will not change.</p>
         <label class="partner-toggle"><input type="checkbox" [checked]="restaurantPaymentMethods.includes('CASH_TO_RESTAURANT')" [disabled]="user?.role === 'RESTAURANT_STAFF' || restaurantPaymentMethodsSaving" (change)="toggleRestaurantPaymentMethod('CASH_TO_RESTAURANT', $event)"><span>Cash on delivery</span></label>
@@ -1011,8 +1024,98 @@
         <p class="field-error" *ngIf="!restaurantPaymentMethods.length">Select at least one payment method before saving.</p>
         <button class="button button-accent button-small" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" [disabled]="restaurantPaymentMethodsSaving || !restaurantPaymentMethods.length" (click)="saveRestaurantPaymentMethods()">{{ restaurantPaymentMethodsSaving ? 'Saving…' : 'Save payment methods' }}</button>
       </section>
-      <div class="portal-columns">
-        <div class="portal-panel" id="restaurant-orders"><div class="panel-heading"><div><span class="eyebrow">LIVE SERVICE</span><h2>{{ restaurantOrderTab === 'active' ? 'Orders' : 'Completed Orders' }}</h2></div><button class="text-button" (click)="restaurantOrderTab === 'completed' ? loadCompletedRestaurantOrders(completedRestaurantOrdersPage) : loadRestaurantPortal()">Refresh ↻</button></div>
+      <section class="restaurant-overview-grid" *ngIf="restaurantWorkspaceSection === 'dashboard'">
+        <article class="restaurant-overview-card"><span>Recorded revenue today</span><strong>{{ money(restaurantRevenueToday) }}</strong><small>Based on completed billing transactions</small></article>
+        <article class="restaurant-overview-card"><span>Recorded revenue · 7 days</span><strong>{{ money(restaurantRevenueThisWeek) }}</strong><small>Completed billing transactions only</small></article>
+        <article class="restaurant-overview-card"><span>Menu items</span><strong>{{ restaurantMenu.length }}</strong><small>Items in your current menu</small></article>
+        <article class="restaurant-overview-card"><span>New orders to review</span><strong>{{ restaurantOrderCountForStatus('RESTAURANT_PENDING') }}</strong><small>Respond within the acceptance window</small></article>
+        <div class="portal-panel restaurant-order-insight">
+          <div class="panel-heading"><div><span class="eyebrow">LIVE SERVICE</span><h2>Current order flow</h2></div><button type="button" class="text-button" (click)="navigateRestaurantSection('orders')">Open orders →</button></div>
+          <div class="restaurant-status-bars">
+            <div *ngFor="let status of ['RESTAURANT_PENDING','ACCEPTED','PREPARING','READY','OUT_FOR_DELIVERY']"><span>{{ statusLabel(status) }}</span><strong>{{ restaurantOrderCountForStatus(status) }}</strong></div>
+          </div>
+          <p class="fine-print">Shows current open orders, not historical order trends.</p>
+        </div>
+        <div class="portal-panel restaurant-rating-insight">
+          <span class="eyebrow">CUSTOMER EXPERIENCE</span><strong class="restaurant-rating-value">{{ selectedRestaurant?.ratingAverage ? (selectedRestaurant.ratingAverage | number:'1.1-1') : '—' }}<small> / 5</small></strong><p>{{ selectedRestaurant?.ratingCount || 0 }} customer ratings</p>
+        </div>
+      </section>
+      <section class="portal-panel restaurant-analytics-panel" *ngIf="restaurantWorkspaceSection === 'analytics'">
+        <div class="panel-heading"><div><span class="eyebrow">RESTAURANT PERFORMANCE</span><h2>Performance snapshot</h2></div><button type="button" class="text-button" (click)="loadRestaurantPortal()">Refresh ↻</button></div>
+        <div class="restaurant-overview-grid compact">
+          <article class="restaurant-overview-card"><span>Revenue today</span><strong>{{ money(restaurantRevenueToday) }}</strong></article>
+          <article class="restaurant-overview-card"><span>Revenue · last 7 days</span><strong>{{ money(restaurantRevenueThisWeek) }}</strong></article>
+          <article class="restaurant-overview-card"><span>Average rating</span><strong>{{ selectedRestaurant?.ratingAverage ? (selectedRestaurant.ratingAverage | number:'1.1-1') + ' / 5' : '—' }}</strong></article>
+        </div>
+        <div class="restaurant-status-bars">
+          <div *ngFor="let status of ['RESTAURANT_PENDING','ACCEPTED','PREPARING','READY','OUT_FOR_DELIVERY','DELIVERED']"><span>{{ statusLabel(status) }}</span><strong>{{ restaurantOrderCountForStatus(status) }}</strong></div>
+        </div>
+        <p class="fine-print">Revenue uses recorded billing entries and order counts use the currently loaded order set. Historical conversion and repeat-customer metrics are not available in the current reporting API.</p>
+      </section>
+      <section class="ai-menu-studio" *ngIf="restaurantWorkspaceSection === 'ai-menu'">
+        <div class="ai-studio-hero">
+          <div><span class="eyebrow">KABHI AI · MENU STUDIO</span><h2>From printed menu to launch-ready drafts.</h2><p>Upload a menu, review each extracted detail beside its source, then add approved items to your restaurant menu.</p></div>
+          <div class="ai-studio-mark" aria-hidden="true"><span>AI</span><i></i><i></i><i></i></div>
+        </div>
+        <ol class="ai-studio-steps" aria-label="Menu processing workflow">
+          <li [class.is-complete]="menuImportFiles.length || menuPreviewUrl"><span>01</span><strong>Upload</strong></li>
+          <li [class.is-active]="menuUploadLoading" [class.is-complete]="menuUploadDrafts.length > 0"><span>02</span><strong>Extract</strong></li>
+          <li [class.is-active]="menuUploadDrafts.length > 0 && !menuUploadPublishedCount"><span>03</span><strong>Review</strong></li>
+          <li [class.is-complete]="menuUploadPublishedCount > 0"><span>04</span><strong>Publish</strong></li>
+        </ol>
+        <label class="form-field ai-restaurant-select" *ngIf="isAdminUser"><span>Restaurant to manage</span><select [(ngModel)]="aiMenuRestaurantId"><option value="">Choose a restaurant</option><option *ngFor="let restaurant of adminRestaurants" [value]="restaurant._id">{{ restaurant.name }}</option></select></label>
+        <div class="ai-upload-dropzone" (dragover)="allowMenuFileDrop($event)" (drop)="dropMenuFiles($event)">
+          <input #aiMenuFileInput class="ai-menu-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple (change)="selectMenuImportFiles($event)">
+          <span class="ai-upload-icon" aria-hidden="true">↑</span>
+          <strong>Drop your menu here</strong>
+          <span>or <button type="button" class="ai-upload-browse" (click)="aiMenuFileInput.click()">browse files</button></span>
+          <small>PDF, JPG, PNG, or WebP · up to 10 files · 10 MB each</small>
+        </div>
+        <div class="ai-menu-file-list" *ngIf="menuImportFiles.length">
+          <div *ngFor="let file of menuImportFiles; let fileIndex = index"><span class="ai-file-type">{{ file.name.split('.').pop() | uppercase }}</span><span class="ai-file-name">{{ file.name }}<small>{{ file.size / 1024 / 1024 | number:'1.1-1' }} MB</small></span><button type="button" class="text-button" [disabled]="menuUploadLoading" (click)="removeMenuImportFile(fileIndex)">Remove</button></div>
+        </div>
+        <div class="ai-processing-state" *ngIf="menuUploadLoading" role="status" aria-live="polite"><span class="ai-processing-orb" aria-hidden="true"></span><div><strong>Reading your menu</strong><span>{{ menuUploadStatus }}</span><small>Extraction runs securely through KABHI’s menu processing service. This animation indicates activity, not a provider-reported percentage.</small></div></div>
+        <button type="button" class="button button-accent ai-extract-button" [disabled]="!menuImportFiles.length || menuUploadLoading || (isAdminUser && !aiMenuRestaurantId)" (click)="extractMenuSource()">{{ menuUploadLoading ? 'Extracting menu…' : 'Extract menu with AI' }} <span>→</span></button>
+        <p class="ai-menu-status" *ngIf="menuUploadStatus && !menuUploadLoading" role="status" aria-live="polite">{{ menuUploadStatus }}</p>
+        <section class="ai-insights-grid" *ngIf="menuUploadDrafts.length" aria-label="Extraction insights">
+          <article><span>Menu items found</span><strong>{{ menuUploadDrafts.length }}</strong></article>
+          <article><span>Categories detected</span><strong>{{ menuUploadCategoryCount }}</strong></article>
+          <article><span>Prices detected</span><strong>{{ menuUploadPriceCount }}</strong></article>
+          <article><span>Prices to review</span><strong>{{ menuUploadMissingPriceCount }}</strong></article>
+          <article><span>Duplicate names</span><strong>{{ menuUploadDuplicateCount }}</strong></article>
+          <article><span>Published</span><strong>{{ menuUploadPublishedCount }}</strong></article>
+        </section>
+        <p class="ai-confidence-note" *ngIf="menuUploadDrafts.length">The extraction provider does not return calibrated confidence scores or allergen data. Review every field against the original menu before publishing.</p>
+        <div class="ai-studio-comparison" *ngIf="menuUploadDrafts.length">
+          <section class="ai-source-preview">
+            <div class="ai-comparison-heading"><span class="eyebrow">SOURCE</span><h3>Uploaded menu</h3></div>
+            <img *ngIf="menuPreviewUrl && menuPreviewIsImage" [src]="menuPreviewUrl" alt="Preview of the uploaded menu file">
+            <button type="button" *ngIf="menuPreviewFileName && !menuPreviewIsImage" class="ai-document-preview" (click)="openMenuSourcePreview()"><span aria-hidden="true">PDF</span><strong>{{ menuPreviewFileName }}</strong><small>Open the original document in a new tab</small></button>
+            <p *ngIf="!menuPreviewUrl" class="muted">Choose an image or PDF to compare it with the extracted menu.</p>
+          </section>
+          <section class="ai-generated-preview">
+            <div class="ai-comparison-heading"><span class="eyebrow">KABHI MENU</span><h3>Extracted items <span class="menu-count">{{ menuUploadDrafts.length }}</span></h3></div>
+            <article class="ai-generated-item" *ngFor="let draft of menuUploadDrafts"><div><strong>{{ draft.name || 'Untitled item' }}</strong><small>{{ draft.category || 'Category needed' }}<ng-container *ngIf="draft.sizeOrPortion"> · {{ draft.sizeOrPortion }}</ng-container></small></div><strong>{{ menuDraftPriceLabel(draft) }}</strong></article>
+          </section>
+        </div>
+        <section class="ai-menu-review" *ngIf="menuUploadDrafts.length">
+          <div class="panel-heading"><div><span class="eyebrow">HUMAN REVIEW</span><h3>Review before publishing</h3></div><button type="button" class="button button-dark button-small" *ngIf="menuUploadReadyCount > 0" [disabled]="menuUploadLoading" (click)="saveAllMenuUploadDrafts()">Publish all ready items</button></div>
+          <article class="ai-menu-review-item" *ngFor="let draft of menuUploadDrafts; let draftIndex = index">
+            <div class="bulk-menu-fields">
+              <label>Item name<input [(ngModel)]="draft.name" maxlength="120" [disabled]="draft.status !== 'READY'"></label>
+              <label>Category<input [(ngModel)]="draft.category" maxlength="80" [disabled]="draft.status !== 'READY'"></label>
+              <label>Price (QAR)<input [(ngModel)]="draft.price" type="text" inputmode="decimal" [disabled]="draft.status !== 'READY'"></label>
+              <label>Size / portion<input [(ngModel)]="draft.sizeOrPortion" maxlength="80" [disabled]="draft.status !== 'READY'"></label>
+              <label>Description<input [(ngModel)]="draft.description" maxlength="1000" [disabled]="draft.status !== 'READY'"></label>
+            </div>
+            <ul class="bulk-row-warnings" *ngIf="draft.warnings.length"><li *ngFor="let warning of draft.warnings">{{ warning }}</li></ul>
+            <small class="menu-upload-draft-result" *ngIf="draft.error">{{ draft.error }}</small>
+            <div class="menu-upload-draft-actions"><button type="button" class="button button-accent button-small" [disabled]="draft.status !== 'READY' || menuUploadLoading" (click)="saveMenuUploadDraft(draft)">{{ draft.status === 'SAVING' ? 'Publishing…' : draft.status === 'SAVED' ? 'Published' : 'Publish item' }}</button><button type="button" class="text-button" [disabled]="draft.status === 'SAVING'" (click)="removeMenuUploadDraft(draftIndex)">Remove</button></div>
+          </article>
+        </section>
+      </section>
+      <div class="portal-columns" [class.workspace-hidden]="restaurantWorkspaceSection !== 'orders' && restaurantWorkspaceSection !== 'menu'">
+        <div class="portal-panel" id="restaurant-orders" [class.workspace-hidden]="restaurantWorkspaceSection !== 'orders'"><div class="panel-heading"><div><span class="eyebrow">LIVE SERVICE</span><h2>{{ restaurantOrderTab === 'active' ? 'Orders' : 'Completed Orders' }}</h2></div><button class="text-button" (click)="restaurantOrderTab === 'completed' ? loadCompletedRestaurantOrders(completedRestaurantOrdersPage) : loadRestaurantPortal()">Refresh ↻</button></div>
           <div class="portal-tabs" role="tablist" aria-label="Restaurant orders">
             <button type="button" role="tab" [attr.aria-selected]="restaurantOrderTab === 'active'" [class.active]="restaurantOrderTab === 'active'" (click)="selectRestaurantOrderTab('active')">Active orders</button>
             <button type="button" role="tab" [attr.aria-selected]="restaurantOrderTab === 'completed'" [class.active]="restaurantOrderTab === 'completed'" (click)="selectRestaurantOrderTab('completed')">Completed Orders</button>
@@ -1065,13 +1168,13 @@
             <div class="pagination-controls" *ngIf="completedRestaurantOrdersTotalPages > 1"><button class="button button-quiet button-small" [disabled]="completedRestaurantOrdersPage <= 1 || completedRestaurantOrdersLoading" (click)="loadCompletedRestaurantOrders(completedRestaurantOrdersPage - 1)">Previous</button><span>Page {{ completedRestaurantOrdersPage }} of {{ completedRestaurantOrdersTotalPages }}</span><button class="button button-quiet button-small" [disabled]="completedRestaurantOrdersPage >= completedRestaurantOrdersTotalPages || completedRestaurantOrdersLoading" (click)="loadCompletedRestaurantOrders(completedRestaurantOrdersPage + 1)">Next</button></div>
           </ng-container>
         </div>
-        <div class="portal-panel" id="restaurant-menu-management"><div class="panel-heading"><div><span class="eyebrow">YOUR KITCHEN</span><h2>Menu availability</h2></div><button *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" class="button button-quiet button-small" (click)="bulkMenuOpen = !bulkMenuOpen">{{ bulkMenuOpen ? 'Close menu import' : 'Import Menu' }}</button></div>
+        <div class="portal-panel" id="restaurant-menu-management" [class.workspace-hidden]="restaurantWorkspaceSection !== 'menu'"><div class="panel-heading"><div><span class="eyebrow">YOUR KITCHEN</span><h2>Menu availability</h2></div><button *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" class="button button-quiet button-small" (click)="bulkMenuOpen = !bulkMenuOpen">{{ bulkMenuOpen ? 'Close menu import' : 'Import Menu' }}</button></div>
           <section class="bulk-menu-panel" *ngIf="bulkMenuOpen">
             <div class="bulk-menu-toolbar"><div><strong>Import a menu in one operation</strong><small>Review every extracted item before importing. New items follow KABHI's Admin menu-approval process.</small></div><button class="button button-quiet button-small" (click)="downloadMenuTemplate()">Download CSV template</button></div>
             <div class="bulk-menu-photo">
               <div><strong>Upload menu files</strong><p>Select menu photos or a document. Gemini extracts editable item drafts; review and correct each one before adding it to your menu.</p></div>
               <div class="bulk-menu-photo-controls">
-                <label class="button button-quiet button-small image-file-button">Choose menu files<input type="file" accept=".jpg,.jpeg,.png,.pdf,.docx,.xlsx,.csv,image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple (change)="selectMenuImportFiles($event)"></label>
+                <label class="button button-quiet button-small image-file-button">Choose menu files<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.csv,image/jpeg,image/png,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple (change)="selectMenuImportFiles($event)"></label>
                 <button class="button button-accent button-small" [disabled]="!menuImportFiles.length || menuUploadLoading" (click)="extractMenuSource()">{{ menuUploadLoading ? 'Extracting…' : 'Extract and review' }}</button>
               </div>
               <ul class="bulk-menu-photo-list" *ngIf="menuImportFiles.length">
@@ -1196,16 +1299,82 @@
           </div>
         </div>
       </div>
-      <div class="portal-panel wide-panel" id="restaurant-billing"><div class="panel-heading"><div><span class="eyebrow">STATEMENTS</span><h2>Recent completed-order billing</h2></div></div><div class="admin-order-row" *ngFor="let transaction of restaurantBilling"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>Gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!restaurantBilling.length">Completed orders will appear here when billing is recorded.</p></div>
+      <div class="portal-panel wide-panel" id="restaurant-billing" [class.workspace-hidden]="restaurantWorkspaceSection !== 'finance'"><div class="panel-heading"><div><span class="eyebrow">STATEMENTS</span><h2>Recent completed-order billing</h2></div></div><div class="admin-order-row" *ngFor="let transaction of restaurantBilling"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>Gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!restaurantBilling.length">Completed orders will appear here when billing is recorded.</p></div>
+        </div>
+      </div>
     </section>
 
+    <ng-template #adminWorkspaceSidebar>
+      <button type="button" class="portal-drawer-backdrop" *ngIf="mobilePortalNavOpen" aria-label="Close navigation" (click)="mobilePortalNavOpen = false"></button>
+      <aside class="portal-sidebar" aria-label="Admin workspace navigation">
+        <div class="portal-sidebar-brand"><span class="portal-sidebar-monogram">K</span><span>KABHI<span class="portal-sidebar-caption">ADMIN</span></span></div>
+        <button type="button" class="portal-sidebar-collapse" (click)="portalSidebarCollapsed = !portalSidebarCollapsed" [attr.aria-label]="portalSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'">{{ portalSidebarCollapsed ? '›' : '‹' }}</button>
+        <nav>
+          <button type="button" *ngFor="let item of adminWorkspaceNavigation" [class.active]="adminWorkspaceSection === item.section" [attr.aria-current]="adminWorkspaceSection === item.section ? 'page' : null" (click)="navigateAdminSection(item.section)">
+            <span class="portal-nav-icon" aria-hidden="true">{{ item.icon }}</span><span class="portal-nav-label">{{ item.label }}</span>
+          </button>
+        </nav>
+        <div class="portal-sidebar-footer"><span>{{ user?.name || 'Platform administrator' }}</span><small>QATAR · QAR</small></div>
+      </aside>
+    </ng-template>
+
     <section class="content-section portal admin-portal" *ngIf="view === 'adminPortal'">
-      <div class="portal-heading"><div><span class="eyebrow">KABHI ADMIN · LIVE DATABASE</span><h1>Platform overview.</h1></div><button class="button button-dark button-small" (click)="loadAdmin()">Refresh ↻</button></div>
-      <nav class="portal-shortcuts admin-shortcuts" aria-label="Admin dashboard sections">
-        <a href="#admin-overview">Overview</a><a href="#admin-partners">Partners</a><a href="#admin-restaurants">Restaurants</a><a href="#admin-banners">Banners</a><a href="#admin-orders">Orders</a><a href="#admin-promotions">Promotions</a><a href="#admin-communications">Communications</a><a href="#admin-audit">Audit</a><a href="#admin-billing">Billing</a>
-      </nav>
-      <div class="metrics-grid" id="admin-overview"><div class="metric-card"><span>Customers</span><strong>{{ metrics['customers'] || 0 }}</strong></div><div class="metric-card"><span>Approved restaurants</span><strong>{{ metrics['approvedRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Pending review</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Orders today</span><strong>{{ metrics['ordersToday'] || 0 }}</strong></div><div class="metric-card"><span>Completed orders</span><strong>{{ metrics['completedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Rejected / timed out</span><strong>{{ metrics['rejectedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Gross order value</span><strong>{{ money(metrics['grossOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Recorded commission</span><strong>{{ money(metrics['commission'] || 0) }}</strong></div><div class="metric-card"><span>Active promotions</span><strong>{{ metrics['activePromotions'] || 0 }}</strong></div><div class="metric-card"><span>Active sponsored banners</span><strong>{{ metrics['activeAdvertisements'] || 0 }}</strong></div><div class="metric-card"><span>Recorded banner impressions</span><strong>{{ metrics['advertisementImpressions'] || 0 }}</strong></div></div>
-      <div class="portal-panel wide-panel partner-admin-settings">
+      <div class="portal-workspace-layout" [class.sidebar-collapsed]="portalSidebarCollapsed" [class.drawer-open]="mobilePortalNavOpen">
+        <ng-container *ngTemplateOutlet="adminWorkspaceSidebar"></ng-container>
+        <div class="portal-workspace-content">
+      <div class="portal-heading">
+        <div class="portal-heading-title"><button type="button" class="portal-mobile-menu" aria-label="Open navigation" (click)="mobilePortalNavOpen = true">☰</button><div><span class="eyebrow">KABHI ADMIN · LIVE DATABASE</span><h1>{{ adminWorkspaceTitle }}</h1></div></div>
+        <button class="button button-dark button-small" (click)="loadAdmin()">Refresh ↻</button>
+      </div>
+      <div class="metrics-grid" id="admin-overview" [class.workspace-hidden]="adminWorkspaceSection !== 'dashboard'"><div class="metric-card"><span>Customers</span><strong>{{ metrics['customers'] || 0 }}</strong></div><div class="metric-card"><span>Active restaurants</span><strong>{{ metrics['activeRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Pending approvals</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Orders today</span><strong>{{ metrics['ordersToday'] || 0 }}</strong></div><div class="metric-card"><span>Orders this month</span><strong>{{ metrics['ordersThisMonth'] || 0 }}</strong></div><div class="metric-card"><span>Settled revenue this month</span><strong>{{ money(metrics['revenueThisMonth'] || 0) }}</strong></div><div class="metric-card"><span>Average order value · all time</span><strong>{{ money(metrics['averageOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Commission · all time</span><strong>{{ money(metrics['commission'] || 0) }}</strong></div><div class="metric-card"><span>Commission this month</span><strong>{{ money(metrics['commissionThisMonth'] || 0) }}</strong></div><div class="metric-card"><span>Lifetime gross order value</span><strong>{{ money(metrics['grossOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Completed orders</span><strong>{{ metrics['completedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Active promotions</span><strong>{{ metrics['activePromotions'] || 0 }}</strong></div><div class="metric-card"><span>Sponsored banner impressions</span><strong>{{ metrics['advertisementImpressions'] || 0 }}</strong></div></div>
+      <section class="admin-dashboard-charts" *ngIf="adminWorkspaceSection === 'dashboard'">
+        <article class="portal-panel admin-chart-card"><div class="panel-heading"><div><span class="eyebrow">ORDER ACTIVITY</span><h2>Recent orders</h2></div><span class="chart-caption">7 days · latest 100 records</span></div>
+          <div class="admin-order-trend" role="img" aria-label="Recent order counts by day">
+            <div class="admin-order-trend-day" *ngFor="let day of adminOrderTrend"><div class="admin-trend-bar-track"><span [style.height.%]="day.count ? (day.count / adminOrderTrendMax) * 100 : 3"></span></div><strong>{{ day.count }}</strong><small>{{ day.label }}</small></div>
+          </div>
+          <p class="fine-print">This view is limited to the most recent 100 orders returned by the platform API.</p>
+        </article>
+        <article class="portal-panel admin-chart-card"><div class="panel-heading"><div><span class="eyebrow">PARTNER NETWORK</span><h2>Approval pipeline</h2></div><button type="button" class="text-button" (click)="navigateAdminSection('restaurants')">Review partners →</button></div>
+          <div class="admin-approval-summary"><div><span>Approved</span><strong>{{ metrics['approvedRestaurants'] || 0 }}</strong></div><div><span>Awaiting review</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div></div>
+          <div class="admin-recent-restaurants"><strong>Recently added restaurants</strong><span *ngFor="let restaurant of adminRestaurants.slice(0, 4)">{{ restaurant.name }} <small>{{ statusLabel(restaurant.status) }}</small></span><p class="muted" *ngIf="!adminRestaurants.length">Restaurant data is loading or not yet available.</p></div>
+        </article>
+      </section>
+      <section class="ai-menu-studio" *ngIf="adminWorkspaceSection === 'ai-menu-studio'">
+        <div class="ai-studio-hero">
+          <div><span class="eyebrow">KABHI AI · MENU STUDIO</span><h2>Turn a restaurant menu into editable drafts.</h2><p>Select a restaurant, upload its source menu, review the extracted details, and publish items with a complete audit trail.</p></div>
+          <div class="ai-studio-mark" aria-hidden="true"><span>AI</span><i></i><i></i><i></i></div>
+        </div>
+        <ol class="ai-studio-steps" aria-label="Menu processing workflow">
+          <li [class.is-complete]="menuImportFiles.length || menuPreviewUrl"><span>01</span><strong>Upload</strong></li>
+          <li [class.is-active]="menuUploadLoading" [class.is-complete]="menuUploadDrafts.length > 0"><span>02</span><strong>Extract</strong></li>
+          <li [class.is-active]="menuUploadDrafts.length > 0 && !menuUploadPublishedCount"><span>03</span><strong>Review</strong></li>
+          <li [class.is-complete]="menuUploadPublishedCount > 0"><span>04</span><strong>Publish</strong></li>
+        </ol>
+        <label class="form-field ai-restaurant-select"><span>Restaurant to manage</span><select [(ngModel)]="aiMenuRestaurantId"><option value="">Choose a restaurant</option><option *ngFor="let restaurant of adminRestaurants" [value]="restaurant._id">{{ restaurant.name }}</option></select></label>
+        <div class="ai-upload-dropzone" (dragover)="allowMenuFileDrop($event)" (drop)="dropMenuFiles($event)">
+          <input #adminAiMenuFileInput class="ai-menu-file-input" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple (change)="selectMenuImportFiles($event)">
+          <span class="ai-upload-icon" aria-hidden="true">↑</span><strong>Drop a menu file here</strong>
+          <span>or <button type="button" class="ai-upload-browse" (click)="adminAiMenuFileInput.click()">browse files</button></span>
+          <small>PDF, JPG, PNG, or WebP · up to 10 files · 10 MB each</small>
+        </div>
+        <div class="ai-menu-file-list" *ngIf="menuImportFiles.length"><div *ngFor="let file of menuImportFiles; let fileIndex = index"><span class="ai-file-type">{{ file.name.split('.').pop() | uppercase }}</span><span class="ai-file-name">{{ file.name }}<small>{{ file.size / 1024 / 1024 | number:'1.1-1' }} MB</small></span><button type="button" class="text-button" [disabled]="menuUploadLoading" (click)="removeMenuImportFile(fileIndex)">Remove</button></div></div>
+        <div class="ai-processing-state" *ngIf="menuUploadLoading" role="status" aria-live="polite"><span class="ai-processing-orb" aria-hidden="true"></span><div><strong>Reading your menu</strong><span>{{ menuUploadStatus }}</span><small>Progress is shown as activity only; the provider does not return a step percentage.</small></div></div>
+        <button type="button" class="button button-accent ai-extract-button" [disabled]="!menuImportFiles.length || menuUploadLoading || !aiMenuRestaurantId" (click)="extractMenuSource()">{{ menuUploadLoading ? 'Extracting menu…' : 'Extract menu with AI' }} <span>→</span></button>
+        <p class="ai-menu-status" *ngIf="menuUploadStatus && !menuUploadLoading" role="status" aria-live="polite">{{ menuUploadStatus }}</p>
+        <section class="ai-insights-grid" *ngIf="menuUploadDrafts.length" aria-label="Extraction insights">
+          <article><span>Menu items found</span><strong>{{ menuUploadDrafts.length }}</strong></article><article><span>Categories detected</span><strong>{{ menuUploadCategoryCount }}</strong></article><article><span>Prices detected</span><strong>{{ menuUploadPriceCount }}</strong></article><article><span>Prices to review</span><strong>{{ menuUploadMissingPriceCount }}</strong></article><article><span>Duplicate names</span><strong>{{ menuUploadDuplicateCount }}</strong></article><article><span>Published</span><strong>{{ menuUploadPublishedCount }}</strong></article>
+        </section>
+        <p class="ai-confidence-note" *ngIf="menuUploadDrafts.length">The extraction provider does not return calibrated confidence scores or allergen data. Review every field against the original menu before publishing.</p>
+        <div class="ai-studio-comparison" *ngIf="menuUploadDrafts.length">
+          <section class="ai-source-preview"><div class="ai-comparison-heading"><span class="eyebrow">SOURCE</span><h3>Uploaded menu</h3></div><img *ngIf="menuPreviewUrl && menuPreviewIsImage" [src]="menuPreviewUrl" alt="Preview of the uploaded menu file"><button type="button" *ngIf="menuPreviewFileName && !menuPreviewIsImage" class="ai-document-preview" (click)="openMenuSourcePreview()"><span aria-hidden="true">PDF</span><strong>{{ menuPreviewFileName }}</strong><small>Open the original document in a new tab</small></button><p *ngIf="!menuPreviewFileName" class="muted">Choose an image or PDF to compare it with the extracted menu.</p></section>
+          <section class="ai-generated-preview"><div class="ai-comparison-heading"><span class="eyebrow">KABHI MENU</span><h3>Extracted items <span class="menu-count">{{ menuUploadDrafts.length }}</span></h3></div><article class="ai-generated-item" *ngFor="let draft of menuUploadDrafts"><div><strong>{{ draft.name || 'Untitled item' }}</strong><small>{{ draft.category || 'Category needed' }}<ng-container *ngIf="draft.sizeOrPortion"> · {{ draft.sizeOrPortion }}</ng-container></small></div><strong>{{ menuDraftPriceLabel(draft) }}</strong></article></section>
+        </div>
+        <section class="ai-menu-review" *ngIf="menuUploadDrafts.length">
+          <div class="panel-heading"><div><span class="eyebrow">HUMAN REVIEW</span><h3>Review before publishing</h3></div><button type="button" class="button button-dark button-small" *ngIf="menuUploadReadyCount > 0" [disabled]="menuUploadLoading" (click)="saveAllMenuUploadDrafts()">Publish all ready items</button></div>
+          <article class="ai-menu-review-item" *ngFor="let draft of menuUploadDrafts; let draftIndex = index"><div class="bulk-menu-fields"><label>Item name<input [(ngModel)]="draft.name" maxlength="120" [disabled]="draft.status !== 'READY'"></label><label>Category<input [(ngModel)]="draft.category" maxlength="80" [disabled]="draft.status !== 'READY'"></label><label>Price (QAR)<input [(ngModel)]="draft.price" type="text" inputmode="decimal" [disabled]="draft.status !== 'READY'"></label><label>Size / portion<input [(ngModel)]="draft.sizeOrPortion" maxlength="80" [disabled]="draft.status !== 'READY'"></label><label>Description<input [(ngModel)]="draft.description" maxlength="1000" [disabled]="draft.status !== 'READY'"></label></div><ul class="bulk-row-warnings" *ngIf="draft.warnings.length"><li *ngFor="let warning of draft.warnings">{{ warning }}</li></ul><small class="menu-upload-draft-result" *ngIf="draft.error">{{ draft.error }}</small><div class="menu-upload-draft-actions"><button type="button" class="button button-accent button-small" [disabled]="draft.status !== 'READY' || menuUploadLoading" (click)="saveMenuUploadDraft(draft)">{{ draft.status === 'SAVING' ? 'Publishing…' : draft.status === 'SAVED' ? 'Published' : 'Publish item' }}</button><button type="button" class="text-button" [disabled]="draft.status === 'SAVING'" (click)="removeMenuUploadDraft(draftIndex)">Remove</button></div></article>
+        </section>
+      </section>
+      <div class="portal-panel wide-panel partner-admin-settings" [class.workspace-hidden]="adminWorkspaceSection !== 'settings'">
         <div class="panel-heading"><div><span class="eyebrow">BRAND IDENTITY</span><h2>KABHI logo</h2></div></div>
         <p class="muted">The logo is used across the customer site, partner registration, sign-in and dashboards. Clear it to use the KABHI text fallback.</p>
         <div class="partner-brand-controls">
@@ -1216,7 +1385,7 @@
           <button class="button button-quiet button-small" *ngIf="brandLogoData" (click)="removeBrandLogo()">Restore text logo</button>
         </div>
       </div>
-      <section class="portal-panel wide-panel banner-management" id="admin-banners" aria-labelledby="admin-banners-title">
+      <section class="portal-panel wide-panel banner-management" id="admin-banners" aria-labelledby="admin-banners-title" [class.workspace-hidden]="adminWorkspaceSection !== 'banners'">
         <div class="panel-heading">
           <div><span class="eyebrow">HOMEPAGE EXPERIENCE</span><h2 id="admin-banners-title">Marketing banners <span class="menu-count">{{ adminBanners.length }}</span></h2></div>
           <div class="banner-management-actions">
@@ -1253,7 +1422,7 @@
           </article>
         </div>
       </section>
-      <div class="portal-panel wide-panel customer-terms-admin">
+      <div class="portal-panel wide-panel customer-terms-admin" [class.workspace-hidden]="adminWorkspaceSection !== 'settings'">
         <div class="panel-heading"><div><span class="eyebrow">CUSTOMER CHECKOUT</span><h2>Terms and Conditions</h2></div><button class="text-button" type="button" [disabled]="adminCustomerTermsLoading || adminCustomerTermsSaving" (click)="loadAdminCustomerTerms()">Refresh ↻</button></div>
         <p class="muted">Customers accept these terms before their first order and again after any version change. Add one clause per line.</p>
         <p class="terms-version-label" *ngIf="adminCustomerTerms">Current version: {{ adminCustomerTerms.version }}</p>
@@ -1261,7 +1430,7 @@
         <label class="form-field"><span>Customer terms</span><textarea [(ngModel)]="adminCustomerTermsDraft" rows="8" maxlength="12000" placeholder="Enter one term per line"></textarea></label>
         <button class="button button-dark button-small" type="button" [disabled]="adminCustomerTermsLoading || adminCustomerTermsSaving || !adminCustomerTermsDraft.trim()" (click)="saveAdminCustomerTerms()">{{ adminCustomerTermsSaving ? 'Saving…' : 'Save customer terms' }}</button>
       </div>
-      <div class="portal-panel wide-panel partner-registration-admin" id="admin-partners">
+      <div class="portal-panel wide-panel partner-registration-admin" id="admin-partners" [class.workspace-hidden]="adminWorkspaceSection !== 'restaurants'">
         <div class="panel-heading"><div><span class="eyebrow">PARTNER ONBOARDING</span><h2>Restaurant registrations <span class="menu-count">{{ adminPartnerRegistrations.length }}</span></h2></div><button class="text-button" (click)="loadAdminPartnerRegistrations()">Refresh ↻</button></div>
         <p class="partner-private-note">Delivery fee and free-delivery threshold values submitted here are requests only. They are not applied to customer orders until KABHI configures and approves them.</p>
         <div class="activation-link-callout" *ngIf="adminActivationUrl"><strong>Secure account activation link · expires in 7 days</strong><a [href]="adminActivationUrl">{{ adminActivationUrl }}</a><small>Send this one-time link to the approved partner using your configured secure contact channel.</small></div>
@@ -1290,41 +1459,47 @@
         </article>
         <p class="muted" *ngIf="!adminPartnerRegistrations.length">No partner registration requests have been submitted.</p>
       </div>
-      <div class="restaurant-management-entry" id="admin-restaurants">
+      <div class="restaurant-management-entry" id="admin-restaurants" [class.workspace-hidden]="adminWorkspaceSection !== 'restaurants'">
         <div><span class="eyebrow">RESTAURANT MANAGEMENT</span><strong>Manage every restaurant and menu from one place.</strong></div>
         <button class="button button-accent" (click)="openAdminRestaurantList()">Open restaurant directory <span>→</span></button>
       </div>
-      <div class="portal-panel wide-panel whatsapp-admin-settings">
+      <div class="portal-panel wide-panel whatsapp-admin-settings" [class.workspace-hidden]="adminWorkspaceSection !== 'settings'">
         <div class="panel-heading">
           <div><span class="eyebrow">CUSTOMER SIGN-IN</span><h2>Firebase Phone Authentication</h2></div>
         </div>
         <p class="muted">Customer sign-in, checkout verification, and restaurant account recovery use Firebase SMS. Firebase project settings and server credentials are configured outside this dashboard; follow the setup steps in the project README. WhatsApp settings no longer control authentication.</p>
       </div>
-      <div class="portal-columns">
-        <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">ONBOARDING</span><h2>Needs review</h2></div></div>
+      <div class="portal-columns" [class.workspace-hidden]="adminWorkspaceSection === 'dashboard' || adminWorkspaceSection === 'banners' || adminWorkspaceSection === 'ai-menu-studio' || adminWorkspaceSection === 'orders' || adminWorkspaceSection === 'audit' || adminWorkspaceSection === 'analytics' || adminWorkspaceSection === 'finance' || adminWorkspaceSection === 'reports' || adminWorkspaceSection === 'settings'">
+        <div class="portal-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'restaurants'"><div class="panel-heading"><div><span class="eyebrow">ONBOARDING</span><h2>Needs review</h2></div></div>
           <div class="review-row" *ngFor="let restaurant of pendingRestaurants"><div><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') }} · {{ restaurant.address }}</small></div><div><button class="button button-accent button-small" (click)="reviewRestaurant(restaurant, 'APPROVED')">Approve</button><button class="button button-outline-danger button-small" (click)="reviewRestaurant(restaurant, 'REJECTED')">Reject</button></div></div>
           <p class="muted" *ngIf="!pendingRestaurants.length">No restaurant applications waiting.</p>
         </div>
         <div class="portal-columns marketing-grid">
-          <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">CUSTOMER ACCOUNTS</span><h2>Manage customers</h2></div></div><div class="review-row" *ngFor="let customer of customers"><div><strong>{{ customer.name }}</strong><small>{{ customer.email }} · {{ customer.phone }} · {{ statusLabel(customer.status) }}</small></div><button class="button button-quiet button-small" (click)="updateCustomerStatus(customer)">{{ customer.status === 'ACTIVE' ? 'Suspend' : 'Reactivate' }}</button></div><p class="muted" *ngIf="!customers.length">No customer accounts yet.</p></div>
-          <div class="portal-panel" id="admin-promotions"><div class="panel-heading"><div><span class="eyebrow">PROMOTIONS</span><h2>Manage offers</h2></div></div><div class="review-row" *ngFor="let promotion of promotions"><div><strong>{{ promotion.title }} · {{ promotion.code }}</strong><small>{{ statusLabel(promotion.active ? 'ACTIVE' : 'SUSPENDED') }}</small></div><button class="button button-quiet button-small" *ngIf="promotion._id" (click)="togglePromotion(promotion)">{{ promotion.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newPromotionCode" placeholder="Promotion code"><input [(ngModel)]="newPromotionTitle" placeholder="Offer title"><input [(ngModel)]="newPromotionDiscount" type="number" min="1" max="100" placeholder="Discount percent"><input [(ngModel)]="newPromotionMinimum" type="number" min="0" placeholder="Minimum order (QAR)"><button class="button button-accent" (click)="createPromotion()">Create promotion</button></div></div>
-          <div class="portal-panel"><div class="panel-heading"><div><span class="eyebrow">ADVERTISEMENTS</span><h2>Home banners</h2></div></div><div class="review-row" *ngFor="let advertisement of advertisements"><div><strong>{{ advertisement.title }}</strong><small>{{ statusLabel(advertisement.active ? 'ACTIVE' : 'SUSPENDED') }} · {{ advertisement.demo ? 'Demo' : 'Managed' }}</small></div><button class="button button-quiet button-small" (click)="toggleAdvertisement(advertisement)">{{ advertisement.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newAdvertisementTitle" placeholder="Banner title"><input [(ngModel)]="newAdvertisementDescription" placeholder="Banner description"><button class="button button-accent" (click)="createAdvertisement()">Create sponsored banner</button></div><p class="fine-print">Impressions count actual banner records served; click tracking is not enabled in this MVP.</p></div>
+          <div class="portal-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'customers'"><div class="panel-heading"><div><span class="eyebrow">CUSTOMER ACCOUNTS</span><h2>Manage customers</h2></div></div><div class="review-row" *ngFor="let customer of customers"><div><strong>{{ customer.name }}</strong><small>{{ customer.email }} · {{ customer.phone }} · {{ statusLabel(customer.status) }}</small></div><button class="button button-quiet button-small" (click)="updateCustomerStatus(customer)">{{ customer.status === 'ACTIVE' ? 'Suspend' : 'Reactivate' }}</button></div><p class="muted" *ngIf="!customers.length">No customer accounts yet.</p></div>
+          <div class="portal-panel" id="admin-promotions" [class.workspace-hidden]="adminWorkspaceSection !== 'marketing'"><div class="panel-heading"><div><span class="eyebrow">PROMOTIONS</span><h2>Manage offers</h2></div></div><div class="review-row" *ngFor="let promotion of promotions"><div><strong>{{ promotion.title }} · {{ promotion.code }}</strong><small>{{ statusLabel(promotion.active ? 'ACTIVE' : 'SUSPENDED') }}</small></div><button class="button button-quiet button-small" *ngIf="promotion._id" (click)="togglePromotion(promotion)">{{ promotion.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newPromotionCode" placeholder="Promotion code"><input [(ngModel)]="newPromotionTitle" placeholder="Offer title"><input [(ngModel)]="newPromotionDiscount" type="number" min="1" max="100" placeholder="Discount percent"><input [(ngModel)]="newPromotionMinimum" type="number" min="0" placeholder="Minimum order (QAR)"><button class="button button-accent" (click)="createPromotion()">Create promotion</button></div></div>
+          <div class="portal-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'marketing'"><div class="panel-heading"><div><span class="eyebrow">ADVERTISEMENTS</span><h2>Sponsored placements</h2></div></div><div class="review-row" *ngFor="let advertisement of advertisements"><div><strong>{{ advertisement.title }}</strong><small>{{ statusLabel(advertisement.active ? 'ACTIVE' : 'SUSPENDED') }} · {{ advertisement.demo ? 'Demo' : 'Managed' }}</small></div><button class="button button-quiet button-small" (click)="toggleAdvertisement(advertisement)">{{ advertisement.active ? 'Pause' : 'Activate' }}</button></div><div class="add-menu-form"><input [(ngModel)]="newAdvertisementTitle" placeholder="Banner title"><input [(ngModel)]="newAdvertisementDescription" placeholder="Banner description"><button class="button button-accent" (click)="createAdvertisement()">Create sponsored placement</button></div><p class="fine-print">Impressions are recorded. Click tracking is not enabled for these placements.</p></div>
         </div>
-        <div class="portal-panel" id="admin-communications"><div class="panel-heading"><div><span class="eyebrow">OPERATIONS</span><h2>Communication log</h2></div></div><p class="demo-callout">Manual WhatsApp test attempts are logged here; order notifications are still demo-only.</p>
+        <div class="portal-panel" id="admin-communications" [class.workspace-hidden]="adminWorkspaceSection !== 'communications'"><div class="panel-heading"><div><span class="eyebrow">OPERATIONS</span><h2>Communication activity</h2></div></div><p class="demo-callout">Manual WhatsApp test attempts are logged here; order notifications are still demo-only.</p>
           <div class="log-row" *ngFor="let log of messageLogs"><span>{{ log.template }}</span><small>{{ log.status }} · {{ log.recipient }}</small></div>
           <p class="muted" *ngIf="!messageLogs.length">No messages recorded.</p>
         </div>
       </div>
-      <div class="portal-panel wide-panel" id="admin-orders"><div class="panel-heading"><div><span class="eyebrow">MONITORING</span><h2>Recent orders</h2></div><span class="muted">{{ allOrders.length }} latest</span></div>
+      <div class="portal-panel wide-panel" id="admin-orders" [class.workspace-hidden]="adminWorkspaceSection !== 'orders'"><div class="panel-heading"><div><span class="eyebrow">MONITORING</span><h2>Recent orders</h2></div><span class="muted">{{ allOrders.length }} latest</span></div>
         <div class="admin-order-row admin-order-manage" *ngFor="let order of allOrders"><div><strong>{{ order.reference }}</strong><small>{{ order.restaurantName }} · {{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</small></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span><strong>{{ money(order.total, order.currency) }}</strong><div class="order-actions"><button class="button button-accent button-small" *ngFor="let action of adminOrderActions(order)" [class.button-outline-danger]="action.status === 'REJECTED'" (click)="adminOrderAction(order, action.status)">{{ action.label }}</button></div></div>
       </div>
-      <div class="portal-panel wide-panel" id="admin-audit"><div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Recent audit activity</h2></div></div><div class="log-row" *ngFor="let log of auditLogs"><span>{{ log.action }} · {{ log.entity }}</span><small>{{ log.createdAt | date:'short' }}</small></div></div>
-      <div class="portal-panel wide-panel"><div class="panel-heading"><div><span class="eyebrow">FEEDBACK</span><h2>Customer experience</h2></div></div><div class="metrics-grid"><div class="metric-card"><span>Total feedback</span><strong>{{ feedbackSummary.totalFeedback }}</strong></div><div class="metric-card"><span>Avg overall</span><strong>{{ feedbackSummary.averageOverallRating ? (feedbackSummary.averageOverallRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg food</span><strong>{{ feedbackSummary.averageFoodRating ? (feedbackSummary.averageFoodRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg delivery</span><strong>{{ feedbackSummary.averageDeliveryRating ? (feedbackSummary.averageDeliveryRating | number:'1.1-1') : '—' }}</strong></div></div><div class="log-row" *ngFor="let entry of feedbackEntries.slice(0, 12)"><span>{{ entry.overallRating }}★ · {{ entry.customerContact || 'Verified customer' }}</span><small>{{ entry.comment || 'No comment left' }} · {{ entry.submittedAt | date:'short' }}</small></div><p class="muted" *ngIf="!feedbackEntries.length">No customer feedback has been submitted yet.</p></div>
-      <div class="portal-panel wide-panel" id="admin-billing"><div class="panel-heading"><div><span class="eyebrow">FINANCE</span><h2>Recent billing transactions</h2></div></div><div class="admin-order-row" *ngFor="let transaction of billingTransactions"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>{{ transaction.currency }} · gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!billingTransactions.length">Billing entries are recorded when completed orders are closed.</p></div>
+      <div class="portal-panel wide-panel" id="admin-audit" [class.workspace-hidden]="adminWorkspaceSection !== 'audit'"><div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Recent audit activity</h2></div></div><div class="log-row" *ngFor="let log of auditLogs"><span>{{ log.action }} · {{ log.entity }}</span><small>{{ log.createdAt | date:'short' }}</small></div></div>
+      <div class="portal-panel wide-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'analytics'"><div class="panel-heading"><div><span class="eyebrow">FEEDBACK</span><h2>Customer experience</h2></div></div><div class="metrics-grid"><div class="metric-card"><span>Total feedback</span><strong>{{ feedbackSummary.totalFeedback }}</strong></div><div class="metric-card"><span>Avg overall</span><strong>{{ feedbackSummary.averageOverallRating ? (feedbackSummary.averageOverallRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg food</span><strong>{{ feedbackSummary.averageFoodRating ? (feedbackSummary.averageFoodRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg delivery</span><strong>{{ feedbackSummary.averageDeliveryRating ? (feedbackSummary.averageDeliveryRating | number:'1.1-1') : '—' }}</strong></div></div><div class="log-row" *ngFor="let entry of feedbackEntries.slice(0, 12)"><span>{{ entry.overallRating }}★ · {{ entry.customerContact || 'Verified customer' }}</span><small>{{ entry.comment || 'No comment left' }} · {{ entry.submittedAt | date:'short' }}</small></div><p class="muted" *ngIf="!feedbackEntries.length">No customer feedback has been submitted yet.</p></div>
+      <div class="portal-panel wide-panel" id="admin-billing" [class.workspace-hidden]="adminWorkspaceSection !== 'finance'"><div class="panel-heading"><div><span class="eyebrow">FINANCE</span><h2>Recent billing transactions</h2></div></div><div class="admin-order-row" *ngFor="let transaction of billingTransactions"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>{{ transaction.currency }} · gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!billingTransactions.length">Billing entries are recorded when completed orders are closed.</p></div>
+      <section class="portal-panel wide-panel admin-reports-panel" *ngIf="adminWorkspaceSection === 'reports'"><div class="panel-heading"><div><span class="eyebrow">DATA EXPORTS</span><h2>Platform reports</h2></div></div><p class="muted">Export the most recent 100 platform orders currently available to this dashboard. Sensitive customer details are excluded from the file.</p><div class="admin-report-summary"><span>Orders available<strong>{{ allOrders.length }}</strong></span><span>Billing records<strong>{{ billingTransactions.length }}</strong></span><span>Audit events<strong>{{ auditLogs.length }}</strong></span></div><button type="button" class="button button-accent" [disabled]="!allOrders.length" (click)="downloadAdminOrderReport()">Export recent orders as CSV</button></section>
+        </div>
+      </div>
     </section>
 
     <section class="content-section portal admin-portal admin-restaurant-directory" *ngIf="view === 'adminRestaurantList'">
-      <button class="back-link" (click)="loadAdmin()">← Admin dashboard</button>
+      <div class="portal-workspace-layout" [class.sidebar-collapsed]="portalSidebarCollapsed" [class.drawer-open]="mobilePortalNavOpen">
+        <ng-container *ngTemplateOutlet="adminWorkspaceSidebar"></ng-container>
+        <div class="portal-workspace-content">
+      <div class="portal-heading portal-heading-title"><button type="button" class="portal-mobile-menu" aria-label="Open navigation" (click)="mobilePortalNavOpen = true">☰</button><button class="back-link" (click)="loadAdmin()">← Admin dashboard</button></div>
       <div class="portal-heading"><div><span class="eyebrow">PLATFORM MANAGEMENT</span><h1>Restaurant directory.</h1><p class="muted">Select any restaurant to manage its profile, photos, menu, and availability.</p></div><button class="button button-dark button-small" (click)="openAdminRestaurantList()">Refresh ↻</button></div>
       <div class="directory-toolbar">
         <label class="directory-search"><span aria-hidden="true">⌕</span><input [(ngModel)]="adminRestaurantSearch" placeholder="Search by name, cuisine, address, or status" aria-label="Search restaurants"></label>
@@ -1344,10 +1519,15 @@
       <details class="portal-panel add-restaurant-panel"><summary><span><strong>Add a restaurant</strong><small>New restaurants are approved and start closed until you are ready to open them.</small></span><span class="button button-dark button-small">Add restaurant +</span></summary>
         <div class="admin-restaurant-create-form"><input [(ngModel)]="newAdminRestaurantName" placeholder="Restaurant name"><input [(ngModel)]="newAdminRestaurantCuisine" placeholder="Cuisines, comma separated"><input [(ngModel)]="newAdminRestaurantAddress" placeholder="Restaurant address"><input [(ngModel)]="newAdminRestaurantPhone" placeholder="Contact phone"><input [(ngModel)]="newAdminRestaurantEmail" type="email" placeholder="Contact email"><input [(ngModel)]="newAdminRestaurantDescription" placeholder="Description"><div class="location-picker-control"><div><strong>Restaurant map pin</strong><span>{{ newAdminRestaurantLatitude !== null && newAdminRestaurantLongitude !== null ? 'Location selected' : 'Required to set delivery area' }}</span></div><button class="button button-quiet button-small" (click)="openMapPicker('adminCreateRestaurant')">{{ newAdminRestaurantLatitude !== null ? 'Change pin' : 'Choose pin' }}</button></div><label class="radius-field">Free-delivery radius (meters)<input [(ngModel)]="newAdminRestaurantRadiusMeters" type="number" min="500" max="100000" step="100"></label><button class="button button-accent" (click)="createAdminRestaurant()">Create restaurant</button></div>
       </details>
+        </div>
+      </div>
     </section>
 
     <section class="content-section portal admin-portal admin-restaurant-editor-page" *ngIf="view === 'adminRestaurantEditor' && adminRestaurant as managedRestaurant">
-      <button class="back-link" (click)="backToAdminRestaurantList()">← All restaurants</button>
+      <div class="portal-workspace-layout" [class.sidebar-collapsed]="portalSidebarCollapsed" [class.drawer-open]="mobilePortalNavOpen">
+        <ng-container *ngTemplateOutlet="adminWorkspaceSidebar"></ng-container>
+        <div class="portal-workspace-content">
+      <div class="portal-heading portal-heading-title"><button type="button" class="portal-mobile-menu" aria-label="Open navigation" (click)="mobilePortalNavOpen = true">☰</button><button class="back-link" (click)="backToAdminRestaurantList()">← All restaurants</button></div>
       <div class="portal-heading editor-page-heading"><div><span class="eyebrow">RESTAURANT MANAGEMENT</span><h1>{{ managedRestaurant.name }}.</h1><p class="muted">{{ managedRestaurant.cuisine.join(' · ') || 'Cuisine not set' }} · {{ managedRestaurant.address }}</p></div><span class="order-status">{{ statusLabel(managedRestaurant.status) }}</span></div>
       <div class="portal-tabs admin-restaurant-tabs" role="tablist" aria-label="Restaurant management">
         <button type="button" role="tab" [attr.aria-selected]="adminRestaurantTab === 'details'" [class.active]="adminRestaurantTab === 'details'" (click)="selectAdminRestaurantTab('details')">Restaurant details</button>
@@ -1386,6 +1566,8 @@
         </article>
         <p class="muted" *ngIf="!adminRestaurantOrdersLoading && !adminRestaurantOrders.length">This restaurant has no orders yet.</p>
         <div class="pagination-controls" *ngIf="adminRestaurantOrdersTotalPages > 1"><button class="button button-quiet button-small" [disabled]="adminRestaurantOrdersPage <= 1 || adminRestaurantOrdersLoading" (click)="loadAdminRestaurantOrders(adminRestaurantOrdersPage - 1)">Previous</button><span>Page {{ adminRestaurantOrdersPage }} of {{ adminRestaurantOrdersTotalPages }}</span><button class="button button-quiet button-small" [disabled]="adminRestaurantOrdersPage >= adminRestaurantOrdersTotalPages || adminRestaurantOrdersLoading" (click)="loadAdminRestaurantOrders(adminRestaurantOrdersPage + 1)">Next</button></div>
+      </div>
+        </div>
       </div>
     </section>
   </div>
