@@ -250,6 +250,7 @@ interface AiSearchAnalytics {
 interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  displayContent?: string;
   createdAt?: Date;
   recommendations?: FoodAssistantSuggestion[];
   restaurants?: Restaurant[];
@@ -756,14 +757,18 @@ export class AppComponent implements OnInit, OnDestroy {
   aiContentTerms = '';
   aiAssistantOpen = false;
   aiAssistantLoading = false;
+  aiAssistantStatus = 'KABHI is thinking';
   aiAssistantInput = '';
   aiAssistantMessages: AiChatMessage[] = [];
   assistantSelectedRestaurant: Restaurant | null = null;
+  searchOpeningRestaurantId = '';
+  selectedPromotionCode = '';
   highlightedMenuItemId = '';
   aiSearchResult: FoodAssistantResponse | null = null;
   aiSearchLoading = false;
   aiSearchQuery = '';
   readonly failedRestaurantImages = new Set<string>();
+  readonly failedFoodSuggestionImages = new Set<string>();
   private aiSearchClickTracked = false;
   private aiSearchRequest = 0;
   private searchSuggestionRequest = 0;
@@ -1498,17 +1503,15 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get bestSellerItems(): MenuItem[] {
-    return this.menu.filter((item) => item.bestSeller && !!(item.imageData || item.imageUrl));
+    return this.menu.filter((item) => item.bestSeller);
   }
 
   get chefPickItems(): MenuItem[] {
-    return this.menu.filter((item) => item.chefRecommended && !!(item.imageData || item.imageUrl));
+    return this.menu.filter((item) => item.chefRecommended);
   }
 
   menuItemsForCategory(category: string): MenuItem[] {
-    return this.menu.filter((item) =>
-      (item.category.trim() || 'Other') === category && !!(item.imageData || item.imageUrl)
-    );
+    return this.menu.filter((item) => (item.category.trim() || 'Other') === category);
   }
 
   get subtotal(): number {
@@ -2457,16 +2460,12 @@ export class AppComponent implements OnInit, OnDestroy {
         this.aiSearchResult = {
           ...result,
           restaurants: result.restaurants.map((restaurant) => this.withRestaurantImage(restaurant)),
-          recommendations: result.recommendations
-            .filter((recommendation) => !!this.foodItemImageUrl(recommendation.item))
-            .map((recommendation) => ({
+          recommendations: result.recommendations.map((recommendation) => ({
               ...recommendation,
               item: { ...recommendation.item, imageUrl: this.foodItemImageUrl(recommendation.item) },
               restaurant: this.withRestaurantImage(recommendation.restaurant)
             })),
-          popularChoices: result.popularChoices
-            .filter((recommendation) => !!this.foodItemImageUrl(recommendation.item))
-            .map((recommendation) => ({
+          popularChoices: result.popularChoices.map((recommendation) => ({
               ...recommendation,
               item: { ...recommendation.item, imageUrl: this.foodItemImageUrl(recommendation.item) },
               restaurant: this.withRestaurantImage(recommendation.restaurant)
@@ -2575,6 +2574,11 @@ export class AppComponent implements OnInit, OnDestroy {
     this.changeDetector.markForCheck();
   }
 
+  markFoodSuggestionImageFailed(itemId: string): void {
+    this.failedFoodSuggestionImages.add(itemId);
+    this.changeDetector.markForCheck();
+  }
+
   private withRestaurantImage(restaurant: Restaurant): Restaurant {
     return {
       ...restaurant,
@@ -2594,16 +2598,22 @@ export class AppComponent implements OnInit, OnDestroy {
     );
   }
 
-  askFoodAssistant(): void {
-    const query = this.aiAssistantInput.trim();
+  askFoodAssistant(prompt?: string, selectedPrompt = false): void {
+    const query = prompt?.trim() || this.aiAssistantInput.trim();
     if (!query || this.aiAssistantLoading) return;
     this.aiAssistantInput = '';
-    this.aiAssistantMessages = [...this.aiAssistantMessages, { role: 'user', content: query, createdAt: new Date() }];
+    this.aiAssistantMessages = [...this.aiAssistantMessages, {
+      role: 'user',
+      content: query,
+      displayContent: selectedPrompt ? `You selected: ${query}` : undefined,
+      createdAt: new Date()
+    }];
     if (this.handleContextualFoodAssistantQuery(query)) {
       this.scrollFoodAssistantToLatest();
       this.changeDetector.markForCheck();
       return;
     }
+    this.aiAssistantStatus = this.assistantStatusForQuery(query);
     this.aiAssistantLoading = true;
     this.scrollFoodAssistantToLatest();
     const requestId = ++this.aiAssistantRequest;
@@ -2620,7 +2630,6 @@ export class AppComponent implements OnInit, OnDestroy {
       context: new HttpContext().set(SKIP_GLOBAL_LOADING, true)
     }).pipe(finalize(() => {
       this.aiAssistantLoading = false;
-      this.scrollFoodAssistantToLatest();
       this.changeDetector.markForCheck();
     })).subscribe({
       next: (result) => {
@@ -2629,9 +2638,7 @@ export class AppComponent implements OnInit, OnDestroy {
           role: 'assistant',
           createdAt: new Date(),
           content: result.reply,
-          recommendations: result.recommendations
-            .filter((recommendation) => !!this.foodItemImageUrl(recommendation.item))
-            .map((recommendation) => ({
+          recommendations: result.recommendations.map((recommendation) => ({
               ...recommendation,
               item: { ...recommendation.item, imageUrl: this.foodItemImageUrl(recommendation.item) },
               restaurant: this.withRestaurantImage(recommendation.restaurant)
@@ -2661,6 +2668,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   trackOrderFromAssistant(): void {
+    this.recordAssistantAction('Track my order', 'You selected: Track order');
     this.aiAssistantOpen = false;
     if (this.isCustomer) {
       this.loadMyOrders();
@@ -2682,6 +2690,27 @@ export class AppComponent implements OnInit, OnDestroy {
       const messageList = document.getElementById('food-assistant-messages');
       messageList?.scrollTo({ top: messageList.scrollHeight, behavior: 'smooth' });
     }, 0);
+  }
+
+  private recordAssistantAction(content: string, displayContent = content): void {
+    this.aiAssistantMessages = [...this.aiAssistantMessages, {
+      role: 'user',
+      content,
+      displayContent,
+      createdAt: new Date()
+    }];
+    this.scrollFoodAssistantToLatest();
+    this.changeDetector.markForCheck();
+  }
+
+  private assistantStatusForQuery(query: string): string {
+    const normalized = query.toLowerCase();
+    if (/offer|deal|discount|coupon|promo/.test(normalized)) return 'Finding the best offers…';
+    if (/near|nearby|location|lusail|doha|pearl/.test(normalized)) return 'Getting nearby restaurants…';
+    if (/menu|dishes/.test(normalized)) return 'Loading the menu…';
+    if (/restaurant|cafe|caf[eé]/.test(normalized)) return 'Searching restaurants…';
+    const subject = query.replace(/^(show|find|get|recommend|please|i want|i'd like)\s+/i, '').trim();
+    return subject ? `Finding ${subject.slice(0, 48)} options…` : 'KABHI is thinking…';
   }
 
   private handleContextualFoodAssistantQuery(query: string): boolean {
@@ -2748,12 +2777,12 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private loadAssistantRestaurantMenu(restaurant: Restaurant, searchId?: string): void {
     this.aiAssistantLoading = true;
+    this.aiAssistantStatus = `Loading ${restaurant.name}'s menu…`;
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(
       `${this.api}/restaurants/${restaurant._id}/menu`,
       { headers: this.headers(), context: new HttpContext().set(SKIP_GLOBAL_LOADING, true) }
     ).pipe(finalize(() => {
       this.aiAssistantLoading = false;
-      this.scrollFoodAssistantToLatest();
       this.changeDetector.markForCheck();
     })).subscribe({
       next: (data) => {
@@ -2762,8 +2791,7 @@ export class AppComponent implements OnInit, OnDestroy {
         const recommendations = data.items
           .filter((item) =>
             item.availability === 'AVAILABLE' &&
-            selectedRestaurant.availability === 'OPEN' &&
-            !!this.foodItemImageUrl(item)
+            selectedRestaurant.availability === 'OPEN'
           )
           .slice(0, 8)
           .map((item) => this.assistantSuggestionFromMenuItem(item, selectedRestaurant));
@@ -2832,6 +2860,10 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   addAssistantSuggestion(recommendation: FoodAssistantSuggestion, searchId?: string): void {
+    this.recordAssistantAction(
+      `Add ${recommendation.item.name} to cart`,
+      `Adding ${recommendation.item.name} to your cart…`
+    );
     const added = this.addAssistantRecommendationToCart(recommendation, searchId);
     this.aiAssistantMessages = [...this.aiAssistantMessages, {
       role: 'assistant',
@@ -2850,17 +2882,30 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   showAssistantRestaurantMenu(restaurant: Restaurant, searchId?: string): void {
+    if (this.aiAssistantLoading) return;
     this.assistantSelectedRestaurant = restaurant;
+    this.recordAssistantAction(
+      `Show menu at ${restaurant.name}`,
+      `You selected: ${restaurant.name}`
+    );
     this.loadAssistantRestaurantMenu(restaurant, searchId);
   }
 
   viewAssistantRestaurant(restaurant: Restaurant, searchId?: string): void {
+    this.recordAssistantAction(
+      `View ${restaurant.name}`,
+      `You selected: ${restaurant.name}`
+    );
     this.assistantSelectedRestaurant = restaurant;
     this.aiAssistantOpen = false;
     this.openRestaurant(restaurant, undefined, searchId);
   }
 
   openAssistantRestaurant(recommendation: FoodAssistantSuggestion, searchId?: string): void {
+    this.recordAssistantAction(
+      `View ${recommendation.item.name} at ${recommendation.restaurant.name}`,
+      `Opening ${recommendation.item.name}…`
+    );
     this.aiAssistantOpen = false;
     this.assistantSelectedRestaurant = recommendation.restaurant;
     this.openRestaurant(recommendation.restaurant, undefined, searchId, recommendation.item._id);
@@ -2873,6 +2918,37 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     this.openRestaurant(recommendation.restaurant, undefined, undefined, recommendation.item._id);
+  }
+
+  preparePromotionCode(
+    promotion: FoodAssistantResponse['promotions'][number],
+    fromAssistant = false
+  ): void {
+    if (this.selectedPromotionCode === promotion.code) return;
+    this.promotionCode = promotion.code;
+    this.selectedPromotionCode = promotion.code;
+    this.notice = `${promotion.code} is ready for checkout. Offer eligibility will be confirmed with your order.`;
+    if (fromAssistant) {
+      this.recordAssistantAction(
+        `Use offer ${promotion.code}`,
+        `You selected: ${promotion.title}`
+      );
+      this.aiAssistantMessages = [...this.aiAssistantMessages, {
+        role: 'assistant',
+        content: `Offer code ${promotion.code} is ready for checkout. Eligibility will be confirmed with your order.`,
+        createdAt: new Date()
+      }];
+      this.scrollFoodAssistantToLatest();
+    }
+    this.changeDetector.markForCheck();
+  }
+
+  openSearchRestaurant(restaurant: Restaurant): void {
+    if (this.aiSearchLoading || this.searchOpeningRestaurantId) return;
+    this.searchOpeningRestaurantId = restaurant._id;
+    this.trackAiSearchClick(restaurant);
+    this.openRestaurant(restaurant);
+    this.changeDetector.markForCheck();
   }
 
   loadAiUsage(): void {
@@ -3416,6 +3492,7 @@ export class AppComponent implements OnInit, OnDestroy {
   openRestaurant(restaurant: Restaurant, addMenuItemId?: string, searchId?: string, focusMenuItemId?: string): void {
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${restaurant._id}/menu`).subscribe({
       next: (data) => {
+        if (this.searchOpeningRestaurantId === restaurant._id) this.searchOpeningRestaurantId = '';
         this.selectedRestaurant = {
           ...this.withRestaurantImage(data.restaurant),
           distanceKm: this.deliveryLatitude !== null && this.deliveryLongitude !== null &&
@@ -3438,7 +3515,10 @@ export class AppComponent implements OnInit, OnDestroy {
         if (focusMenuItemId) this.highlightAssistantMenuItem(focusMenuItemId);
         this.changeDetector.markForCheck();
       },
-      error: (error) => this.showError(error)
+      error: (error) => {
+        if (this.searchOpeningRestaurantId === restaurant._id) this.searchOpeningRestaurantId = '';
+        this.showError(error);
+      }
     });
   }
 

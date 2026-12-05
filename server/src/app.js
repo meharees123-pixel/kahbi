@@ -1723,7 +1723,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     );
   const matchingItemCount = rankedMatches.length;
   const matchingRestaurantCount = new Set(rankedMatches.map((entry) => String(entry.restaurant._id))).size;
-  const imageCandidates = rankedMatches.slice(0, 60);
+  const imageCandidates = rankedMatches;
   const menuImages = imageCandidates.length
     ? await MenuItem.find({
       _id: { $in: imageCandidates.map(({ item }) => item._id) },
@@ -1731,9 +1731,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     }).select("_id").lean()
     : [];
   const menuImageIds = new Set(menuImages.map((item) => String(item._id)));
-  const rankedItems = imageCandidates
-    .filter(({ item }) => !!item.imageUrl || menuImageIds.has(String(item._id)))
-    .slice(0, 12);
+  const rankedItems = imageCandidates;
   let restaurantResults = [...new Set(rankedItems.map((entry) => String(entry.restaurant._id)))]
     .slice(0, 5)
     .map((id) => restaurantById.get(id));
@@ -1978,10 +1976,7 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
     }).select("_id").lean()
     : [];
   const menuImageIds = new Set(menuImages.map((item) => String(item._id)));
-  const itemsWithImages = availableItems.filter((item) =>
-    !!item.imageUrl || menuImageIds.has(String(item._id))
-  );
-  const restaurantIds = [...new Set(itemsWithImages.map((item) => String(item.restaurantId)))];
+  const restaurantIds = [...new Set(availableItems.map((item) => String(item.restaurantId)))];
   if (!restaurantIds.length) return res.json({ suggestions: [] });
   const restaurants = await Restaurant.find({
     _id: { $in: restaurantIds },
@@ -2010,7 +2005,7 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
     .filter((restaurant) => !restaurant.partnerRegistrationId ||
       (partnersWithMenus.has(String(restaurant._id)) && activatedPartners.has(String(restaurant._id))))
     .map((restaurant) => [String(restaurant._id), restaurant]));
-  const suggestions = itemsWithImages
+  const suggestions = availableItems
     .filter((item) => visibleRestaurants.has(String(item.restaurantId)))
     .slice(0, 8)
     .map((item) => {
@@ -2022,7 +2017,7 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
           category: item.category,
           price: item.discountPrice ?? item.price,
           currency: item.currency || currency,
-          imageUrl: item.imageUrl || `/menu-items/${item._id}/image`
+          imageUrl: item.imageUrl || (menuImageIds.has(String(item._id)) ? `/menu-items/${item._id}/image` : "")
         },
         restaurant: {
           _id: String(restaurant._id),
