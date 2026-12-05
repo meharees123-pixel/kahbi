@@ -2,7 +2,7 @@
 
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize, firstValueFrom, switchMap } from 'rxjs';
 import { LoadingIndicatorService } from './loading-indicator.service';
@@ -282,6 +282,29 @@ interface Advertisement {
   demo?: boolean;
 }
 
+interface MarketingBanner {
+  _id?: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  tabletImageUrl: string;
+  mobileImageUrl: string;
+  ctaText: string;
+  ctaLink: string;
+  displayOrder: number;
+  isActive: boolean;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface MarketingBannerDraft extends Omit<MarketingBanner, '_id' | 'createdAt' | 'updatedAt' | 'startDate' | 'endDate'> {
+  _id: string | null;
+  startDate: string;
+  endDate: string;
+}
+
 interface CustomerRecord {
   _id: string;
   name: string;
@@ -387,6 +410,97 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly maxImageBytes = 256 * 1024;
   private readonly maxSourceImageBytes = 10 * 1024 * 1024;
   private readonly maxImagePixels = 40_000_000;
+  private readonly bannerImageSizes = {
+    imageUrl: { label: 'Desktop', width: 1920, height: 720 },
+    tabletImageUrl: { label: 'Tablet', width: 1280, height: 600 },
+    mobileImageUrl: { label: 'Mobile', width: 1080, height: 1350 }
+  } as const;
+  readonly defaultMarketingBanners: MarketingBanner[] = [
+    {
+      _id: 'default-local-table',
+      title: 'Traditional Arabic Cuisine',
+      subtitle: "Discover the rich flavours of Qatar's local kitchens.",
+      imageUrl: '/assets/banners/qatars-local-table.webp',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: 'Explore Arabic kitchens',
+      ctaLink: '#restaurant-grid',
+      displayOrder: 0,
+      isActive: true,
+      startDate: null,
+      endDate: null
+    },
+    {
+      _id: 'default-family-deals',
+      title: 'Premium Indian Dining',
+      subtitle: 'Bold spices and memorable meals from local favourites.',
+      imageUrl: '/assets/banners/weekend-family-deals.webp',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: 'Find Indian food',
+      ctaLink: '#restaurant-grid',
+      displayOrder: 1,
+      isActive: true,
+      startDate: null,
+      endDate: null
+    },
+    {
+      _id: 'default-breakfast',
+      title: 'Breakfast & Cafe Experience',
+      subtitle: 'Start your morning with something made fresh nearby.',
+      imageUrl: '/assets/banners/fresh-breakfast.webp',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: 'Discover breakfast',
+      ctaLink: '#restaurant-grid',
+      displayOrder: 2,
+      isActive: true,
+      startDate: null,
+      endDate: null
+    },
+    {
+      _id: 'default-family-dining',
+      title: 'Family Dining',
+      subtitle: 'Bring everyone together around a table they will love.',
+      imageUrl: '/assets/banners/direct-from-restaurants.webp',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: 'Explore family dining',
+      ctaLink: '#restaurant-grid',
+      displayOrder: 3,
+      isActive: true,
+      startDate: null,
+      endDate: null
+    },
+    {
+      _id: 'default-whatsapp',
+      title: 'WhatsApp Ordering Experience',
+      subtitle: 'A simple way to order from the restaurants you love.',
+      imageUrl: '/assets/banners/breakfast-dessert.webp',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: 'Browse restaurants',
+      ctaLink: '#restaurant-grid',
+      displayOrder: 4,
+      isActive: true,
+      startDate: null,
+      endDate: null
+    },
+    {
+      _id: 'default-partner-promotions',
+      title: 'Restaurant Partner Promotions',
+      subtitle: "Discover special offers from Qatar's local restaurants.",
+      imageUrl: '/assets/banners/weekend-family-deals.webp',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: 'See restaurant offers',
+      ctaLink: '#restaurant-grid',
+      displayOrder: 5,
+      isActive: true,
+      startDate: null,
+      endDate: null
+    }
+  ];
   private readonly maxMenuImportFiles = 10;
   private readonly maxMenuPhotoBatchBytes = 20 * 1024 * 1024;
  private readonly api = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
@@ -416,6 +530,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private orderStatusStreamErrorReported = false;
   private orderStatusStreamNeedsReconcile = false;
   private lastOrderStatusReconcileAt = 0;
+  private bannerAutoplayTimer: number | null = null;
+  private bannerTouchStartX: number | null = null;
+  private bannerDragSourceId: string | null = null;
   view = 'home';
   authModalOpen = false;
   authModalView: 'login' | 'signup' = 'login';
@@ -443,6 +560,17 @@ export class AppComponent implements OnInit, OnDestroy {
   selectedRestaurant: Restaurant | null = null;
   promotions: Promotion[] = [];
   advertisements: Advertisement[] = [];
+  banners: MarketingBanner[] = this.defaultMarketingBanners;
+  hasManagedBanners = false;
+  activeBannerIndex = 0;
+  bannerAutoplayPaused = false;
+  bannerViewport: 'desktop' | 'tablet' | 'mobile' = 'desktop';
+  adminBanners: MarketingBanner[] = [];
+  adminBannersLoading = false;
+  adminBannerSaving = false;
+  bannerEditorOpen = false;
+  bannerDeleteTarget: MarketingBanner | null = null;
+  bannerDraft: MarketingBannerDraft = this.emptyBannerDraft();
   cart: { [id: string]: number } = {};
   private cartMenu: MenuItem[] = [];
   orderQuote: OrderQuote | null = null;
@@ -774,6 +902,9 @@ export class AppComponent implements OnInit, OnDestroy {
     }, 1000);
     document.addEventListener('visibilitychange', this.handleOrderStatusVisibilityChange);
     this.applyLocationRoute();
+    this.updateBannerViewport();
+    this.startBannerAutoplay();
+    this.loadBanners();
     this.mapLanguage = this.readMapLanguage();
     this.activeMapLanguage = this.mapLanguage;
     this.requestBrowserLocation();
@@ -824,10 +955,102 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.acceptanceCountdownTimer !== null) window.clearInterval(this.acceptanceCountdownTimer);
+    if (this.bannerAutoplayTimer !== null) window.clearInterval(this.bannerAutoplayTimer);
     if (this.errorDismissTimer) window.clearTimeout(this.errorDismissTimer);
     document.removeEventListener('visibilitychange', this.handleOrderStatusVisibilityChange);
     this.stopOrderStatusStream();
     this.destroyMapPicker();
+  }
+
+  @HostListener('window:resize')
+  onBannerViewportResize(): void {
+    this.updateBannerViewport();
+  }
+
+  private updateBannerViewport(): void {
+    this.bannerViewport = window.innerWidth <= 600 ? 'mobile' : window.innerWidth <= 1024 ? 'tablet' : 'desktop';
+  }
+
+  bannerImageForViewport(banner: MarketingBanner): string {
+    const imageUrl = this.bannerViewport === 'mobile' && banner.mobileImageUrl
+      ? banner.mobileImageUrl
+      : this.bannerViewport === 'tablet' && banner.tabletImageUrl
+        ? banner.tabletImageUrl
+        : banner.imageUrl;
+    return imageUrl.startsWith('/api/')
+      ? `${this.api}${imageUrl.slice('/api'.length)}`
+      : imageUrl;
+  }
+
+  isExternalBannerLink(link: string): boolean {
+    return /^https:\/\//i.test(link);
+  }
+
+  loadBanners(): void {
+    this.http.get<{ banners: MarketingBanner[]; hasManagedBanners: boolean }>(`${this.api}/banners`).subscribe({
+      next: ({ banners, hasManagedBanners }) => {
+        this.hasManagedBanners = hasManagedBanners;
+        this.banners = hasManagedBanners ? banners : this.defaultMarketingBanners;
+        this.activeBannerIndex = 0;
+        this.startBannerAutoplay();
+        this.changeDetector.markForCheck();
+      },
+      error: (error) => {
+        this.hasManagedBanners = false;
+        this.banners = this.defaultMarketingBanners;
+        this.activeBannerIndex = 0;
+        this.startBannerAutoplay();
+        this.showError(error);
+      }
+    });
+  }
+
+  private startBannerAutoplay(): void {
+    if (this.bannerAutoplayTimer !== null) window.clearInterval(this.bannerAutoplayTimer);
+    this.bannerAutoplayTimer = null;
+    if (this.banners.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.bannerAutoplayTimer = window.setInterval(() => {
+      if (this.bannerAutoplayPaused) return;
+      this.activeBannerIndex = (this.activeBannerIndex + 1) % this.banners.length;
+      this.changeDetector.markForCheck();
+    }, 5000);
+  }
+
+  showAdjacentBanner(direction: -1 | 1): void {
+    if (this.banners.length < 2) return;
+    this.activeBannerIndex = (this.activeBannerIndex + direction + this.banners.length) % this.banners.length;
+    this.bannerAutoplayPaused = false;
+  }
+
+  toggleBannerAutoplay(): void {
+    this.bannerAutoplayPaused = !this.bannerAutoplayPaused;
+  }
+
+  startBannerTouch(event: TouchEvent): void {
+    if (event.touches.length === 1) this.bannerTouchStartX = event.touches[0].clientX;
+  }
+
+  finishBannerTouch(event: TouchEvent): void {
+    if (this.bannerTouchStartX === null || event.changedTouches.length !== 1) return;
+    const distance = event.changedTouches[0].clientX - this.bannerTouchStartX;
+    this.bannerTouchStartX = null;
+    if (Math.abs(distance) >= 48) this.showAdjacentBanner(distance > 0 ? -1 : 1);
+  }
+
+  cancelBannerTouch(): void {
+    this.bannerTouchStartX = null;
+  }
+
+  formatBannerScheduleDate(value: string | null): string {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Qatar',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    }).format(date);
   }
 
   private readMapLanguage(): string {
@@ -4346,8 +4569,273 @@ export class AppComponent implements OnInit, OnDestroy {
     setTimeout(() => document.getElementById('restaurant-menu')?.scrollIntoView({ behavior: 'smooth' }), 0);
   }
 
+  private emptyBannerDraft(): MarketingBannerDraft {
+    return {
+      _id: null,
+      title: '',
+      subtitle: '',
+      imageUrl: '',
+      tabletImageUrl: '',
+      mobileImageUrl: '',
+      ctaText: '',
+      ctaLink: '',
+      displayOrder: this.adminBanners.length,
+      isActive: true,
+      startDate: '',
+      endDate: ''
+    };
+  }
+
+  get bannerDraftIsValid(): boolean {
+    return !!this.bannerDraft.title.trim() &&
+      !!this.bannerDraft.imageUrl &&
+      Number.isInteger(Number(this.bannerDraft.displayOrder)) &&
+      Number(this.bannerDraft.displayOrder) >= 0 &&
+      (!!this.bannerDraft.ctaText.trim() === !!this.bannerDraft.ctaLink.trim()) &&
+      (!this.bannerDraft.startDate || !this.bannerDraft.endDate || this.bannerDraft.startDate <= this.bannerDraft.endDate);
+  }
+
+  openBannerEditor(banner?: MarketingBanner): void {
+    if (!banner) {
+      this.bannerDraft = this.emptyBannerDraft();
+    } else {
+      this.bannerDraft = {
+        _id: banner._id || null,
+        title: banner.title,
+        subtitle: banner.subtitle,
+        imageUrl: banner.imageUrl,
+        tabletImageUrl: banner.tabletImageUrl || '',
+        mobileImageUrl: banner.mobileImageUrl || '',
+        ctaText: banner.ctaText,
+        ctaLink: banner.ctaLink,
+        displayOrder: banner.displayOrder,
+        isActive: banner.isActive,
+        startDate: this.qatarDateForInput(banner.startDate),
+        endDate: this.qatarDateForInput(banner.endDate)
+      };
+    }
+    this.error = '';
+    this.bannerEditorOpen = true;
+  }
+
+  closeBannerEditor(): void {
+    if (this.adminBannerSaving) return;
+    this.bannerEditorOpen = false;
+  }
+
+  private qatarDateForInput(value: string | null): string {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const parts = new Map(new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Qatar',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(date).map((part) => [part.type, part.value]));
+    return `${parts.get('year') || ''}-${parts.get('month') || ''}-${parts.get('day') || ''}`;
+  }
+
+  async chooseBannerImage(event: Event, field: keyof typeof this.bannerImageSizes): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      this.bannerDraft[field] = await this.cropAndOptimizeBannerImage(file, field);
+      this.error = '';
+    } catch (error) {
+      this.showError({ error: { error: error instanceof Error ? error.message : 'Could not process this banner image.' } });
+    } finally {
+      input.value = '';
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private async cropAndOptimizeBannerImage(file: File, field: keyof typeof this.bannerImageSizes): Promise<string> {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      throw new Error('Choose a JPEG, PNG, or WebP banner image.');
+    }
+    if (file.size > this.maxSourceImageBytes) {
+      throw new Error('Choose an image smaller than 10 MB before optimization.');
+    }
+
+    let bitmap: ImageBitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      throw new Error('This image could not be opened. Choose a valid image file.');
+    }
+    try {
+      if (bitmap.width * bitmap.height > this.maxImagePixels) {
+        throw new Error('This image has too many pixels. Choose a smaller image.');
+      }
+
+      const target = this.bannerImageSizes[field];
+      const targetRatio = target.width / target.height;
+      const sourceRatio = bitmap.width / bitmap.height;
+      const cropWidth = sourceRatio > targetRatio ? bitmap.height * targetRatio : bitmap.width;
+      const cropHeight = sourceRatio > targetRatio ? bitmap.height : bitmap.width / targetRatio;
+      const cropX = (bitmap.width - cropWidth) / 2;
+      const cropY = (bitmap.height - cropHeight) / 2;
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Your browser could not prepare this image.');
+
+      for (const scale of [1, 0.88, 0.76, 0.64, 0.52]) {
+        canvas.width = Math.max(1, Math.round(target.width * scale));
+        canvas.height = Math.max(1, Math.round(target.height * scale));
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+        for (const quality of [0.82, 0.68, 0.54, 0.4]) {
+          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+          if (!blob) throw new Error('Your browser could not compress this image.');
+          if (blob.size <= this.maxImageBytes) {
+            return new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => typeof reader.result === 'string'
+                ? resolve(reader.result)
+                : reject(new Error('Could not read the optimized image.'));
+              reader.onerror = () => reject(new Error('Could not read the optimized image.'));
+              reader.readAsDataURL(blob);
+            });
+          }
+        }
+      }
+      throw new Error('This image could not be reduced below 256 KB. Choose a simpler or smaller image.');
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  removeBannerImageVariant(field: 'tabletImageUrl' | 'mobileImageUrl'): void {
+    this.bannerDraft[field] = '';
+  }
+
+  saveAdminBanner(): void {
+    if (!this.bannerDraftIsValid) {
+      this.error = 'Add a title and desktop image, enter a valid order, and complete both CTA fields.';
+      return;
+    }
+    const payload = {
+      ...this.bannerDraft,
+      displayOrder: Number(this.bannerDraft.displayOrder)
+    };
+    const request = this.bannerDraft._id
+      ? this.http.patch<{ banner: MarketingBanner }>(`${this.api}/admin/banners/${this.bannerDraft._id}`, payload, { headers: this.headers() })
+      : this.http.post<{ banner: MarketingBanner }>(`${this.api}/admin/banners`, payload, { headers: this.headers() });
+    this.adminBannerSaving = true;
+    request.pipe(finalize(() => (this.adminBannerSaving = false))).subscribe({
+      next: ({ banner }) => {
+        this.bannerEditorOpen = false;
+        this.notice = `${banner.title} saved.`;
+        this.loadAdminBanners();
+        this.loadBanners();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  loadAdminBanners(): void {
+    this.adminBannersLoading = true;
+    this.http.get<{ banners: MarketingBanner[] }>(`${this.api}/admin/banners`, { headers: this.headers() })
+      .pipe(finalize(() => (this.adminBannersLoading = false)))
+      .subscribe({
+        next: ({ banners }) => (this.adminBanners = banners),
+        error: (error) => this.showError(error)
+      });
+  }
+
+  toggleAdminBanner(banner: MarketingBanner): void {
+    if (!banner._id) return;
+    this.http.patch<{ banner: MarketingBanner }>(
+      `${this.api}/admin/banners/${banner._id}`,
+      { isActive: !banner.isActive },
+      { headers: this.headers() }
+    ).subscribe({
+      next: () => {
+        this.loadAdminBanners();
+        this.loadBanners();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  requestBannerDelete(banner: MarketingBanner): void {
+    if (banner._id) this.bannerDeleteTarget = banner;
+  }
+
+  deleteAdminBanner(): void {
+    const banner = this.bannerDeleteTarget;
+    if (!banner?._id) return;
+    this.http.delete<{ deletedId: string }>(`${this.api}/admin/banners/${banner._id}`, { headers: this.headers() }).subscribe({
+      next: () => {
+        this.bannerDeleteTarget = null;
+        this.notice = `${banner.title} deleted.`;
+        this.loadAdminBanners();
+        this.loadBanners();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  moveAdminBanner(index: number, direction: -1 | 1): void {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= this.adminBanners.length) return;
+    const ordered = [...this.adminBanners];
+    [ordered[index], ordered[targetIndex]] = [ordered[targetIndex], ordered[index]];
+    this.adminBanners = ordered.map((banner, displayOrder) => ({ ...banner, displayOrder }));
+    this.persistAdminBannerOrder();
+  }
+
+  startAdminBannerDrag(event: DragEvent, banner: MarketingBanner): void {
+    if (!banner._id) return;
+    this.bannerDragSourceId = banner._id;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', banner._id);
+    }
+  }
+
+  allowAdminBannerDrop(event: DragEvent): void {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  }
+
+  dropAdminBanner(event: DragEvent, target: MarketingBanner): void {
+    event.preventDefault();
+    const sourceId = this.bannerDragSourceId || event.dataTransfer?.getData('text/plain');
+    this.bannerDragSourceId = null;
+    if (!sourceId || sourceId === target._id) return;
+    const ordered = [...this.adminBanners];
+    const sourceIndex = ordered.findIndex((banner) => banner._id === sourceId);
+    const targetIndex = ordered.findIndex((banner) => banner._id === target._id);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+    const [dragged] = ordered.splice(sourceIndex, 1);
+    ordered.splice(targetIndex, 0, dragged);
+    this.adminBanners = ordered.map((banner, displayOrder) => ({ ...banner, displayOrder }));
+    this.persistAdminBannerOrder();
+  }
+
+  private persistAdminBannerOrder(): void {
+    const orderedIds = this.adminBanners.map((banner) => banner._id).filter((id): id is string => !!id);
+    if (orderedIds.length !== this.adminBanners.length) return;
+    this.http.patch<{ success: boolean }>(
+      `${this.api}/admin/banners/order`,
+      { orderedIds },
+      { headers: this.headers() }
+    ).subscribe({
+      next: () => this.loadAdminBanners(),
+      error: (error) => {
+        this.showError(error);
+        this.loadAdminBanners();
+      }
+    });
+  }
+
   loadAdmin(): void {
     this.view = 'adminPortal';
+    this.loadAdminBanners();
     this.loadAdminPartnerRegistrations();
     this.loadAdminBrandLogo();
     this.loadAdminCustomerTerms();

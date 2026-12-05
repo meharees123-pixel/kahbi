@@ -256,6 +256,21 @@ const AdvertisementSchema = new Schema({
   demo: { type: Boolean, default: false }
 }, { timestamps: true });
 
+const BannerSchema = new Schema({
+  title: { type: String, required: true, trim: true, maxlength: 120 },
+  subtitle: { type: String, default: "", trim: true, maxlength: 300 },
+  imageUrl: { type: String, required: true, maxlength: 350100 },
+  tabletImageUrl: { type: String, default: "", maxlength: 350100 },
+  mobileImageUrl: { type: String, default: "", maxlength: 350100 },
+  ctaText: { type: String, default: "", trim: true, maxlength: 60 },
+  ctaLink: { type: String, default: "", trim: true, maxlength: 2048 },
+  displayOrder: { type: Number, default: 0, min: 0 },
+  isActive: { type: Boolean, default: true, index: true },
+  startDate: { type: Date, default: null },
+  endDate: { type: Date, default: null }
+}, { timestamps: true });
+BannerSchema.index({ isActive: 1, displayOrder: 1, startDate: 1, endDate: 1 });
+
 const AdvertisementEventSchema = new Schema({
   advertisementId: { type: Schema.Types.ObjectId, ref: "Advertisement", required: true, index: true },
   eventType: { type: String, enum: ["IMPRESSION", "CLICK"], required: true },
@@ -374,6 +389,7 @@ module.exports = {
   BillingTransaction: mongoose.model("BillingTransaction", BillingTransactionSchema),
   Promotion: mongoose.model("Promotion", PromotionSchema),
   Advertisement: mongoose.model("Advertisement", AdvertisementSchema),
+  Banner: mongoose.model("Banner", BannerSchema),
   AdvertisementEvent: mongoose.model("AdvertisementEvent", AdvertisementEventSchema),
   Rating: mongoose.model("Rating", RatingSchema),
   Feedback: mongoose.model("Feedback", FeedbackSchema),

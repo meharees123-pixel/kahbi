@@ -162,6 +162,106 @@
   </div>
 
   <main>
+  <section class="hero home-hero" *ngIf="view === 'home'">
+    <div class="marketing-carousel" *ngIf="banners.length">
+      <div
+        class="marketing-carousel-frame"
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="KABHI restaurant highlights"
+        (touchstart)="startBannerTouch($event)"
+        (touchend)="finishBannerTouch($event)"
+        (touchcancel)="cancelBannerTouch()">
+        <article
+          class="marketing-slide"
+          *ngFor="let banner of banners; let bannerIndex = index"
+          [class.active]="bannerIndex === activeBannerIndex"
+          role="group"
+          aria-roledescription="slide"
+          [attr.aria-label]="(bannerIndex + 1) + ' of ' + banners.length"
+          [attr.aria-hidden]="bannerIndex === activeBannerIndex ? null : 'true'">
+          <img
+            class="marketing-slide-image"
+            [src]="bannerImageForViewport(banner)"
+            [alt]="banner.title + ' — restaurant food and dining in Qatar'"
+            [attr.loading]="bannerIndex === activeBannerIndex ? 'eager' : 'lazy'"
+            [attr.fetchpriority]="bannerIndex === activeBannerIndex ? 'high' : 'auto'"
+            decoding="async">
+          <div class="marketing-slide-shade" aria-hidden="true"></div>
+          <div class="marketing-slide-copy">
+            <span class="marketing-slide-eyebrow">KABHI FEATURED</span>
+            <h2>{{ banner.title }}</h2>
+            <p *ngIf="banner.subtitle">{{ banner.subtitle }}</p>
+            <a
+              *ngIf="banner.ctaText && banner.ctaLink"
+              class="marketing-slide-cta"
+              [href]="banner.ctaLink"
+              [attr.target]="isExternalBannerLink(banner.ctaLink) ? '_blank' : null"
+              [attr.rel]="isExternalBannerLink(banner.ctaLink) ? 'noopener noreferrer' : null">
+              {{ banner.ctaText }} <span aria-hidden="true">→</span>
+            </a>
+          </div>
+        </article>
+        <div class="marketing-carousel-controls" *ngIf="banners.length > 1">
+          <button type="button" aria-label="Previous banner" (click)="showAdjacentBanner(-1)">←</button>
+          <span aria-hidden="true">{{ (activeBannerIndex + 1) | number:'2.0' }} <span>/</span> {{ banners.length | number:'2.0' }}</span>
+          <button
+            type="button"
+            class="carousel-autoplay-toggle"
+            [attr.aria-label]="bannerAutoplayPaused ? 'Resume automatic banner rotation' : 'Pause automatic banner rotation'"
+            (click)="toggleBannerAutoplay()">{{ bannerAutoplayPaused ? 'Play' : 'Pause' }}</button>
+          <button type="button" aria-label="Next banner" (click)="showAdjacentBanner(1)">→</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-copy home-hero-copy">
+      <span class="eyebrow">QATAR'S LOCAL TABLE</span>
+      <h1>Good food,<br><em>closer to home.</em></h1>
+      <p>Find a new favourite from Qatar's local kitchens. Order directly from restaurants, with preparation and delivery managed by them.</p>
+      <div class="location-line">
+        <span class="location-dot"></span>
+        <span>{{ deliveryLatitude !== null ? 'Free delivery to ' + deliveryLocationLabel : 'Set your location to find free delivery nearby' }}</span>
+        <button type="button" class="text-button" (click)="openMapPicker('delivery')">{{ deliveryLatitude !== null ? 'Change location' : 'Choose location' }}</button>
+        <button type="button" class="text-button" (click)="chooseLocation()">Use my location</button>
+      </div>
+      <div class="search-module">
+        <div class="search-box" role="search" aria-label="Find restaurants and dishes">
+          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+          <input id="restaurant-search" [(ngModel)]="search" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Search dishes, cuisines, restaurants" aria-label="Search dishes, cuisines, and restaurants" autocomplete="off">
+          <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()">×</button>
+          <button class="button button-dark" type="button" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()">Search</button>
+        </div>
+        <div class="search-suggestions" *ngIf="searchFocused">
+          <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
+            <div class="search-suggestions-heading"><span>Matching restaurants</span><small>Search for dishes and cuisines too</small></div>
+            <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
+              <span class="search-suggestion-icon" aria-hidden="true">⌕</span>
+              <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
+              <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
+            </button>
+            <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length">Press Enter to search all restaurants, dishes, and cuisines.</p>
+          </ng-container>
+          <ng-template #popularSearchSuggestions>
+            <div *ngIf="recentSearches.length" class="search-suggestion-group">
+              <div class="search-suggestions-heading"><span>Recent searches</span><button type="button" (mousedown)="$event.preventDefault()" (click)="clearRecentSearches()">Clear</button></div>
+              <button class="search-suggestion" type="button" *ngFor="let recentSearch of recentSearches" (mousedown)="$event.preventDefault()" (click)="selectRecentSearch(recentSearch)">
+                <span class="search-suggestion-icon recent-search-icon" aria-hidden="true">↺</span><span><strong>{{ recentSearch }}</strong><small>Search again</small></span><span class="search-suggestion-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+            <div class="search-suggestion-group">
+              <div class="search-suggestions-heading"><span>Popular searches</span></div>
+              <div class="popular-searches">
+                <button type="button" *ngFor="let popularSearch of popularSearches" (mousedown)="$event.preventDefault()" (click)="selectRecentSearch(popularSearch)">{{ popularSearch }}</button>
+              </div>
+            </div>
+          </ng-template>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="main-content-shell">
     <div class="flash notice" *ngIf="notice">{{ notice }} <button (click)="notice = ''" aria-label="Dismiss">×</button></div>
 
     <div class="feedback-home-banner" *ngIf="showFeedbackBanner && feedbackBannerOrder" role="status" aria-live="polite">
@@ -414,71 +514,6 @@
               <button class="text-button" type="button" *ngIf="!address.isPrimary" (click)="setPrimaryCustomerAddress(address.id)">Set as primary</button>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="hero" *ngIf="view === 'home'">
-      <div class="hero-copy">
-        <span class="eyebrow">QATAR'S LOCAL TABLE</span>
-        <h1>Good food,<br><em>closer to home.</em></h1>
-        <p>Find a new favourite from Qatar's local kitchens. Order directly from restaurants, with preparation and delivery managed by them.</p>
-        <div class="location-line">
-          <span class="location-dot"></span>
-          <span>{{ deliveryLatitude !== null ? 'Free delivery to ' + deliveryLocationLabel : 'Set your location to find free delivery nearby' }}</span>
-          <button class="text-button" (click)="openMapPicker('delivery')">{{ deliveryLatitude !== null ? 'Change location' : 'Choose location' }}</button>
-          <button class="text-button" (click)="chooseLocation()">Use my location</button>
-        </div>
-        <div class="search-module">
-          <div class="search-box" role="search" aria-label="Find restaurants and dishes">
-            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-            <input id="restaurant-search" [(ngModel)]="search" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.enter)="searchRestaurants()" (keyup.escape)="searchFocused = false" placeholder="Search dishes, cuisines, restaurants" aria-label="Search dishes, cuisines, and restaurants" autocomplete="off">
-            <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()">×</button>
-            <button class="button button-dark" type="button" (mousedown)="$event.preventDefault()" (click)="searchRestaurants()">Search</button>
-          </div>
-          <div class="search-suggestions" *ngIf="searchFocused">
-            <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
-              <div class="search-suggestions-heading"><span>Matching restaurants</span><small>Search for dishes and cuisines too</small></div>
-              <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
-                <span class="search-suggestion-icon" aria-hidden="true">⌕</span>
-                <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
-                <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
-              </button>
-              <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length">Press Enter to search all restaurants, dishes, and cuisines.</p>
-            </ng-container>
-            <ng-template #popularSearchSuggestions>
-              <div *ngIf="recentSearches.length" class="search-suggestion-group">
-                <div class="search-suggestions-heading"><span>Recent searches</span><button type="button" (mousedown)="$event.preventDefault()" (click)="clearRecentSearches()">Clear</button></div>
-                <button class="search-suggestion" type="button" *ngFor="let recentSearch of recentSearches" (mousedown)="$event.preventDefault()" (click)="selectRecentSearch(recentSearch)">
-                  <span class="search-suggestion-icon recent-search-icon" aria-hidden="true">↺</span><span><strong>{{ recentSearch }}</strong><small>Search again</small></span><span class="search-suggestion-arrow" aria-hidden="true">↗</span>
-                </button>
-              </div>
-              <div class="search-suggestion-group">
-                <div class="search-suggestions-heading"><span>Popular searches</span></div>
-                <div class="popular-searches">
-                  <button type="button" *ngFor="let popularSearch of popularSearches" (mousedown)="$event.preventDefault()" (click)="selectRecentSearch(popularSearch)">{{ popularSearch }}</button>
-                </div>
-              </div>
-            </ng-template>
-          </div>
-        </div>
-      </div>
-      <div class="hero-art" [class.hero-art-has-photo]="heroFeaturedRestaurant?.imageData" [attr.aria-label]="heroFeaturedRestaurant ? 'Featured restaurant nearby' : 'Decorative food illustration'">
-        <article class="hero-feature-photo" *ngIf="heroFeaturedRestaurant as featuredRestaurant">
-          <img [src]="featuredRestaurant.imageData" [alt]="featuredRestaurant.name + ' restaurant'">
-          <div class="hero-feature-content">
-            <span>FROM A LOCAL KITCHEN</span>
-            <strong>{{ featuredRestaurant.name }}</strong>
-            <small *ngIf="featuredRestaurant.ratingCount">★ {{ featuredRestaurant.ratingAverage | number:'1.1-1' }} · {{ featuredRestaurant.preparationMinutes }}–{{ featuredRestaurant.preparationMinutes + 10 }} min</small>
-            <small *ngIf="!featuredRestaurant.ratingCount">{{ featuredRestaurant.preparationMinutes }}–{{ featuredRestaurant.preparationMinutes + 10 }} min preparation</small>
-            <button type="button" (click)="openRestaurant(featuredRestaurant)">Explore this kitchen <span aria-hidden="true">→</span></button>
-          </div>
-        </article>
-        <div class="hero-art-illustration" aria-hidden="true">
-          <div class="hero-ring ring-one"></div><div class="hero-ring ring-two"></div>
-          <div class="plate"><div class="plate-center"><span>✦</span><strong>Made<br>with care</strong></div></div>
-          <div class="hero-leaf leaf-one">✦</div><div class="hero-leaf leaf-two">✦</div>
-          <div class="hero-caption">A little closer to<br>something delicious.</div>
         </div>
       </div>
     </section>
@@ -1167,7 +1202,7 @@
     <section class="content-section portal admin-portal" *ngIf="view === 'adminPortal'">
       <div class="portal-heading"><div><span class="eyebrow">KABHI ADMIN · LIVE DATABASE</span><h1>Platform overview.</h1></div><button class="button button-dark button-small" (click)="loadAdmin()">Refresh ↻</button></div>
       <nav class="portal-shortcuts admin-shortcuts" aria-label="Admin dashboard sections">
-        <a href="#admin-overview">Overview</a><a href="#admin-partners">Partners</a><a href="#admin-restaurants">Restaurants</a><a href="#admin-orders">Orders</a><a href="#admin-promotions">Promotions</a><a href="#admin-communications">Communications</a><a href="#admin-audit">Audit</a><a href="#admin-billing">Billing</a>
+        <a href="#admin-overview">Overview</a><a href="#admin-partners">Partners</a><a href="#admin-restaurants">Restaurants</a><a href="#admin-banners">Banners</a><a href="#admin-orders">Orders</a><a href="#admin-promotions">Promotions</a><a href="#admin-communications">Communications</a><a href="#admin-audit">Audit</a><a href="#admin-billing">Billing</a>
       </nav>
       <div class="metrics-grid" id="admin-overview"><div class="metric-card"><span>Customers</span><strong>{{ metrics['customers'] || 0 }}</strong></div><div class="metric-card"><span>Approved restaurants</span><strong>{{ metrics['approvedRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Pending review</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Orders today</span><strong>{{ metrics['ordersToday'] || 0 }}</strong></div><div class="metric-card"><span>Completed orders</span><strong>{{ metrics['completedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Rejected / timed out</span><strong>{{ metrics['rejectedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Gross order value</span><strong>{{ money(metrics['grossOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Recorded commission</span><strong>{{ money(metrics['commission'] || 0) }}</strong></div><div class="metric-card"><span>Active promotions</span><strong>{{ metrics['activePromotions'] || 0 }}</strong></div><div class="metric-card"><span>Active sponsored banners</span><strong>{{ metrics['activeAdvertisements'] || 0 }}</strong></div><div class="metric-card"><span>Recorded banner impressions</span><strong>{{ metrics['advertisementImpressions'] || 0 }}</strong></div></div>
       <div class="portal-panel wide-panel partner-admin-settings">
@@ -1181,6 +1216,43 @@
           <button class="button button-quiet button-small" *ngIf="brandLogoData" (click)="removeBrandLogo()">Restore text logo</button>
         </div>
       </div>
+      <section class="portal-panel wide-panel banner-management" id="admin-banners" aria-labelledby="admin-banners-title">
+        <div class="panel-heading">
+          <div><span class="eyebrow">HOMEPAGE EXPERIENCE</span><h2 id="admin-banners-title">Marketing banners <span class="menu-count">{{ adminBanners.length }}</span></h2></div>
+          <div class="banner-management-actions">
+            <button type="button" class="button button-quiet button-small" [disabled]="adminBannersLoading" (click)="loadAdminBanners()">Refresh ↻</button>
+            <button type="button" class="button button-accent button-small" (click)="openBannerEditor()">Create banner +</button>
+          </div>
+        </div>
+        <p class="muted">Publish campaign imagery, copy, calls to action and Qatar-time schedules. Drag banners to reorder, or use the arrow controls for keyboard and touch.</p>
+        <p class="banner-fallback-note" *ngIf="!adminBanners.length">The curated KABHI food-photography carousel is shown until you publish your first managed banner.</p>
+        <p class="muted" *ngIf="adminBannersLoading">Loading banners…</p>
+        <div class="admin-banners-grid" *ngIf="adminBanners.length">
+          <article
+            class="admin-banner-card"
+            *ngFor="let banner of adminBanners; let bannerIndex = index"
+            (dragover)="allowAdminBannerDrop($event)"
+            (drop)="dropAdminBanner($event, banner)">
+            <div class="admin-banner-preview">
+              <img [src]="banner.imageUrl" [alt]="banner.title + ' banner preview'" loading="lazy" decoding="async">
+              <span class="admin-banner-status" [class.is-active]="banner.isActive">{{ banner.isActive ? 'Active' : 'Paused' }}</span>
+            </div>
+            <div class="admin-banner-content">
+              <div class="admin-banner-heading"><span class="banner-order-label">#{{ bannerIndex + 1 }}</span><h3>{{ banner.title }}</h3></div>
+              <p>{{ banner.subtitle || 'No subtitle' }}</p>
+              <small>{{ banner.startDate ? formatBannerScheduleDate(banner.startDate) : 'No start date' }} – {{ banner.endDate ? formatBannerScheduleDate(banner.endDate) : 'No expiry' }}</small>
+              <div class="admin-banner-controls">
+                <button type="button" class="banner-drag-handle" draggable="true" [attr.aria-label]="'Drag to reorder ' + banner.title" (dragstart)="startAdminBannerDrag($event, banner)">⠿</button>
+                <button type="button" class="button button-quiet button-small" [disabled]="bannerIndex === 0" [attr.aria-label]="'Move ' + banner.title + ' up'" (click)="moveAdminBanner(bannerIndex, -1)">↑</button>
+                <button type="button" class="button button-quiet button-small" [disabled]="bannerIndex === adminBanners.length - 1" [attr.aria-label]="'Move ' + banner.title + ' down'" (click)="moveAdminBanner(bannerIndex, 1)">↓</button>
+                <button type="button" class="button button-quiet button-small" [attr.aria-pressed]="banner.isActive" (click)="toggleAdminBanner(banner)">{{ banner.isActive ? 'Pause' : 'Activate' }}</button>
+                <button type="button" class="button button-quiet button-small" (click)="openBannerEditor(banner)">Edit</button>
+                <button type="button" class="button button-outline-danger button-small" (click)="requestBannerDelete(banner)">Delete</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
       <div class="portal-panel wide-panel customer-terms-admin">
         <div class="panel-heading"><div><span class="eyebrow">CUSTOMER CHECKOUT</span><h2>Terms and Conditions</h2></div><button class="text-button" type="button" [disabled]="adminCustomerTermsLoading || adminCustomerTermsSaving" (click)="loadAdminCustomerTerms()">Refresh ↻</button></div>
         <p class="muted">Customers accept these terms before their first order and again after any version change. Add one clause per line.</p>
@@ -1316,7 +1388,74 @@
         <div class="pagination-controls" *ngIf="adminRestaurantOrdersTotalPages > 1"><button class="button button-quiet button-small" [disabled]="adminRestaurantOrdersPage <= 1 || adminRestaurantOrdersLoading" (click)="loadAdminRestaurantOrders(adminRestaurantOrdersPage - 1)">Previous</button><span>Page {{ adminRestaurantOrdersPage }} of {{ adminRestaurantOrdersTotalPages }}</span><button class="button button-quiet button-small" [disabled]="adminRestaurantOrdersPage >= adminRestaurantOrdersTotalPages || adminRestaurantOrdersLoading" (click)="loadAdminRestaurantOrders(adminRestaurantOrdersPage + 1)">Next</button></div>
       </div>
     </section>
+  </div>
   </main>
+  <div class="banner-editor-backdrop" *ngIf="bannerEditorOpen" (click)="closeBannerEditor()">
+    <section class="banner-editor-modal" role="dialog" aria-modal="true" aria-labelledby="banner-editor-title" (click)="$event.stopPropagation()">
+      <header class="banner-editor-heading">
+        <div><span class="eyebrow">KABHI CAMPAIGNS</span><h2 id="banner-editor-title">{{ bannerDraft._id ? 'Edit banner' : 'Create banner' }}</h2></div>
+        <button type="button" class="map-close" aria-label="Close banner editor" (click)="closeBannerEditor()">×</button>
+      </header>
+      <div class="banner-editor-fields">
+        <label class="form-field"><span>Title</span><input [(ngModel)]="bannerDraft.title" maxlength="120" placeholder="Qatar's Local Table"></label>
+        <label class="form-field"><span>Subtitle</span><textarea [(ngModel)]="bannerDraft.subtitle" rows="2" maxlength="300" placeholder="Discover local favourites near you."></textarea></label>
+        <div class="banner-image-variants">
+          <section class="banner-image-variant">
+            <div class="banner-variant-heading"><strong>Desktop image</strong><small>1920 × 720 · required</small></div>
+            <img *ngIf="bannerDraft.imageUrl" [src]="bannerDraft.imageUrl" alt="Desktop banner crop preview" class="banner-variant-preview desktop">
+            <div *ngIf="!bannerDraft.imageUrl" class="banner-variant-placeholder desktop">Desktop preview</div>
+            <label class="button button-quiet button-small image-file-button">Choose and crop<input type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseBannerImage($event, 'imageUrl')"></label>
+          </section>
+          <section class="banner-image-variant">
+            <div class="banner-variant-heading"><strong>Tablet image</strong><small>1280 × 600 · optional</small></div>
+            <img *ngIf="bannerDraft.tabletImageUrl" [src]="bannerDraft.tabletImageUrl" alt="Tablet banner crop preview" class="banner-variant-preview tablet">
+            <div *ngIf="!bannerDraft.tabletImageUrl" class="banner-variant-placeholder tablet">Uses desktop image</div>
+            <div class="banner-variant-actions">
+              <label class="button button-quiet button-small image-file-button">Choose and crop<input type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseBannerImage($event, 'tabletImageUrl')"></label>
+              <button type="button" class="text-button" *ngIf="bannerDraft.tabletImageUrl" (click)="removeBannerImageVariant('tabletImageUrl')">Remove</button>
+            </div>
+          </section>
+          <section class="banner-image-variant">
+            <div class="banner-variant-heading"><strong>Mobile image</strong><small>1080 × 1350 · optional</small></div>
+            <img *ngIf="bannerDraft.mobileImageUrl" [src]="bannerDraft.mobileImageUrl" alt="Mobile banner crop preview" class="banner-variant-preview mobile">
+            <div *ngIf="!bannerDraft.mobileImageUrl" class="banner-variant-placeholder mobile">Uses desktop image</div>
+            <div class="banner-variant-actions">
+              <label class="button button-quiet button-small image-file-button">Choose and crop<input type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseBannerImage($event, 'mobileImageUrl')"></label>
+              <button type="button" class="text-button" *ngIf="bannerDraft.mobileImageUrl" (click)="removeBannerImageVariant('mobileImageUrl')">Remove</button>
+            </div>
+          </section>
+        </div>
+        <p class="banner-crop-note">Each image is center-cropped to its target aspect ratio, compressed to JPEG and limited to 256 KB. Review the crop previews before saving.</p>
+        <div class="banner-editor-two-up">
+          <label class="form-field"><span>CTA text</span><input [(ngModel)]="bannerDraft.ctaText" maxlength="60" placeholder="Explore local kitchens"></label>
+          <label class="form-field"><span>CTA URL</span><input [(ngModel)]="bannerDraft.ctaLink" maxlength="2048" placeholder="#restaurant-grid or https://…"></label>
+        </div>
+        <div class="banner-editor-two-up">
+          <label class="form-field"><span>Display order</span><input [(ngModel)]="bannerDraft.displayOrder" type="number" min="0" max="10000" step="1"></label>
+          <label class="banner-active-toggle"><input [(ngModel)]="bannerDraft.isActive" type="checkbox"><span>Active on the homepage</span></label>
+        </div>
+        <div class="banner-editor-two-up">
+          <label class="form-field"><span>Start date · Qatar time</span><input [(ngModel)]="bannerDraft.startDate" type="date"></label>
+          <label class="form-field"><span>Expiry date · Qatar time</span><input [(ngModel)]="bannerDraft.endDate" type="date"></label>
+        </div>
+      </div>
+      <footer class="banner-editor-actions">
+        <button type="button" class="button button-quiet" [disabled]="adminBannerSaving" (click)="closeBannerEditor()">Cancel</button>
+        <button type="button" class="button button-accent" [disabled]="adminBannerSaving || !bannerDraftIsValid" (click)="saveAdminBanner()">{{ adminBannerSaving ? 'Saving…' : bannerDraft._id ? 'Save changes' : 'Publish banner' }}</button>
+      </footer>
+    </section>
+  </div>
+  <div class="banner-editor-backdrop banner-delete-backdrop" *ngIf="bannerDeleteTarget" (click)="bannerDeleteTarget = null">
+    <section class="banner-delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="banner-delete-title" (click)="$event.stopPropagation()">
+      <span class="eyebrow">CONFIRM DELETE</span>
+      <h2 id="banner-delete-title">Delete this banner?</h2>
+      <p>{{ bannerDeleteTarget.title }} will be removed from the carousel and cannot be restored.</p>
+      <div class="banner-editor-actions">
+        <button type="button" class="button button-quiet" (click)="bannerDeleteTarget = null">Cancel</button>
+        <button type="button" class="button button-outline-danger" (click)="deleteAdminBanner()">Delete banner</button>
+      </div>
+    </section>
+  </div>
   <div class="terms-modal-backdrop" *ngIf="customerTermsModalOpen && customerTerms" (click)="closeCustomerTerms()">
     <section class="terms-modal" role="dialog" aria-modal="true" aria-labelledby="customer-terms-title" (click)="$event.stopPropagation()">
       <div class="terms-modal-heading"><div><span class="eyebrow">KABHI · VERSION {{ customerTerms.version }}</span><h2 id="customer-terms-title">Terms and Conditions</h2></div><button class="map-close" type="button" aria-label="Close Terms and Conditions" (click)="closeCustomerTerms()">×</button></div>

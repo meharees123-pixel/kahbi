@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
-  Advertisement, AdvertisementEvent, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting
+  Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting
 } = require("./models");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
@@ -46,6 +46,7 @@ const {
   customerOtpConfiguration
 } = require("./customer-auth");
 const { createMenuExtractor } = require("./menu-extractor");
+const { normalizeBannerPayload } = require("./banner-validation");
 const { publishOrderStatusEvent, subscribeToOrderStatus } = require("./order-status-events");
 const { createRestaurantOrderOutboxEntry, notificationService } = require("./notifications");
 const {
@@ -62,6 +63,7 @@ const secret = process.env.JWT_SECRET || "local-development-secret-change-before
 const currency = process.env.CURRENCY || "QAR";
 const apiOrigin = process.env.CLIENT_ORIGIN || "http://localhost:4200";
 const partnerTermsVersion = "2026-10-v1";
+const MAX_BANNERS = 20;
 const restaurantRoles = ["RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"];
 const adminNotificationEmail = () => process.env.ADMIN_NOTIFICATION_EMAIL || "kabhioffical92@gmail.com";
 
@@ -629,6 +631,57 @@ app.get("/api/customer-terms", auth(false), asyncRoute(async (req, res) => {
 app.get("/api/brand", asyncRoute(async (_req, res) => {
   const setting = await PlatformSetting.findOne({ key: "brandLogo" }).select("value").lean();
   res.json({ logoData: setting?.value || "" });
+}));
+
+app.get("/api/banners", asyncRoute(async (_req, res) => {
+  const now = new Date();
+  const [banners, managedBannersExist] = await Promise.all([
+    Banner.find({
+      isActive: true,
+      $and: [
+        { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
+        { $or: [{ endDate: null }, { endDate: { $gte: now } }] }
+      ]
+    }).sort({ displayOrder: 1, createdAt: 1 }).limit(MAX_BANNERS).lean(),
+    Banner.exists({})
+  ]);
+  res.set("Cache-Control", "no-store");
+  const publicBanners = banners.map((banner) => {
+    const version = new Date(banner.updatedAt || banner.createdAt || now).getTime();
+    const imageUrl = (variant) => `/api/banners/${banner._id}/image?variant=${variant}&v=${version}`;
+    return {
+      ...banner,
+      imageUrl: imageUrl("desktop"),
+      tabletImageUrl: banner.tabletImageUrl ? imageUrl("tablet") : "",
+      mobileImageUrl: banner.mobileImageUrl ? imageUrl("mobile") : ""
+    };
+  });
+  res.json({ banners: publicBanners, hasManagedBanners: Boolean(managedBannersExist) });
+}));
+
+app.get("/api/banners/:id/image", asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Banner image not found." });
+  const imageFields = { desktop: "imageUrl", tablet: "tabletImageUrl", mobile: "mobileImageUrl" };
+  const variant = typeof req.query.variant === "string" ? req.query.variant : "desktop";
+  const imageField = Object.hasOwn(imageFields, variant) ? imageFields[variant] : null;
+  if (!imageField) return res.status(400).json({ error: "Choose a valid banner image variant." });
+  const banner = await Banner.findById(req.params.id).select(`imageUrl ${imageField}`).lean();
+  if (!banner) return res.status(404).json({ error: "Banner image not found." });
+  const imageValue = banner[imageField] || banner.imageUrl;
+  const validatedImage = validateImageDataUrl(imageValue);
+  if (!validatedImage?.imageData) {
+    const error = new Error("The stored banner image is invalid.");
+    error.status = 500;
+    throw error;
+  }
+  const [, contentType, encoded] = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(imageValue);
+  res.set({
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "Content-Type": contentType,
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "X-Content-Type-Options": "nosniff"
+  });
+  res.send(Buffer.from(encoded, "base64"));
 }));
 
 app.post("/api/auth/register", asyncRoute(async (req, res) => {
@@ -3409,6 +3462,97 @@ app.get("/api/admin/marketing", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRout
     Advertisement.find().sort({ createdAt: -1 }).limit(100).lean()
   ]);
   res.json({ promotions, advertisements });
+}));
+
+app.get("/api/admin/banners", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  const banners = await Banner.find().sort({ displayOrder: 1, createdAt: 1 }).limit(MAX_BANNERS).lean();
+  res.json({ banners });
+}));
+
+app.post("/api/admin/banners", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  const [lastBanner, bannerCount] = await Promise.all([
+    Banner.findOne().sort({ displayOrder: -1 }).select("displayOrder").lean(),
+    Banner.countDocuments()
+  ]);
+  if (bannerCount >= MAX_BANNERS) return res.status(409).json({ error: "The banner limit has been reached. Delete an unused banner before adding another." });
+  const validation = normalizeBannerPayload({
+    ...req.body,
+    displayOrder: req.body.displayOrder ?? (lastBanner ? lastBanner.displayOrder + 1 : 0),
+    isActive: req.body.isActive ?? true
+  });
+  if (validation.error) return res.status(400).json({ error: validation.error });
+
+  const banner = await Banner.create(validation.values);
+  await writeAudit({
+    user: req.user,
+    action: "BANNER_CREATED",
+    entity: "Banner",
+    entityId: banner._id,
+    details: { title: banner.title, displayOrder: banner.displayOrder, isActive: banner.isActive }
+  });
+  res.status(201).json({ banner });
+}));
+
+app.patch("/api/admin/banners/order", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  const orderedIds = req.body.orderedIds;
+  if (!Array.isArray(orderedIds) || orderedIds.length > MAX_BANNERS ||
+      orderedIds.some((id) => !mongoose.isValidObjectId(id)) ||
+      new Set(orderedIds.map(String)).size !== orderedIds.length) {
+    return res.status(400).json({ error: "Provide a unique ordered list of banner IDs." });
+  }
+  const currentBanners = await Banner.find().select("_id").lean();
+  const currentIds = new Set(currentBanners.map((banner) => String(banner._id)));
+  if (orderedIds.length !== currentIds.size || orderedIds.some((id) => !currentIds.has(String(id)))) {
+    return res.status(409).json({ error: "The banner list changed. Refresh and try ordering again." });
+  }
+
+  const updatedAt = new Date();
+  await Banner.bulkWrite(orderedIds.map((id, displayOrder) => ({
+    updateOne: { filter: { _id: id }, update: { $set: { displayOrder, updatedAt } } }
+  })));
+  await writeAudit({
+    user: req.user,
+    action: "BANNERS_REORDERED",
+    entity: "Banner",
+    details: { orderedIds: orderedIds.map(String) }
+  });
+  res.json({ success: true });
+}));
+
+app.patch("/api/admin/banners/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Banner not found." });
+  const banner = await Banner.findById(req.params.id);
+  if (!banner) return res.status(404).json({ error: "Banner not found." });
+
+  const validation = normalizeBannerPayload({ ...banner.toObject(), ...req.body });
+  if (validation.error) return res.status(400).json({ error: validation.error });
+  const previous = { title: banner.title, displayOrder: banner.displayOrder, isActive: banner.isActive };
+  Object.assign(banner, validation.values);
+  await banner.save();
+  await writeAudit({
+    user: req.user,
+    action: "BANNER_UPDATED",
+    entity: "Banner",
+    entityId: banner._id,
+    details: { previous, title: banner.title, displayOrder: banner.displayOrder, isActive: banner.isActive }
+  });
+  res.json({ banner });
+}));
+
+app.delete("/api/admin/banners/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Banner not found." });
+  const banner = await Banner.findById(req.params.id);
+  if (!banner) return res.status(404).json({ error: "Banner not found." });
+  await banner.deleteOne();
+  await writeAudit({
+    user: req.user,
+    action: "BANNER_DELETED",
+    entity: "Banner",
+    entityId: banner._id,
+    details: { title: banner.title }
+  });
+  res.json({ deletedId: String(banner._id) });
 }));
 
 app.post("/api/admin/promotions", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
