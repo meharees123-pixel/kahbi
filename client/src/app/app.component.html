@@ -236,7 +236,7 @@
           <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
             <div class="search-suggestions-heading"><span>Matching dishes</span><small>Choose a dish or press Enter to search everything</small></div>
             <button class="search-suggestion" type="button" *ngFor="let suggestion of searchSuggestions | slice:0:5" (mousedown)="$event.preventDefault()" (click)="selectFoodSearchSuggestion(suggestion)">
-              <span class="search-suggestion-icon" aria-hidden="true">🍽</span>
+              <img class="search-suggestion-food-image" [src]="suggestion.item.imageUrl" [alt]="suggestion.item.name" loading="lazy">
               <span><strong>{{ suggestion.item.name }}</strong><small>{{ suggestion.restaurant.name }} · {{ money(suggestion.item.price, suggestion.item.currency) }}</small></span>
               <span class="search-suggestion-arrow" aria-hidden="true">↗</span>
             </button>
@@ -546,33 +546,6 @@
           <div><span class="eyebrow">KABHI FOOD DISCOVERY</span><h2 id="ai-search-results-title">{{ aiSearchLoading ? 'Searching KABHI…' : 'Results for “' + aiSearchQuery + '”' }}</h2></div>
           <span class="ai-search-live-badge" *ngIf="!aiSearchLoading">Live menu data</span>
         </div>
-        <p class="ai-search-summary" *ngIf="!aiSearchLoading && aiSearchResult as summaryResult">
-          <ng-container *ngIf="['RESTAURANT_SEARCH', 'CUISINE_SEARCH', 'LOCATION_SEARCH', 'FUZZY_SEARCH'].includes(summaryResult.searchIntent.type); else menuSearchSummary">
-            KABHI detected {{ summaryResult.searchIntent.type.replaceAll('_', ' ') | titlecase }} ({{ summaryResult.searchIntent.confidence | percent:'1.0-0' }} confidence).
-            <ng-container *ngIf="summaryResult.searchIntent.type === 'RESTAURANT_SEARCH'">Searching restaurants matching “{{ summaryResult.searchIntent.entity || aiSearchQuery }}”. </ng-container>
-            Found {{ summaryResult.matchingRestaurantCount }} matching restaurants.
-          </ng-container>
-          <ng-template #menuSearchSummary>
-            KABHI understood “{{ aiSearchQuery }}”. Found {{ summaryResult.matchingRestaurantCount }} restaurants and {{ summaryResult.matchingItemCount }} matching menu items; showing up to {{ summaryResult.restaurants.length }} restaurants and {{ summaryResult.recommendations.length }} dishes.
-          </ng-template>
-        </p>
-        <div class="ai-search-summary" *ngIf="aiSearchResult as explainedResult">
-          <strong>AI understood: {{ explainedResult.summary.understood | titlecase }}</strong>
-          <span> · {{ explainedResult.summary.matchingRestaurantCount }} restaurants · {{ explainedResult.summary.matchingItemCount }} menu items</span>
-          <span *ngIf="explainedResult.summary.topMatches.length"> · Top matches: {{ explainedResult.summary.topMatches.join(' · ') }}</span>
-          <span *ngIf="explainedResult.summary.reasons.length"> · Recommended because: {{ explainedResult.summary.reasons.join(' · ') }}</span>
-        </div>
-        <div class="ai-search-intent" *ngIf="aiSearchResult as intentResult">
-          <strong>Recommendations based on</strong>
-          <span *ngFor="let cuisine of intentResult.intent.cuisines">{{ cuisine }}</span>
-          <span *ngFor="let term of intentResult.intent.keywords">{{ term }}</span>
-          <span *ngIf="intentResult.intent.mealTime">{{ intentResult.intent.mealTime | titlecase }}</span>
-          <span *ngIf="intentResult.intent.locationQuery">Near {{ intentResult.intent.locationQuery }}</span>
-          <span *ngIf="intentResult.intent.peopleCount">{{ intentResult.intent.peopleCount }} people</span>
-          <span *ngIf="intentResult.intent.minPrice !== null || intentResult.intent.maxPrice !== null">
-            {{ intentResult.intent.minPrice === null ? 'Up to ' : 'From ' }}{{ intentResult.intent.minPrice === null ? intentResult.intent.maxPrice : intentResult.intent.minPrice }}{{ intentResult.intent.maxPrice !== null && intentResult.intent.minPrice !== null ? '–' + intentResult.intent.maxPrice : '' }} QAR
-          </span>
-        </div>
         <div class="ai-search-loading" *ngIf="aiSearchLoading" role="status"><span class="ai-processing-orb"></span><span>Understanding your craving and checking available menus…</span></div>
         <ng-container *ngIf="aiSearchResult as result">
           <section class="ai-search-section ai-search-restaurants" *ngIf="result.restaurants.length">
@@ -604,38 +577,29 @@
             </div>
           </section>
           <section class="ai-search-section ai-search-menu-items" *ngIf="result.recommendations.length">
-            <h3>Matching menu items <span class="ai-search-section-count">{{ result.matchingItemCount }}</span></h3>
+            <h3>Matching menu items <span class="ai-search-section-count">{{ result.recommendations.length }}</span></h3>
             <div class="ai-search-result-grid">
-              <article class="ai-search-result-card ai-search-food-card" *ngFor="let recommendation of result.recommendations">
-                <img *ngIf="recommendation.item.imageUrl" [src]="recommendation.item.imageUrl" [alt]="recommendation.item.name" loading="lazy">
-                <div>
-                  <strong>{{ recommendation.item.name }}</strong>
-                  <span>{{ recommendation.item.category }} · {{ recommendation.restaurant.name }}</span>
-                  <small>{{ recommendation.restaurant.cuisine.join(' · ') }}</small>
-                  <small *ngIf="recommendation.relevanceReasons.length">Match {{ recommendation.relevanceScore }}/100 ({{ recommendation.confidenceBand.replaceAll('_', ' ') | titlecase }}) · {{ recommendation.relevanceReasons.join(' · ') }}</small>
-                  <small *ngIf="recommendation.taxonomy.semanticTags.length">Tags: {{ recommendation.taxonomy.semanticTags.slice(0, 4).join(' · ') }}</small>
-                </div>
-                <div class="ai-search-card-actions">
-                  <strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong>
-                  <button type="button" class="button button-quiet button-small" (click)="openAiRecommendation(recommendation)">View item</button>
-                  <button type="button" class="button button-accent button-small" (click)="openAiRecommendation(recommendation, true)">Add to cart</button>
-                </div>
-              </article>
-            </div>
-          </section>
-          <section class="ai-search-section" *ngIf="result.popularChoices.length">
-            <h3>Popular choices</h3>
-            <div class="ai-search-popular-list">
-              <button type="button" *ngFor="let choice of result.popularChoices" (click)="openAiRecommendation(choice)">
-                <span>★</span><strong>{{ choice.item.name }}</strong><small>{{ choice.restaurant.name }}</small><b>{{ money(choice.item.price, choice.item.currency) }}</b>
-              </button>
+              <app-food-card *ngFor="let recommendation of result.recommendations"
+                [item]="recommendation.item"
+                [restaurantName]="recommendation.restaurant.name"
+                [cuisine]="recommendation.restaurant.cuisine"
+                [preparationMinutes]="recommendation.restaurant.preparationMinutes"
+                [ratingAverage]="recommendation.restaurant.ratingAverage"
+                [ratingCount]="recommendation.restaurant.ratingCount"
+                [quantity]="cart[recommendation.item._id] || 0"
+                [disabled]="recommendation.restaurant.availability !== 'OPEN'"
+                [showViewButton]="true"
+                (add)="openAiRecommendation(recommendation, true)"
+                (quantityChange)="setQuantity(recommendation.item._id, $event)"
+                (viewItem)="openAiRecommendation(recommendation)">
+              </app-food-card>
             </div>
           </section>
           <section class="ai-search-section ai-search-offers" *ngIf="result.promotions.length">
             <h3>Related offers <span class="ai-search-section-count">{{ result.promotions.length }}</span></h3>
             <div class="ai-search-promotion-grid">
               <article class="ai-search-promotion-card" *ngFor="let promotion of result.promotions">
-                <span>✦ {{ promotion.restaurantName }}</span><strong>{{ promotion.title }}</strong><p>{{ promotion.description }}</p><small>Code: {{ promotion.code }} · {{ promotion.relevanceReasons.join(' · ') }} · Check minimum order and offer terms.</small>
+                <span>✦ {{ promotion.restaurantName }}</span><strong>{{ promotion.title }}</strong><p>{{ promotion.description }}</p><small>Code: {{ promotion.code }} · Check minimum order and offer terms.</small>
               </article>
             </div>
           </section>
@@ -754,38 +718,55 @@
           <section class="menu-spotlight-section" id="restaurant-best-sellers" *ngIf="bestSellerItems.length">
             <div class="section-heading compact"><div><span class="eyebrow">LOVED BY REGULARS</span><h2>Best sellers</h2></div></div>
             <div class="menu-spotlight-grid">
-              <article class="menu-spotlight-card" *ngFor="let item of bestSellerItems">
-                <img *ngIf="item.imageData || item.imageUrl" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
-                <div class="menu-spotlight-copy"><span class="dish-badge bestseller">BEST SELLER</span><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }}</strong></div>
-                <button class="spotlight-add-button" type="button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add ' + item.name + ' to cart'" (click)="addToCart(item)">+</button>
-              </article>
+              <app-food-card *ngFor="let item of bestSellerItems"
+                [item]="item"
+                [restaurantName]="selectedRestaurant.name"
+                [cuisine]="selectedRestaurant.cuisine"
+                [preparationMinutes]="selectedRestaurant.preparationMinutes"
+                [ratingAverage]="selectedRestaurant.ratingAverage"
+                [ratingCount]="selectedRestaurant.ratingCount"
+                [quantity]="cart[item._id] || 0"
+                [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'"
+                (add)="addToCart(item)"
+                (quantityChange)="setQuantity(item._id, $event)">
+              </app-food-card>
             </div>
           </section>
           <section class="menu-spotlight-section chef-spotlight-section" id="restaurant-chef-picks" *ngIf="chefPickItems.length">
             <div class="section-heading compact"><div><span class="eyebrow">A LITTLE SOMETHING SPECIAL</span><h2>Chef's picks</h2></div></div>
             <div class="menu-spotlight-grid">
-              <article class="menu-spotlight-card" *ngFor="let item of chefPickItems">
-                <img *ngIf="item.imageData || item.imageUrl" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
-                <div class="menu-spotlight-copy"><span class="dish-badge chef">CHEF'S PICK</span><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }}</strong></div>
-                <button class="spotlight-add-button" type="button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add ' + item.name + ' to cart'" (click)="addToCart(item)">+</button>
-              </article>
+              <app-food-card *ngFor="let item of chefPickItems"
+                [item]="item"
+                [restaurantName]="selectedRestaurant.name"
+                [cuisine]="selectedRestaurant.cuisine"
+                [preparationMinutes]="selectedRestaurant.preparationMinutes"
+                [ratingAverage]="selectedRestaurant.ratingAverage"
+                [ratingCount]="selectedRestaurant.ratingCount"
+                [quantity]="cart[item._id] || 0"
+                [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'"
+                (add)="addToCart(item)"
+                (quantityChange)="setQuantity(item._id, $event)">
+              </app-food-card>
             </div>
           </section>
           <div class="section-heading compact" id="restaurant-menu"><div><span class="eyebrow">FROM THE KITCHEN</span><h2>Full menu</h2></div></div>
           <div class="menu-list">
             <section class="menu-category-section" *ngFor="let category of menuCategories; let categoryIndex = index" [id]="'menu-category-' + categoryIndex">
               <h3 class="menu-category-heading">{{ category }}</h3>
-              <article class="menu-card" *ngFor="let item of menuItemsForCategory(category)" [id]="'menu-item-' + item._id" [class.assistant-item-highlight]="highlightedMenuItemId === item._id">
-                <img *ngIf="item.imageData || item.imageUrl; else menuImagePlaceholder" class="menu-item-image" [src]="item.imageData || item.imageUrl" [alt]="item.name" loading="lazy">
-                <ng-template #menuImagePlaceholder><div class="menu-item-image menu-item-image-placeholder" aria-hidden="true">✦</div></ng-template>
-                <div class="menu-copy"><div class="menu-badges"><span *ngIf="item.bestSeller" class="dish-badge bestseller">BEST SELLER</span><span *ngIf="item.chefRecommended" class="dish-badge chef">CHEF'S PICK</span></div><h3>{{ item.name }}</h3><p>{{ item.description || item.category }}</p><strong>{{ money(menuPrice(item)) }} <del *ngIf="item.discountPrice !== null && item.discountPrice !== undefined">{{ money(item.price) }}</del></strong><small *ngIf="item.foodType">{{ item.foodType === 'NON_VEGETARIAN' ? 'Non-Vegetarian' : (item.foodType | titlecase) }}</small><small *ngIf="item.customizationOptions">Options: {{ item.customizationOptions }}</small><small *ngIf="menuAvailabilityLabel(item)">{{ menuAvailabilityLabel(item) }}</small></div>
-                <div class="quantity-stepper menu-quantity-stepper" *ngIf="cart[item._id]; else addMenuItem">
-                  <button type="button" [attr.aria-label]="'Remove one ' + item.name" (click)="setQuantity(item._id, cart[item._id] - 1)">−</button>
-                  <span>{{ cart[item._id] }}</span>
-                  <button type="button" [disabled]="cart[item._id] >= 20 || item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" [attr.aria-label]="'Add one ' + item.name" (click)="addToCart(item)">+</button>
-                </div>
-                <ng-template #addMenuItem><button class="add-button" [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'" (click)="addToCart(item)">{{ item.availability === 'AVAILABLE' ? '+ Add' : 'Unavailable' }}</button></ng-template>
-              </article>
+              <app-food-card *ngFor="let item of menuItemsForCategory(category)"
+                [id]="'menu-item-' + item._id"
+                [class.assistant-item-highlight]="highlightedMenuItemId === item._id"
+                [item]="item"
+                [restaurantName]="selectedRestaurant.name"
+                [cuisine]="selectedRestaurant.cuisine"
+                [preparationMinutes]="selectedRestaurant.preparationMinutes"
+                [ratingAverage]="selectedRestaurant.ratingAverage"
+                [ratingCount]="selectedRestaurant.ratingCount"
+                [quantity]="cart[item._id] || 0"
+                [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'"
+                (add)="addToCart(item)"
+                (quantityChange)="setQuantity(item._id, $event)">
+              </app-food-card>
             </section>
           </div>
         </div>
@@ -798,7 +779,18 @@
       <div class="checkout-grid">
         <div><span class="eyebrow">ALMOST THERE</span><h1>Your order.</h1><p class="muted">{{ selectedRestaurant?.name }} · Direct from the restaurant</p>
           <div class="cart-lines" *ngIf="cartItems.length; else emptyCart">
-            <div class="cart-line" *ngFor="let entry of cartItems"><div><strong>{{ entry.item.name }}</strong><span>{{ money(menuPrice(entry.item)) }} each</span></div><div class="quantity-stepper"><button (click)="setQuantity(entry.item._id, entry.quantity - 1)">−</button><span>{{ entry.quantity }}</span><button (click)="setQuantity(entry.item._id, entry.quantity + 1)">+</button></div><strong>{{ money(menuPrice(entry.item) * entry.quantity) }}</strong></div>
+            <app-food-card *ngFor="let entry of cartItems"
+              [item]="entry.item"
+              [restaurantName]="selectedRestaurant?.name || ''"
+              [cuisine]="selectedRestaurant?.cuisine || []"
+              [preparationMinutes]="selectedRestaurant?.preparationMinutes ?? null"
+              [ratingAverage]="selectedRestaurant?.ratingAverage ?? null"
+              [ratingCount]="selectedRestaurant?.ratingCount || 0"
+              [quantity]="entry.quantity"
+              [disabled]="selectedRestaurant?.availability !== 'OPEN' || entry.item.availability !== 'AVAILABLE'"
+              (add)="addToCart(entry.item)"
+              (quantityChange)="setQuantity(entry.item._id, $event)">
+            </app-food-card>
           </div>
           <ng-template #emptyCart><div class="empty-state"><h3>Your cart is empty</h3><button class="button button-dark" (click)="view = 'home'">Explore restaurants</button></div></ng-template>
         </div>
@@ -1803,11 +1795,20 @@
               <div><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}<ng-container *ngIf="restaurant.ratingCount"> · ★ {{ restaurant.ratingAverage | number:'1.1-1' }} ({{ restaurant.ratingCount }})</ng-container></small></div>
               <div class="food-assistant-item-footer"><button type="button" (click)="showAssistantRestaurantMenu(restaurant, message.searchId)">Show menu</button><button type="button" (click)="viewAssistantRestaurant(restaurant, message.searchId)">View restaurant</button></div>
             </article>
-            <article class="food-assistant-recommendation" *ngFor="let recommendation of message.recommendations">
-              <div><strong>{{ recommendation.item.name }}</strong><small>{{ recommendation.restaurant.name }} · {{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
-              <div class="food-assistant-item-footer"><strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong></div>
-              <div class="food-assistant-item-actions"><button type="button" (click)="addAssistantSuggestion(recommendation, message.searchId)">Add to cart</button><button type="button" (click)="buyAssistantSuggestion(recommendation, message.searchId)">Buy now</button><button type="button" (click)="openAssistantRestaurant(recommendation, message.searchId)">View restaurant</button></div>
-            </article>
+            <app-food-card *ngFor="let recommendation of message.recommendations"
+              [item]="recommendation.item"
+              [restaurantName]="recommendation.restaurant.name"
+              [cuisine]="recommendation.restaurant.cuisine"
+              [preparationMinutes]="recommendation.restaurant.preparationMinutes"
+              [ratingAverage]="recommendation.restaurant.ratingAverage"
+              [ratingCount]="recommendation.restaurant.ratingCount"
+              [quantity]="cart[recommendation.item._id] || 0"
+              [disabled]="recommendation.restaurant.availability !== 'OPEN'"
+              [showViewButton]="true"
+              (add)="addAssistantSuggestion(recommendation, message.searchId)"
+              (quantityChange)="setQuantity(recommendation.item._id, $event)"
+              (viewItem)="openAssistantRestaurant(recommendation, message.searchId)">
+            </app-food-card>
             <article class="food-assistant-recommendation" *ngFor="let promotion of message.promotions">
               <div><strong>{{ promotion.title }}</strong><small>{{ promotion.description }} · {{ promotion.restaurantName }}<ng-container *ngIf="promotion.code"> · Code: {{ promotion.code }}</ng-container></small></div>
             </article>

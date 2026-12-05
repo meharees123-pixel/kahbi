@@ -1723,7 +1723,17 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     );
   const matchingItemCount = rankedMatches.length;
   const matchingRestaurantCount = new Set(rankedMatches.map((entry) => String(entry.restaurant._id))).size;
-  const rankedItems = rankedMatches.slice(0, 12);
+  const imageCandidates = rankedMatches.slice(0, 60);
+  const menuImages = imageCandidates.length
+    ? await MenuItem.find({
+      _id: { $in: imageCandidates.map(({ item }) => item._id) },
+      imageData: { $type: "string", $ne: "" }
+    }).select("_id").lean()
+    : [];
+  const menuImageIds = new Set(menuImages.map((item) => String(item._id)));
+  const rankedItems = imageCandidates
+    .filter(({ item }) => !!item.imageUrl || menuImageIds.has(String(item._id)))
+    .slice(0, 12);
   let restaurantResults = [...new Set(rankedItems.map((entry) => String(entry.restaurant._id)))]
     .slice(0, 5)
     .map((id) => restaurantById.get(id));
@@ -1735,7 +1745,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       description: item.description,
       price: relevance.itemPrice,
       currency: item.currency || currency,
-      imageUrl: item.imageUrl || ""
+      imageUrl: item.imageUrl || (menuImageIds.has(String(item._id)) ? `/menu-items/${item._id}/image` : "")
     },
     relevanceScore: relevance.score,
     ...confidenceBand(relevance.score),
@@ -1956,11 +1966,22 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
     availability: "AVAILABLE",
     $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
   })
-    .select("restaurantId name category price discountPrice currency availabilityWindows availabilityStart availabilityEnd")
+    .select("restaurantId name category price discountPrice currency imageUrl availabilityWindows availabilityStart availabilityEnd")
     .limit(30)
     .lean();
   const availableItems = menuItems.filter(isMenuItemWithinAvailability);
-  const restaurantIds = [...new Set(availableItems.map((item) => String(item.restaurantId)))];
+  const imageCandidates = availableItems.filter((item) => !item.imageUrl);
+  const menuImages = imageCandidates.length
+    ? await MenuItem.find({
+      _id: { $in: imageCandidates.map((item) => item._id) },
+      imageData: { $type: "string", $ne: "" }
+    }).select("_id").lean()
+    : [];
+  const menuImageIds = new Set(menuImages.map((item) => String(item._id)));
+  const itemsWithImages = availableItems.filter((item) =>
+    !!item.imageUrl || menuImageIds.has(String(item._id))
+  );
+  const restaurantIds = [...new Set(itemsWithImages.map((item) => String(item.restaurantId)))];
   if (!restaurantIds.length) return res.json({ suggestions: [] });
   const restaurants = await Restaurant.find({
     _id: { $in: restaurantIds },
@@ -1989,7 +2010,7 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
     .filter((restaurant) => !restaurant.partnerRegistrationId ||
       (partnersWithMenus.has(String(restaurant._id)) && activatedPartners.has(String(restaurant._id))))
     .map((restaurant) => [String(restaurant._id), restaurant]));
-  const suggestions = availableItems
+  const suggestions = itemsWithImages
     .filter((item) => visibleRestaurants.has(String(item.restaurantId)))
     .slice(0, 8)
     .map((item) => {
@@ -2000,7 +2021,8 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
           name: item.name,
           category: item.category,
           price: item.discountPrice ?? item.price,
-          currency: item.currency || currency
+          currency: item.currency || currency,
+          imageUrl: item.imageUrl || `/menu-items/${item._id}/image`
         },
         restaurant: {
           _id: String(restaurant._id),
@@ -2248,6 +2270,33 @@ app.get("/api/restaurants/:id/image", asyncRoute(async (req, res) => {
   if (!image.length || image.length > 256 * 1024) {
     res.set("Cache-Control", "public, max-age=60");
     return res.status(404).json({ error: "Restaurant image not found." });
+  }
+  res.set("Cache-Control", "public, max-age=900, stale-while-revalidate=3600");
+  res.type(match[1]).send(image);
+}));
+
+app.get("/api/menu-items/:id/image", asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Menu item image not found." });
+  const item = await MenuItem.findOne({
+    _id: req.params.id,
+    active: true,
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  }).select("restaurantId imageData").lean();
+  if (!item) return res.status(404).json({ error: "Menu item image not found." });
+  const restaurant = await Restaurant.findOne({ _id: item.restaurantId, status: "APPROVED" })
+    .select("_id")
+    .lean();
+  const match = typeof item.imageData === "string"
+    ? item.imageData.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/)
+    : null;
+  if (!restaurant || !match) {
+    res.set("Cache-Control", "public, max-age=60");
+    return res.status(404).json({ error: "Menu item image not found." });
+  }
+  const image = Buffer.from(match[2], "base64");
+  if (!image.length || image.length > 256 * 1024) {
+    res.set("Cache-Control", "public, max-age=60");
+    return res.status(404).json({ error: "Menu item image not found." });
   }
   res.set("Cache-Control", "public, max-age=900, stale-while-revalidate=3600");
   res.type(match[1]).send(image);

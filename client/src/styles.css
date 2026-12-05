@@ -1610,6 +1610,7 @@ h1, h2, .portal-heading h1, .notification-history-heading h1, .track-top h2,
 }
 .search-suggestion:hover, .search-suggestion:focus-visible { background: var(--cream); outline: none; }
 .search-suggestion-icon { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 11px; color: #854D0E; background: #FEF3C7; font-size: 22px; }
+.search-suggestion-food-image { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; object-fit: cover; background: var(--cream); }
 .recent-search-icon { color: #4B5563; background: #F3F4F6; font-size: 17px; }
 .search-suggestion > span:nth-child(2) { display: grid; min-width: 0; gap: 3px; }
 .search-suggestion strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

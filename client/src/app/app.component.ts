@@ -8,6 +8,7 @@ import { finalize, firstValueFrom, switchMap } from 'rxjs';
 import { LoadingIndicatorService } from './loading-indicator.service';
 import { SKIP_GLOBAL_LOADING } from './loading.interceptor';
 import { FirebasePhoneAuthService } from './firebase-phone-auth.service';
+import { FoodCardComponent } from './food-card.component';
 import { isOrderStatusEvent, type NotificationEvent, type OrderStatusEvent } from './notification-events.mjs';
 
 declare global {
@@ -213,6 +214,7 @@ interface FoodSearchSuggestion {
     category: string;
     price: number;
     currency: string;
+    imageUrl?: string;
   };
   restaurant: {
     _id: string;
@@ -596,7 +598,7 @@ type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 @Component({
   selector: 'kahbi-root',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, FoodCardComponent],
   templateUrl: './app.component.html'
 })
 export class AppComponent implements OnInit, OnDestroy {
@@ -1496,15 +1498,17 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get bestSellerItems(): MenuItem[] {
-    return this.menu.filter((item) => item.bestSeller);
+    return this.menu.filter((item) => item.bestSeller && !!(item.imageData || item.imageUrl));
   }
 
   get chefPickItems(): MenuItem[] {
-    return this.menu.filter((item) => item.chefRecommended);
+    return this.menu.filter((item) => item.chefRecommended && !!(item.imageData || item.imageUrl));
   }
 
   menuItemsForCategory(category: string): MenuItem[] {
-    return this.menu.filter((item) => (item.category.trim() || 'Other') === category);
+    return this.menu.filter((item) =>
+      (item.category.trim() || 'Other') === category && !!(item.imageData || item.imageUrl)
+    );
   }
 
   get subtotal(): number {
@@ -2453,20 +2457,26 @@ export class AppComponent implements OnInit, OnDestroy {
         this.aiSearchResult = {
           ...result,
           restaurants: result.restaurants.map((restaurant) => this.withRestaurantImage(restaurant)),
-          recommendations: result.recommendations.map((recommendation) => ({
-            ...recommendation,
-            restaurant: this.withRestaurantImage(recommendation.restaurant)
-          })),
-          popularChoices: result.popularChoices.map((recommendation) => ({
-            ...recommendation,
-            restaurant: this.withRestaurantImage(recommendation.restaurant)
-          }))
+          recommendations: result.recommendations
+            .filter((recommendation) => !!this.foodItemImageUrl(recommendation.item))
+            .map((recommendation) => ({
+              ...recommendation,
+              item: { ...recommendation.item, imageUrl: this.foodItemImageUrl(recommendation.item) },
+              restaurant: this.withRestaurantImage(recommendation.restaurant)
+            })),
+          popularChoices: result.popularChoices
+            .filter((recommendation) => !!this.foodItemImageUrl(recommendation.item))
+            .map((recommendation) => ({
+              ...recommendation,
+              item: { ...recommendation.item, imageUrl: this.foodItemImageUrl(recommendation.item) },
+              restaurant: this.withRestaurantImage(recommendation.restaurant)
+            }))
         };
         this.restaurants = this.aiSearchResult.restaurants;
         this.aiSearchClickTracked = false;
         this.aiSearchQuery = query;
         this.submittedRestaurantSearch = query.toLowerCase();
-        this.notice = result.limitations.join(' ');
+        this.notice = '';
         this.error = '';
         this.changeDetector.markForCheck();
         this.scrollToSearchResults();
@@ -2505,12 +2515,18 @@ export class AppComponent implements OnInit, OnDestroy {
       ).subscribe({
         next: ({ suggestions }) => {
           if (requestId !== this.searchSuggestionRequest || this.search.trim().toLowerCase() !== cacheKey) return;
-          this.searchSuggestions = suggestions;
+          this.searchSuggestions = suggestions.map((suggestion) => ({
+            ...suggestion,
+            item: {
+              ...suggestion.item,
+              imageUrl: this.foodItemImageUrl(suggestion.item)
+            }
+          }));
           if (this.searchSuggestionCache.size >= 20) {
             const oldestKey = this.searchSuggestionCache.keys().next().value;
             if (oldestKey) this.searchSuggestionCache.delete(oldestKey);
           }
-          this.searchSuggestionCache.set(cacheKey, suggestions);
+          this.searchSuggestionCache.set(cacheKey, this.searchSuggestions);
           this.changeDetector.markForCheck();
         },
         error: () => {
@@ -2566,6 +2582,12 @@ export class AppComponent implements OnInit, OnDestroy {
     };
   }
 
+  private foodItemImageUrl(item: { _id: string; imageData?: string; imageUrl?: string }): string {
+    if (item.imageData) return item.imageData;
+    const imageUrl = item.imageUrl || '';
+    return imageUrl.startsWith('/menu-items/') ? `${this.api}${imageUrl}` : imageUrl;
+  }
+
   hasSearchOffer(restaurant: Restaurant): boolean {
     return !!this.aiSearchResult?.promotions.some((promotion) =>
       promotion.restaurantId === null || promotion.restaurantId === restaurant._id
@@ -2603,15 +2625,17 @@ export class AppComponent implements OnInit, OnDestroy {
     })).subscribe({
       next: (result) => {
         if (requestId !== this.aiAssistantRequest) return;
-        const note = result.limitations.length ? ` ${result.limitations.join(' ')}` : '';
         this.aiAssistantMessages = [...this.aiAssistantMessages, {
           role: 'assistant',
           createdAt: new Date(),
-          content: `${result.reply}${note}`,
-          recommendations: result.recommendations.map((recommendation) => ({
-            ...recommendation,
-            restaurant: this.withRestaurantImage(recommendation.restaurant)
-          })),
+          content: result.reply,
+          recommendations: result.recommendations
+            .filter((recommendation) => !!this.foodItemImageUrl(recommendation.item))
+            .map((recommendation) => ({
+              ...recommendation,
+              item: { ...recommendation.item, imageUrl: this.foodItemImageUrl(recommendation.item) },
+              restaurant: this.withRestaurantImage(recommendation.restaurant)
+            })),
           restaurants: result.restaurants.map((restaurant) => this.withRestaurantImage(restaurant)),
           promotions: result.promotions,
           suggestedAlternatives: result.suggestedAlternatives,
@@ -2736,7 +2760,11 @@ export class AppComponent implements OnInit, OnDestroy {
         const selectedRestaurant = this.withRestaurantImage(data.restaurant);
         this.assistantSelectedRestaurant = selectedRestaurant;
         const recommendations = data.items
-          .filter((item) => item.availability === 'AVAILABLE' && selectedRestaurant.availability === 'OPEN')
+          .filter((item) =>
+            item.availability === 'AVAILABLE' &&
+            selectedRestaurant.availability === 'OPEN' &&
+            !!this.foodItemImageUrl(item)
+          )
           .slice(0, 8)
           .map((item) => this.assistantSuggestionFromMenuItem(item, selectedRestaurant));
         this.aiAssistantMessages = [...this.aiAssistantMessages, {
