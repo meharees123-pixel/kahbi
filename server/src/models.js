@@ -55,6 +55,9 @@ const RestaurantSchema = new Schema(
     name: { type: String, required: true, trim: true },
     imageData: { type: String, default: "", maxlength: 350100 },
     hotelName: { type: String, default: "" },
+    searchAliases: { type: [{ type: String, trim: true, maxlength: 80 }], default: [] },
+    searchKeywords: { type: [{ type: String, trim: true, maxlength: 80 }], default: [] },
+    searchText: { type: String, default: "", maxlength: 5000 },
     cuisine: { type: [String], default: [] },
     description: { type: String, default: "" },
     address: { type: String, required: true },
@@ -83,6 +86,10 @@ const RestaurantSchema = new Schema(
   { timestamps: true }
 );
 RestaurantSchema.index({ status: 1, availability: 1, ratingAverage: -1, ratingCount: -1 });
+RestaurantSchema.index(
+  { name: "text", hotelName: "text", searchText: "text" },
+  { name: "restaurant_search_text", weights: { name: 10, hotelName: 8, searchText: 6 } }
+);
 
 const MenuItemSchema = new Schema(
   {
@@ -153,6 +160,7 @@ const OrderSchema = new Schema(
       name: { type: String, default: "" },
       phone: { type: String, default: "" }
     },
+    sourceSearchEventId: { type: Schema.Types.ObjectId, ref: "AiSearchEvent", default: null },
     restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
     restaurantName: { type: String, required: true },
     items: [{
@@ -332,6 +340,12 @@ const AiSearchEventSchema = new Schema({
   actorId: { type: Schema.Types.ObjectId, ref: "User", default: null },
   actorRole: { type: String, default: "GUEST" },
   queryKey: { type: String, default: "", maxlength: 120 },
+  intentType: {
+    type: String,
+    enum: ["RESTAURANT_SEARCH", "MENU_ITEM_SEARCH", "CUISINE_SEARCH", "MEAL_SEARCH", "PROMOTION_SEARCH", "LOCATION_SEARCH", "FUZZY_SEARCH", "GENERAL_DISCOVERY"],
+    default: "GENERAL_DISCOVERY"
+  },
+  intentConfidence: { type: Number, default: 0, min: 0, max: 1 },
   keywords: { type: [String], default: [] },
   cuisines: { type: [String], default: [] },
   mealTime: { type: String, default: null },
@@ -348,7 +362,8 @@ const AiSearchEventSchema = new Schema({
   searchDurationMs: { type: Number, default: null, min: 0 },
   promotionCount: { type: Number, default: 0, min: 0 },
   clickedAt: { type: Date, default: null },
-  clickedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null }
+  clickedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  convertedOrderCount: { type: Number, default: 0, min: 0 }
 }, { timestamps: true, versionKey: false });
 AiSearchEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
 AiSearchEventSchema.index({ restaurantIds: 1, createdAt: -1 });

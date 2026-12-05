@@ -2,6 +2,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   parseRuleBasedIntent,
+  SEARCH_INTENTS,
+  classifySearchIntent,
+  searchIntentAllowsMenuResults,
+  shouldUseFoodIntentAi,
+  extractRestaurantSearchTerm,
+  rankRestaurantMatches,
+  resolveRestaurantEntity,
+  confidenceBand,
   mergeSearchIntent,
   classifyFoodItem,
   relevanceScore,
@@ -125,6 +133,87 @@ test("the complete requested query matrix resolves common filters without OpenAI
   }
 });
 
+test("restaurant and food queries are routed to separate search intents", () => {
+  const intentCases = [
+    ["Search for Paradise Restaurant", "RESTAURANT_SEARCH", "paradise"],
+    ["KFC", "RESTAURANT_SEARCH", "kfc"],
+    ["McDonalds", "RESTAURANT_SEARCH", "mcdonalds"],
+    ["Demo Hotel", "RESTAURANT_SEARCH", "demo"],
+    ["Lusail Spice House", "RESTAURANT_SEARCH", "lusail spice house"],
+    ["xyzabc123", "FUZZY_SEARCH", "xyzabc123"],
+    ["Indian restaurant", "CUISINE_SEARCH", ""],
+    ["Chinese restaurant", "CUISINE_SEARCH", ""],
+    ["Restaurants near Lusail", "LOCATION_SEARCH", ""],
+    ["Food under 20 QAR", "MENU_ITEM_SEARCH", ""],
+    ["Vegetarian", "MENU_ITEM_SEARCH", ""],
+    ["Best deals", "PROMOTION_SEARCH", ""],
+    ["Popular restaurants", "RESTAURANT_SEARCH", ""],
+    ["Breakfast place", "MEAL_SEARCH", ""],
+    ["Best biriyani", "MENU_ITEM_SEARCH", ""],
+    ["Lunch", "MEAL_SEARCH", ""],
+    ["Dinner", "MEAL_SEARCH", ""],
+    ["I am hungry", "GENERAL_DISCOVERY", ""]
+  ];
+
+  for (const [query, expectedType, expectedEntity] of intentCases) {
+    assert.ok(SEARCH_INTENTS.includes(expectedType));
+    const detected = classifySearchIntent(query, parseRuleBasedIntent(query));
+    assert.equal(detected.type, expectedType, `${query} should be routed as ${expectedType}`);
+    assert.equal(detected.entity, expectedEntity, `${query} should extract the expected entity`);
+    assert.ok(detected.confidence >= 0 && detected.confidence <= 1);
+    if (expectedType === "RESTAURANT_SEARCH" || (expectedType === "FUZZY_SEARCH" && query === "xyzabc123")) {
+      assert.equal(shouldUseFoodIntentAi(parseRuleBasedIntent(query), detected, query), false, `${query} should not call OpenAI`);
+    }
+    if (["RESTAURANT_SEARCH", "CUISINE_SEARCH", "LOCATION_SEARCH", "FUZZY_SEARCH"].includes(expectedType)) {
+      assert.equal(searchIntentAllowsMenuResults(detected.type), false, `${query} must not fall through to generic menu results`);
+    }
+  }
+  assert.equal(searchIntentAllowsMenuResults("MENU_ITEM_SEARCH"), true);
+  const naturalLanguageIntent = parseRuleBasedIntent("I need something savory");
+  assert.equal(shouldUseFoodIntentAi(naturalLanguageIntent, classifySearchIntent("I need something savory", naturalLanguageIntent), "I need something savory"), true);
+});
+
+test("restaurant matching returns only catalog-backed exact, partial, or close fuzzy candidates", () => {
+  const catalog = [
+    { _id: "paradise", name: "Paradise Biryani", searchAliases: ["Paradise Restaurant"], ratingAverage: 4.7, ratingCount: 20 },
+    { _id: "demo", name: "KABHI Demo Hotel", hotelName: "KABHI Demonstration Kitchen", cuisine: ["Indian"] },
+    { _id: "lusail", name: "Lusail Spice House", searchKeywords: ["spice", "lusail"] }
+  ];
+
+  const paradise = rankRestaurantMatches(catalog, "Search for Paradise Restaurant");
+  assert.equal(paradise[0].restaurant._id, "paradise");
+  assert.equal(paradise[0].matchType, "EXACT");
+  assert.equal(rankRestaurantMatches(catalog, "Popular restaurants")[0].matchType, "CATALOG");
+  assert.equal(rankRestaurantMatches(catalog, "xyzabc123").length, 0);
+  assert.equal(rankRestaurantMatches(catalog, "Lusail Spice Hous")[0].restaurant._id, "lusail");
+});
+
+test("confidence bands use the documented inclusive thresholds", () => {
+  assert.deepEqual(confidenceBand(100), { confidenceScore: 100, confidenceBand: "EXACT_MATCH" });
+  assert.deepEqual(confidenceBand(90), { confidenceScore: 90, confidenceBand: "EXACT_MATCH" });
+  assert.deepEqual(confidenceBand(70), { confidenceScore: 70, confidenceBand: "STRONG_MATCH" });
+  assert.deepEqual(confidenceBand(69), { confidenceScore: 69, confidenceBand: "POSSIBLE_MATCH" });
+  assert.deepEqual(confidenceBand(50), { confidenceScore: 50, confidenceBand: "POSSIBLE_MATCH" });
+  assert.deepEqual(confidenceBand(49), { confidenceScore: 49, confidenceBand: "NO_MATCH" });
+});
+
+test("weighted restaurant entity resolution prioritizes name, hotel, alias, then keyword", () => {
+  const catalog = [
+    { _id: "keyword", name: "Other Place", searchKeywords: ["Paradise Restaurant"] },
+    { _id: "alias", name: "Other Kitchen", searchAliases: ["Paradise Restaurant"] },
+    { _id: "hotel", name: "Other Hotel", hotelName: "Paradise Restaurant" },
+    { _id: "name", name: "Paradise Restaurant" }
+  ];
+  assert.deepEqual(
+    resolveRestaurantEntity(catalog, "Search for Paradise Restaurant").map(({ restaurant }) => restaurant._id),
+    ["name", "hotel", "alias", "keyword"]
+  );
+  const aliasMatch = resolveRestaurantEntity(catalog.slice(1, 2), "Paradise Restaurant")[0];
+  assert.equal(aliasMatch.score, 90);
+  assert.equal(aliasMatch.confidenceBand, "EXACT_MATCH");
+  assert.ok(aliasMatch.reasons[0].includes("restaurant alias"));
+});
+
 test("lunch ranking excludes beverage and breakfast false positives and repairs category typos from item names", () => {
   const intent = mergeSearchIntent("lunch");
   const results = lunchItems
@@ -143,6 +232,44 @@ test("lunch ranking excludes beverage and breakfast false positives and repairs 
   assert.equal(classifyFoodItem(lunchItems[3], restaurant).foodCategory, "SOUP");
   assert.ok(classifyFoodItem(lunchItems[6], restaurant).mealTypes.includes("LUNCH"));
   assert.ok(classifyFoodItem({ name: "Chicken Shawarma" }, restaurant).mealTypes.includes("DINNER"));
+});
+
+test("semantic tags are derived from item and restaurant evidence", () => {
+  const biryani = classifyFoodItem({ name: "Chicken Biryani", category: "Biryani" }, {
+    ...restaurant,
+    cuisine: ["Indian"]
+  });
+  for (const tag of ["rice", "indian", "maincourse", "lunch", "dinner", "protein"]) {
+    assert.ok(biryani.semanticTags.includes(tag), `Chicken Biryani should have the ${tag} tag`);
+  }
+  const grill = classifyFoodItem({ name: "Arabic Mixed Grill", category: "Grill" }, {
+    ...restaurant,
+    cuisine: ["Arabic"]
+  });
+  for (const tag of ["grill", "protein", "arabic", "dinner", "lunch"]) {
+    assert.ok(grill.semanticTags.includes(tag), `Arabic Mixed Grill should have the ${tag} tag`);
+  }
+  const lassi = classifyFoodItem({ name: "Mango Lassi", category: "Beverage" }, restaurant);
+  assert.ok(["drink", "beverage", "sweet"].every((tag) => lassi.semanticTags.includes(tag)));
+});
+
+test("opt-in meal filters exclude mislabeled drinks and desserts while preserving explicit requests", () => {
+  const lunch = mergeSearchIntent("lunch");
+  const mislabeledDrink = { name: "Mango Lassi", category: "Lunch", price: 12 };
+  const mislabeledDessert = { name: "Chocolate Cake", category: "Lunch", price: 15 };
+  assert.ok(relevanceScore({
+    item: mislabeledDrink, restaurant, intent: lunch, query: "lunch"
+  }));
+  assert.equal(relevanceScore({
+    item: mislabeledDrink, restaurant, intent: lunch, query: "lunch", qualityFeaturesEnabled: true
+  }), null);
+  assert.equal(relevanceScore({
+    item: mislabeledDessert, restaurant, intent: lunch, query: "lunch", qualityFeaturesEnabled: true
+  }), null);
+  const explicitDessert = mergeSearchIntent("lunch dessert");
+  assert.ok(relevanceScore({
+    item: mislabeledDessert, restaurant, intent: explicitDessert, query: "lunch dessert", qualityFeaturesEnabled: true
+  }));
 });
 
 test("taxonomy uses item evidence, restaurant cuisine, popularity, and explicit time windows", () => {

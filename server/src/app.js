@@ -51,6 +51,13 @@ const {
   MEAL_TYPES,
   DIETARY_TERMS,
   parseRuleBasedIntent,
+  classifySearchIntent,
+  searchIntentAllowsMenuResults,
+  shouldUseFoodIntentAi,
+  extractRestaurantSearchTerm,
+  rankRestaurantMatches,
+  resolveRestaurantEntity,
+  confidenceBand,
   mergeSearchIntent,
   buildMongoTextSearch,
   relevanceScore,
@@ -75,11 +82,15 @@ const apiOrigin = process.env.CLIENT_ORIGIN || "http://localhost:4200";
 const partnerTermsVersion = "2026-10-v1";
 const MAX_BANNERS = 20;
 const restaurantRoles = ["RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"];
+const searchQualityV2Enabled = process.env.KABHI_SEARCH_QUALITY_V2 === "true";
+const searchOrderAttributionEnabled = process.env.KABHI_SEARCH_ORDER_ATTRIBUTION === "true";
 const adminNotificationEmail = () => process.env.ADMIN_NOTIFICATION_EMAIL || "kabhioffical92@gmail.com";
 
 const RESTAURANT_FIELD_LABELS = {
   name: "Restaurant name",
   hotelName: "Hotel name",
+  searchAliases: "Search aliases",
+  searchKeywords: "Search keywords",
   cuisine: "Cuisine",
   description: "Description",
   address: "Address",
@@ -1255,20 +1266,37 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
   const query = { status: "APPROVED" };
   if (req.query.search) {
     const search = String(req.query.search).slice(0, 80);
+    const parsedIntent = parseRuleBasedIntent(search);
+    const searchIntent = classifySearchIntent(search, parsedIntent);
+    const restaurantOnlySearch = !searchIntentAllowsMenuResults(searchIntent.type);
+    const restaurantSearchTerm = searchIntent.type === "RESTAURANT_SEARCH"
+      ? extractRestaurantSearchTerm(search)
+      : searchIntent.type === "CUISINE_SEARCH"
+        ? parsedIntent.cuisines[0] || search
+        : searchIntent.type === "LOCATION_SEARCH"
+          ? parsedIntent.locationQuery || ""
+          : search;
+    const escapedRestaurantTerm = restaurantSearchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     query.$or = [
-      { name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } },
-      { cuisine: { $elemMatch: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } } }
+      { name: { $regex: escapedRestaurantTerm, $options: "i" } },
+      { hotelName: { $regex: escapedRestaurantTerm, $options: "i" } },
+      { searchAliases: { $elemMatch: { $regex: escapedRestaurantTerm, $options: "i" } } },
+      { searchKeywords: { $elemMatch: { $regex: escapedRestaurantTerm, $options: "i" } } },
+      { cuisine: { $elemMatch: { $regex: escapedRestaurantTerm, $options: "i" } } },
+      { address: { $regex: escapedRestaurantTerm, $options: "i" } }
     ];
-    const matchingItems = await MenuItem.find({
-      name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" },
-      active: true,
-      availability: "AVAILABLE",
-      $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
-    }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean();
-    const matchingRestaurantIds = [...new Set(matchingItems
-      .filter(isMenuItemWithinAvailability)
-      .map((item) => String(item.restaurantId)))];
-    if (matchingRestaurantIds.length) query.$or.push({ _id: { $in: matchingRestaurantIds } });
+    if (!restaurantOnlySearch) {
+      const matchingItems = await MenuItem.find({
+        name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" },
+        active: true,
+        availability: "AVAILABLE",
+        $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+      }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean();
+      const matchingRestaurantIds = [...new Set(matchingItems
+        .filter(isMenuItemWithinAvailability)
+        .map((item) => String(item.restaurantId)))];
+      if (matchingRestaurantIds.length) query.$or.push({ _id: { $in: matchingRestaurantIds } });
+    }
   }
   if (req.query.open === "true") query.availability = "OPEN";
   const restaurants = await Restaurant.find(query)
@@ -1391,10 +1419,12 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   }).format(new Date()));
   const timeOfDay = qatarHour < 11 ? "morning" : qatarHour < 16 ? "afternoon" : "evening";
   const ruleIntent = parseRuleBasedIntent(query);
+  const initialSearchIntent = classifySearchIntent(query, ruleIntent);
+  const useAiForFilters = shouldUseFoodIntentAi(ruleIntent, initialSearchIntent, query);
   let recentOrders = [];
   let historyRestaurants = [];
   let assistantResult;
-  if (ruleIntent.needsAi) {
+  if (useAiForFilters) {
     if (req.user?.role === "CUSTOMER") {
       recentOrders = await Order.find({ customerId: req.user._id })
         .sort({ createdAt: -1 })
@@ -1424,7 +1454,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     };
   }
   const rawIntent = assistantResult.result;
-  if (ruleIntent.needsAi && (!rawIntent || typeof rawIntent !== "object" ||
+  if (useAiForFilters && (!rawIntent || typeof rawIntent !== "object" ||
       !Array.isArray(rawIntent.keywords) || !Array.isArray(rawIntent.cuisines) ||
       !Array.isArray(rawIntent.dietaryTerms) ||
       !(MEAL_TYPES.includes(rawIntent.mealTime) || rawIntent.mealTime === null) ||
@@ -1432,6 +1462,10 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     throw new AiServiceError("The AI service returned invalid food-search filters.", 502, "INVALID_RESPONSE");
   }
   const intent = mergeSearchIntent(query, rawIntent);
+  const detectedSearchIntent = classifySearchIntent(query, intent, assistantResult.model !== "rule-based");
+  const searchIntent = detectedSearchIntent.confidence >= 0.6
+    ? detectedSearchIntent
+    : { ...detectedSearchIntent, type: "FUZZY_SEARCH" };
   const keywords = intent.keywords;
   const cuisines = intent.cuisines;
   const minPrice = intent.minPrice;
@@ -1443,11 +1477,36 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const dietaryTerms = intent.dietaryTerms.filter((value) => DIETARY_TERMS.includes(value));
   const mealTime = MEAL_TYPES.includes(intent.mealTime) ? intent.mealTime : null;
   const locationQuery = intent.locationQuery;
-  const restaurantDocuments = await Restaurant.find({ status: "APPROVED", availability: "OPEN" })
-    .select("name cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId")
-    .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
-    .limit(200)
-    .lean();
+  const restaurantNameSearch = ["RESTAURANT_SEARCH", "FUZZY_SEARCH"].includes(searchIntent.type);
+  const restaurantSearchTerm = restaurantNameSearch ? extractRestaurantSearchTerm(query) : "";
+  const restaurantProjection = "name hotelName searchAliases searchKeywords cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId";
+  let restaurantDocuments;
+  if (restaurantNameSearch && restaurantSearchTerm) {
+    restaurantDocuments = await Restaurant.find({
+      status: "APPROVED",
+      $text: { $search: restaurantSearchTerm }
+    })
+      .select(restaurantProjection)
+      .sort({ score: { $meta: "textScore" }, ratingAverage: -1, ratingCount: -1 })
+      .limit(200)
+      .lean();
+    if (!restaurantDocuments.length) {
+      restaurantDocuments = await Restaurant.find({ status: "APPROVED" })
+        .select(restaurantProjection)
+        .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
+        .limit(500)
+        .lean();
+    }
+  } else {
+    restaurantDocuments = await Restaurant.find({
+      status: "APPROVED",
+      ...(restaurantNameSearch ? {} : { availability: "OPEN" })
+    })
+      .select(restaurantProjection)
+      .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
+      .limit(restaurantNameSearch ? 500 : 200)
+      .lean();
+  }
   const partnerRestaurantIds = restaurantDocuments
     .filter((restaurant) => restaurant.partnerRegistrationId)
     .map((restaurant) => restaurant._id);
@@ -1495,6 +1554,114 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     }
   }
   const restaurantById = new Map(restaurants.map((restaurant) => [String(restaurant._id), restaurant]));
+  const restaurantListingIntent = !searchIntentAllowsMenuResults(searchIntent.type) && !keywords.length;
+  if (restaurantListingIntent) {
+    const rankedRestaurantMatches = ["RESTAURANT_SEARCH", "FUZZY_SEARCH"].includes(searchIntent.type)
+      ? searchQualityV2Enabled
+        ? resolveRestaurantEntity(restaurants, query, restaurants.length || 5)
+        : rankRestaurantMatches(restaurants, query, restaurants.length || 5)
+      : [...restaurants]
+        .sort((left, right) =>
+          (latitude !== null ? left.distanceKm - right.distanceKm : 0) ||
+          (right.ratingAverage || 0) - (left.ratingAverage || 0) ||
+          (right.ratingCount || 0) - (left.ratingCount || 0) ||
+          String(left.name || "").localeCompare(String(right.name || ""))
+        )
+        .map((restaurant) => ({ restaurant, score: 100, matchType: "CATALOG" }));
+    const matchingRestaurantCount = rankedRestaurantMatches.length;
+    const selectedMatches = rankedRestaurantMatches.slice(0, 5);
+    const restaurantResults = selectedMatches.map(({ restaurant }) => restaurant);
+    const restaurantMatchType = selectedMatches[0]?.matchType || "NONE";
+    const publicRestaurantResults = selectedMatches.map((match) => {
+      const { restaurant } = match;
+      const { partnerRegistrationId, searchAliases, searchKeywords, ...publicRestaurant } = restaurant;
+      return {
+        ...publicRestaurant,
+        _id: String(publicRestaurant._id),
+        relevanceScore: match.score,
+        ...confidenceBand(match.score),
+        relevanceReasons: match.reasons || [
+          restaurantMatchType === "CATALOG" ? "Catalog restaurant result" : `${match.matchType.toLowerCase()} restaurant match`
+        ]
+      };
+    });
+    const suggestedAlternatives = matchingRestaurantCount
+      ? []
+      : ["Popular restaurants", "Nearby restaurants"];
+    const searchEvent = await AiSearchEvent.create({
+      actorId: req.user?._id || null,
+      actorRole: req.user?.role || "GUEST",
+      queryKey: searchIntent.type.toLowerCase(),
+      intentType: searchIntent.type,
+      intentConfidence: searchIntent.confidence,
+      keywords: keywords.slice(0, 3),
+      cuisines,
+      mealTime,
+      minPrice,
+      maxPrice,
+      peopleCount,
+      restaurantIds: restaurantResults.map((restaurant) => restaurant._id),
+      restaurantCount: matchingRestaurantCount,
+      itemCount: 0,
+      matchingItemCount: 0,
+      topRelevanceScore: selectedMatches[0]?.score ?? null,
+      qualitySignal: !matchingRestaurantCount
+        ? "NO_RESULTS"
+        : selectedMatches[0].score < 70
+          ? "WEAK_MATCH"
+          : "GOOD_MATCH",
+      searchMode: assistantResult.model === "rule-based" ? "RULE_BASED" : "OPENAI",
+      searchDurationMs: Date.now() - searchStartedAt,
+      promotionCount: 0
+    });
+    const matchMessage = searchIntent.type === "RESTAURANT_SEARCH"
+      ? matchingRestaurantCount
+        ? `Here are KABHI restaurants matching "${searchIntent.entity || query}".`
+        : `No restaurant named "${searchIntent.entity || query}" was found.`
+      : matchingRestaurantCount
+        ? "Here are restaurants matching your cuisine or location search."
+        : "No restaurants matched that cuisine or location in the current KABHI catalog.";
+    res.json({
+      reply: searchIntent.type === "FUZZY_SEARCH" && !matchingRestaurantCount
+        ? "No confident restaurant or menu match was found in the KABHI catalog."
+        : matchMessage,
+      searchIntent: { ...searchIntent, matchType: restaurantMatchType },
+      suggestedAlternatives,
+      restaurantMatchType,
+      intent: {
+        keywords,
+        cuisines,
+        minPrice,
+        maxPrice,
+        dietaryTerms,
+        mealTime,
+        locationQuery: locationQuery || null,
+        peopleCount
+      },
+      searchId: String(searchEvent._id),
+      matchingItemCount: 0,
+      matchingRestaurantCount,
+      summary: {
+        understood: searchIntent.entity || searchIntent.type.replaceAll("_", " ").toLowerCase(),
+        matchingItemCount: 0,
+        matchingRestaurantCount,
+        topMatches: publicRestaurantResults.slice(0, 3).map((restaurant) => restaurant.name),
+        reasons: [...new Set(publicRestaurantResults.flatMap((restaurant) => restaurant.relevanceReasons))].slice(0, 3)
+      },
+      restaurants: publicRestaurantResults,
+      recommendations: [],
+      popularChoices: [],
+      promotions: [],
+      relatedSearches: [],
+      limitations: buildSearchLimitations({ ...intent, locationProvided: latitude !== null }),
+      usage: {
+        inputTokens: assistantResult.usage.inputTokens,
+        outputTokens: assistantResult.usage.outputTokens,
+        estimatedCostUsd: assistantResult.usage.estimatedCostUsd
+      }
+    });
+    return;
+  }
   const menuQuery = {
     restaurantId: { $in: restaurants.map((restaurant) => restaurant._id) },
     active: true,
@@ -1520,11 +1687,12 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
         intent: { ...intent, locationProvided: latitude !== null },
         query,
         localMealTime,
+        qualityFeaturesEnabled: searchQualityV2Enabled,
         availableNow: true
       });
       return { item, restaurant, relevance };
     })
-    .filter(({ relevance }) => relevance !== null)
+    .filter(({ relevance }) => relevance !== null && (!searchQualityV2Enabled || relevance.score >= 50))
     .filter(() => !(intent.promotionSearch && !keywords.length))
     .sort((left, right) =>
       (intent.valueMode ? left.relevance.itemPrice - right.relevance.itemPrice : 0) ||
@@ -1552,6 +1720,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       imageUrl: item.imageUrl || ""
     },
     relevanceScore: relevance.score,
+    ...confidenceBand(relevance.score),
     relevanceReasons: relevance.reasons,
     taxonomy: relevance.taxonomy,
     restaurant: {
@@ -1612,6 +1781,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     discountValue: promotion.discountValue,
     minimumOrder: promotion.minimumOrder,
     maximumDiscount: promotion.maximumDiscount,
+    relevanceReasons: ["Active catalog promotion"],
     restaurantName: promotion.restaurantId
       ? restaurantById.get(String(promotion.restaurantId))?.name || ""
       : "KABHI"
@@ -1649,6 +1819,8 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     actorId: req.user?._id || null,
     actorRole: req.user?.role || "GUEST",
     queryKey,
+    intentType: searchIntent.type,
+    intentConfidence: searchIntent.confidence,
     keywords: analyticsKeywords,
     cuisines: analyticsCuisines,
     mealTime,
@@ -1662,7 +1834,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     topRelevanceScore: rankedItems[0]?.relevance.score ?? null,
     qualitySignal: !matchingItemCount && !promotionResults.length
       ? "NO_RESULTS"
-      : (rankedItems[0]?.relevance.score ?? 0) < 40 && !promotionResults.length
+      : (rankedItems[0]?.relevance.score ?? 0) < (searchQualityV2Enabled ? 70 : 40) && !promotionResults.length
         ? "WEAK_MATCH"
         : "GOOD_MATCH",
     searchMode: assistantResult.model === "rule-based" ? "RULE_BASED" : "OPENAI",
@@ -1675,6 +1847,9 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       : promotionResults.length
         ? "Here are active offers currently available from KABHI restaurants."
         : "I couldn't find an available menu match. Try adjusting the dish, area, or budget.",
+    searchIntent: { ...searchIntent, matchType: "CATALOG" },
+    suggestedAlternatives: [],
+    restaurantMatchType: "CATALOG",
     intent: {
       keywords,
       cuisines,
@@ -1688,7 +1863,26 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     searchId: String(searchEvent._id),
     matchingItemCount,
     matchingRestaurantCount,
-    restaurants: restaurantResults,
+    restaurants: restaurantResults.map((restaurant) => {
+      const { partnerRegistrationId, searchAliases, searchKeywords, ...publicRestaurant } = restaurant;
+      const restaurantRelevance = rankedItems.find((entry) => String(entry.restaurant._id) === String(restaurant._id))?.relevance;
+      return {
+        ...publicRestaurant,
+        _id: String(publicRestaurant._id),
+        relevanceScore: restaurantRelevance?.score ?? 100,
+        ...confidenceBand(restaurantRelevance?.score ?? 100),
+        relevanceReasons: restaurantRelevance?.reasons?.length
+          ? ["Sells matching menu items", ...restaurantRelevance.reasons].slice(0, 4)
+          : ["Sells matching menu items"]
+      };
+    }),
+    summary: {
+      understood: mealTime || searchIntent.entity || searchIntent.type.replaceAll("_", " ").toLowerCase(),
+      matchingItemCount,
+      matchingRestaurantCount,
+      topMatches: recommendations.slice(0, 3).map(({ item }) => item.name),
+      reasons: [...new Set(recommendations.flatMap(({ relevanceReasons }) => relevanceReasons))].slice(0, 3)
+    },
     recommendations,
     popularChoices,
     promotions: promotionResults,
@@ -1894,11 +2088,16 @@ async function getAiSearchAnalytics(match = {}) {
   const clicksMatch = match.restaurantIds
     ? { ...baseMatch, clickedRestaurantId: match.restaurantIds }
     : { ...baseMatch, clickedAt: { $ne: null } };
-  const [searches, noResultSearches, lowQualitySearches, clickedSearches, topFoods, topCuisines, popularQueries, trendingFoods, qualitySummary] = await Promise.all([
+  const [searches, noResultSearches, lowQualitySearches, clickedSearches, searchesWithOrders, attributedOrders, topFoods, topCuisines, popularQueries, trendingFoods, qualitySummary, intentBreakdown] = await Promise.all([
     AiSearchEvent.countDocuments(baseMatch),
     AiSearchEvent.countDocuments({ ...baseMatch, qualitySignal: "NO_RESULTS" }),
     AiSearchEvent.countDocuments({ ...baseMatch, qualitySignal: "WEAK_MATCH" }),
     AiSearchEvent.countDocuments(clicksMatch),
+    AiSearchEvent.countDocuments({ ...baseMatch, convertedOrderCount: { $gt: 0 } }),
+    AiSearchEvent.aggregate([
+      { $match: baseMatch },
+      { $group: { _id: null, orders: { $sum: "$convertedOrderCount" } } }
+    ]),
     AiSearchEvent.aggregate([
       { $match: baseMatch },
       { $unwind: "$keywords" },
@@ -1932,13 +2131,21 @@ async function getAiSearchAnalytics(match = {}) {
         $group: {
           _id: null,
           averageTopRelevanceScore: { $avg: "$topRelevanceScore" },
-          averageSearchDurationMs: { $avg: "$searchDurationMs" }
+          averageSearchDurationMs: { $avg: "$searchDurationMs" },
+          averageIntentConfidence: { $avg: "$intentConfidence" }
         }
       }
+    ]),
+    AiSearchEvent.aggregate([
+      { $match: baseMatch },
+      { $group: { _id: "$intentType", searches: { $sum: 1 }, averageConfidence: { $avg: "$intentConfidence" } } },
+      { $sort: { searches: -1, _id: 1 } },
+      { $limit: 8 }
     ])
   ]);
   const averageTopRelevanceScore = qualitySummary[0]?.averageTopRelevanceScore;
   const averageSearchDurationMs = qualitySummary[0]?.averageSearchDurationMs;
+  const averageIntentConfidence = qualitySummary[0]?.averageIntentConfidence;
   return {
     periodDays: 30,
     summary: {
@@ -1948,13 +2155,22 @@ async function getAiSearchAnalytics(match = {}) {
       lowQualitySearches,
       averageTopRelevanceScore: Number.isFinite(averageTopRelevanceScore) ? averageTopRelevanceScore : null,
       averageSearchDurationMs: Number.isFinite(averageSearchDurationMs) ? averageSearchDurationMs : null,
+      averageIntentConfidence: Number.isFinite(averageIntentConfidence) ? averageIntentConfidence : null,
       resultClicks: clickedSearches,
-      clickThroughRate: searches ? clickedSearches / searches : null
+      clickThroughRate: searches ? clickedSearches / searches : null,
+      searchesWithOrders,
+      attributedOrders: attributedOrders[0]?.orders || 0,
+      orderConversionRate: searches ? searchesWithOrders / searches : null
     },
     topFoods: topFoods.map((entry) => ({ term: entry._id, searches: entry.searches })),
     topCuisines: topCuisines.map((entry) => ({ term: entry._id, searches: entry.searches })),
     popularQueries: popularQueries.map((entry) => ({ term: entry._id, searches: entry.searches })),
-    trendingFoods: trendingFoods.map((entry) => ({ term: entry._id, searches: entry.searches }))
+    trendingFoods: trendingFoods.map((entry) => ({ term: entry._id, searches: entry.searches })),
+    intentBreakdown: intentBreakdown.map((entry) => ({
+      intent: typeof entry._id === "string" ? entry._id : "UNKNOWN",
+      searches: entry.searches,
+      averageConfidence: Number.isFinite(entry.averageConfidence) ? entry.averageConfidence : null
+    }))
   };
 }
 
@@ -2426,6 +2642,15 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
   const restaurant = await Restaurant.findOne({ _id: restaurantId, status: "APPROVED" });
   if (!restaurant) return res.status(404).json({ error: "This restaurant is not available for ordering." });
   if (restaurant.availability !== "OPEN") return res.status(409).json({ error: "This restaurant is not accepting orders right now." });
+  let sourceSearchEventId = null;
+  if (searchOrderAttributionEnabled && mongoose.isValidObjectId(req.body.searchId)) {
+    const sourceSearchEvent = await AiSearchEvent.findOne({
+      _id: req.body.searchId,
+      actorId: signedCustomer?._id || null,
+      restaurantIds: restaurant._id
+    }).select("_id").lean();
+    sourceSearchEventId = sourceSearchEvent?._id || null;
+  }
   const registration = await RestaurantRegistration.findOne({
     restaurantId: restaurant._id,
     status: "APPROVED",
@@ -2521,6 +2746,7 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     idempotencyKey,
     customerId: signedCustomer ? signedCustomer._id : null,
     guest: { name: signedCustomer.name, phone: String(signedCustomer.phone).replace(/[^\d+]/g, "") },
+    sourceSearchEventId,
     restaurantId: restaurant._id,
     restaurantName: restaurant.name,
     items: orderItems,
@@ -2542,6 +2768,20 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     notificationOutbox: [createRestaurantOrderOutboxEntry(`${idempotencyKey}:NEW_ORDER`, restaurant._id)],
     statusHistory: [{ previousStatus: "", status: "RESTAURANT_PENDING", changedBy: "SYSTEM", role: "SYSTEM" }]
   });
+  if (sourceSearchEventId) {
+    try {
+      await AiSearchEvent.updateOne(
+        { _id: sourceSearchEventId },
+        { $inc: { convertedOrderCount: 1 } }
+      );
+    } catch (error) {
+      console.error("Could not record AI search order conversion.", {
+        orderId: String(order._id),
+        searchEventId: String(sourceSearchEventId),
+        error
+      });
+    }
+  }
   await notificationService.attemptOrderNotifications(order._id);
   await CustomerCart.deleteOne({ customerId: signedCustomer._id });
   if (customerTermsAcceptanceRequired) {
@@ -3493,6 +3733,27 @@ app.patch("/api/admin/restaurants/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), a
   if (Object.hasOwn(updates, "name") && !updates.name) return res.status(400).json({ error: "Restaurant name cannot be empty." });
   if (Object.hasOwn(updates, "address") && !updates.address) return res.status(400).json({ error: "Restaurant address cannot be empty." });
   if (Object.hasOwn(updates, "email")) updates.email = updates.email.toLowerCase();
+  for (const field of ["searchAliases", "searchKeywords"]) {
+    if (!Object.hasOwn(req.body, field)) continue;
+    const rawValues = Array.isArray(req.body[field])
+      ? req.body[field]
+      : typeof req.body[field] === "string"
+        ? req.body[field].split(",")
+        : req.body[field] == null
+          ? []
+          : null;
+    if (!rawValues || rawValues.length > 30 ||
+        rawValues.some((value) => typeof value !== "string" || value.trim().length > 80)) {
+      return res.status(400).json({ error: `${field === "searchAliases" ? "Search aliases" : "Search keywords"} must contain up to 30 text values of 80 characters or fewer.` });
+    }
+    updates[field] = [...new Set(rawValues.map((value) => value.trim()).filter(Boolean))];
+  }
+  if (Object.hasOwn(updates, "searchAliases") || Object.hasOwn(updates, "searchKeywords")) {
+    updates.searchText = [
+      ...(updates.searchAliases || restaurant.searchAliases || []),
+      ...(updates.searchKeywords || restaurant.searchKeywords || [])
+    ].join(" ").slice(0, 5000);
+  }
   if (Object.hasOwn(req.body, "cuisine")) {
     const cuisine = Array.isArray(req.body.cuisine)
       ? req.body.cuisine.map((entry) => String(entry).trim()).filter(Boolean)
@@ -3542,11 +3803,12 @@ app.patch("/api/admin/restaurants/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), a
     updates.longitude = longitude;
     updates.serviceRadiusKm = serviceRadiusKm;
   }
+  const externallyChangedFields = Object.keys(updates).filter((field) => field !== "searchText");
   const previousValues = Object.fromEntries(Object.keys(updates).map((field) => [field, emailValue(restaurant[field])]));
   Object.assign(restaurant, updates);
   await restaurant.save();
-  await writeAudit({ user: req.user, action: "ADMIN_RESTAURANT_UPDATED", entity: "Restaurant", entityId: restaurant._id, details: { fields: Object.keys(updates) } });
-  const changedFields = changedEmailFields(previousValues, restaurant, Object.keys(updates), RESTAURANT_FIELD_LABELS);
+  await writeAudit({ user: req.user, action: "ADMIN_RESTAURANT_UPDATED", entity: "Restaurant", entityId: restaurant._id, details: { fields: externallyChangedFields } });
+  const changedFields = changedEmailFields(previousValues, restaurant, externallyChangedFields, RESTAURANT_FIELD_LABELS);
   const statusChanged = previousStatus !== restaurant.status;
   const changes = changedFields.map((change) => change.label === "imageData"
     ? { ...change, label: "Restaurant image", previous: change.previous ? "Set" : "Not set", next: change.next ? "Set" : "Removed" }

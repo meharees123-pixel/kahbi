@@ -73,6 +73,8 @@ interface Restaurant {
   logoImageData?: string;
   logoUrl?: string;
   hotelName?: string;
+  searchAliases?: string[];
+  searchKeywords?: string[];
   cuisine: string[];
   description: string;
   address: string;
@@ -95,6 +97,10 @@ interface Restaurant {
   ratingAverage: number;
   ratingCount: number;
   distanceKm?: number | null;
+  relevanceScore?: number;
+  confidenceScore?: number;
+  confidenceBand?: string;
+  relevanceReasons?: string[];
   demo?: boolean;
 }
 
@@ -132,6 +138,8 @@ interface FoodAssistantSuggestion {
     imageUrl: string;
   };
   relevanceScore: number;
+  confidenceScore: number;
+  confidenceBand: string;
   relevanceReasons: string[];
   taxonomy: {
     mealTypes: string[];
@@ -140,6 +148,7 @@ interface FoodAssistantSuggestion {
     foodCategory: string;
     dietTypes: string[];
     popularity: string;
+    semanticTags: string[];
     timeAvailability: { start: string; end: string }[];
   };
   restaurant: Restaurant;
@@ -148,6 +157,15 @@ interface FoodAssistantSuggestion {
 interface FoodAssistantResponse {
   reply: string;
   searchId: string;
+  searchIntent: {
+    type: string;
+    confidence: number;
+    entity: string;
+    source: string;
+    matchType: string;
+  };
+  suggestedAlternatives: string[];
+  restaurantMatchType: string;
   matchingItemCount: number;
   matchingRestaurantCount: number;
   intent: {
@@ -173,10 +191,18 @@ interface FoodAssistantResponse {
     discountValue: number;
     minimumOrder: number;
     maximumDiscount: number;
+    relevanceReasons: string[];
     restaurantName: string;
   }[];
   relatedSearches: string[];
   limitations: string[];
+  summary: {
+    understood: string;
+    matchingItemCount: number;
+    matchingRestaurantCount: number;
+    topMatches: string[];
+    reasons: string[];
+  };
 }
 
 interface AiSearchAnalytics {
@@ -188,13 +214,18 @@ interface AiSearchAnalytics {
     lowQualitySearches: number;
     averageTopRelevanceScore: number | null;
     averageSearchDurationMs: number | null;
+    averageIntentConfidence: number | null;
     resultClicks: number;
     clickThroughRate: number | null;
+    searchesWithOrders: number;
+    attributedOrders: number;
+    orderConversionRate: number | null;
   };
   topFoods: { term: string; searches: number }[];
   topCuisines: { term: string; searches: number }[];
   popularQueries: { term: string; searches: number }[];
   trendingFoods: { term: string; searches: number }[];
+  intentBreakdown: { intent: string; searches: number; averageConfidence: number | null }[];
 }
 
 interface AiChatMessage {
@@ -829,6 +860,8 @@ export class AppComponent implements OnInit, OnDestroy {
   adminRestaurantOrdersTotalPages = 0;
   adminRestaurantOrdersLoading = false;
   adminCuisineDraft = '';
+  adminSearchAliasesDraft = '';
+  adminSearchKeywordsDraft = '';
   adminRestaurantSearch = '';
   adminMenu: MenuItem[] = [];
   allOrders: Order[] = [];
@@ -2487,7 +2520,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   openAiRecommendation(recommendation: FoodAssistantSuggestion, addToCart = false): void {
     this.trackAiSearchClick(recommendation.restaurant);
-    this.openRestaurant(recommendation.restaurant, addToCart ? recommendation.item._id : undefined);
+    this.openRestaurant(
+      recommendation.restaurant,
+      addToCart ? recommendation.item._id : undefined,
+      addToCart ? this.aiSearchResult?.searchId : undefined
+    );
   }
 
   loadAiUsage(): void {
@@ -3028,7 +3065,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  openRestaurant(restaurant: Restaurant, addMenuItemId?: string): void {
+  openRestaurant(restaurant: Restaurant, addMenuItemId?: string, searchId?: string): void {
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${restaurant._id}/menu`).subscribe({
       next: (data) => {
         this.selectedRestaurant = {
@@ -3047,7 +3084,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.error = '';
         if (addMenuItemId) {
           const item = data.items.find((menuItem) => menuItem._id === addMenuItemId);
-          if (item) this.addToCart(item);
+          if (item) this.addToCart(item, searchId);
           else this.notice = 'That menu item is no longer available. Review the current menu instead.';
         }
         this.changeDetector.markForCheck();
@@ -3056,7 +3093,7 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  addToCart(item: MenuItem): void {
+  addToCart(item: MenuItem, searchId?: string): void {
     if (!this.selectedRestaurant || this.selectedRestaurant.availability !== 'OPEN' || item.availability !== 'AVAILABLE') return;
     if ((this.cart[item._id] || 0) >= 20) return;
     const cartRestaurantId = sessionStorage.getItem('kahbi.cartRestaurant');
@@ -3064,8 +3101,10 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!window.confirm('Your cart has items from another restaurant. Clear it and add this item?')) return;
       this.cart = {};
       this.cartMenu = [];
+      sessionStorage.removeItem('kahbi.cartSearchId');
     }
     sessionStorage.setItem('kahbi.cartRestaurant', this.selectedRestaurant._id);
+    if (searchId) sessionStorage.setItem('kahbi.cartSearchId', searchId);
     if (!this.cartMenu.length || cartRestaurantId !== this.selectedRestaurant._id) this.cartMenu = this.menu;
     this.cart[item._id] = (this.cart[item._id] || 0) + 1;
     this.persistCart();
@@ -3080,6 +3119,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!this.cartCount) {
       this.cartMenu = [];
       sessionStorage.removeItem('kahbi.cartRestaurant');
+      sessionStorage.removeItem('kahbi.cartSearchId');
     }
     this.persistCart();
     this.syncCustomerCart();
@@ -3141,6 +3181,7 @@ export class AppComponent implements OnInit, OnDestroy {
     } catch {
       localStorage.removeItem(this.cartStorageKey);
       sessionStorage.removeItem('kahbi.cartRestaurant');
+      sessionStorage.removeItem('kahbi.cartSearchId');
       this.showError({ error: { error: 'Your saved cart could not be restored. Please add your items again.' } });
       return;
     }
@@ -3170,6 +3211,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.cart = restoredCart;
           if (!this.cartCount) {
             sessionStorage.removeItem('kahbi.cartRestaurant');
+            sessionStorage.removeItem('kahbi.cartSearchId');
           }
           this.persistCart();
           if (unavailableItems.length) {
@@ -3192,6 +3234,7 @@ export class AppComponent implements OnInit, OnDestroy {
     ).subscribe({
       next: ({ cart, removedItems }) => {
         if (cart) {
+          sessionStorage.removeItem('kahbi.cartSearchId');
           this.selectedRestaurant = {
             ...cart.restaurant,
             distanceKm: this.deliveryLatitude !== null && this.deliveryLongitude !== null &&
@@ -3207,6 +3250,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.cart = {};
           this.cartMenu = [];
           sessionStorage.removeItem('kahbi.cartRestaurant');
+          sessionStorage.removeItem('kahbi.cartSearchId');
           this.persistCart();
           this.notice = 'Unavailable items were removed from your cart.';
         } else if (this.cartCount && sessionStorage.getItem('kahbi.cartRestaurant')) {
@@ -3219,6 +3263,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.cart = {};
           this.cartMenu = [];
           sessionStorage.removeItem('kahbi.cartRestaurant');
+          sessionStorage.removeItem('kahbi.cartSearchId');
           this.persistCart();
         }
         afterLoad?.();
@@ -3543,6 +3588,8 @@ export class AppComponent implements OnInit, OnDestroy {
       customerTermsAccepted: this.customerTerms.acceptanceRequired ? this.customerTermsAccepted : false,
       idempotencyKey
     };
+    const searchId = sessionStorage.getItem('kahbi.cartSearchId');
+    if (searchId) body['searchId'] = searchId;
     if (this.saveCheckoutAddress && this.selectedCheckoutAddressId) {
       body['savedAddressId'] = this.selectedCheckoutAddressId;
     }
@@ -3601,6 +3648,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.customerTerms = { ...this.customerTerms!, acceptanceRequired: false };
         this.customerTermsAccepted = false;
         sessionStorage.removeItem('kahbi.cartRestaurant');
+        sessionStorage.removeItem('kahbi.cartSearchId');
         this.persistCart();
         this.trackedOrder = order;
         this.trackReference = order.reference;
@@ -5619,6 +5667,8 @@ export class AppComponent implements OnInit, OnDestroy {
         this.adminRestaurantOrdersTotalPages = 0;
         this.adminRestaurantOrdersLoading = false;
         this.adminCuisineDraft = restaurant.cuisine.join(', ');
+        this.adminSearchAliasesDraft = restaurant.searchAliases?.join(', ') || '';
+        this.adminSearchKeywordsDraft = restaurant.searchKeywords?.join(', ') || '';
         this.adminRestaurantImageDraft = '';
         this.adminMenu = [];
         this.adminMenuImageDrafts = {};
@@ -5643,6 +5693,8 @@ export class AppComponent implements OnInit, OnDestroy {
         if (this.adminRestaurant) {
           this.adminRestaurant = restaurants.find((restaurant) => restaurant._id === this.adminRestaurant?._id) || null;
           this.adminCuisineDraft = this.adminRestaurant?.cuisine.join(', ') || '';
+          this.adminSearchAliasesDraft = this.adminRestaurant?.searchAliases?.join(', ') || '';
+          this.adminSearchKeywordsDraft = this.adminRestaurant?.searchKeywords?.join(', ') || '';
           this.adminRestaurantServiceRadiusMeters = (this.adminRestaurant?.serviceRadiusKm ?? 5) * 1000;
         }
       },
@@ -5653,6 +5705,8 @@ export class AppComponent implements OnInit, OnDestroy {
   selectAdminRestaurant(id: string): void {
     this.adminRestaurant = this.adminRestaurants.find((restaurant) => restaurant._id === id) || null;
     this.adminCuisineDraft = this.adminRestaurant?.cuisine.join(', ') || '';
+    this.adminSearchAliasesDraft = this.adminRestaurant?.searchAliases?.join(', ') || '';
+    this.adminSearchKeywordsDraft = this.adminRestaurant?.searchKeywords?.join(', ') || '';
     this.adminRestaurantServiceRadiusMeters = (this.adminRestaurant?.serviceRadiusKm ?? 5) * 1000;
     this.adminRestaurantTab = 'details';
     this.adminRestaurantOrders = [];
@@ -5721,6 +5775,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.http.patch<{ restaurant: Restaurant }>(`${this.api}/admin/restaurants/${restaurant._id}`, {
       name: restaurant.name,
       cuisine: this.adminCuisineDraft,
+      searchAliases: this.adminSearchAliasesDraft,
+      searchKeywords: this.adminSearchKeywordsDraft,
       description: restaurant.description,
       address: restaurant.address,
       phone: restaurant.phone || '',
@@ -5736,6 +5792,8 @@ export class AppComponent implements OnInit, OnDestroy {
         this.adminRestaurant = updated;
         this.adminRestaurantServiceRadiusMeters = (updated.serviceRadiusKm ?? 5) * 1000;
         this.adminCuisineDraft = updated.cuisine.join(', ');
+        this.adminSearchAliasesDraft = updated.searchAliases?.join(', ') || '';
+        this.adminSearchKeywordsDraft = updated.searchKeywords?.join(', ') || '';
         this.adminRestaurants = this.adminRestaurants.map((entry) => entry._id === updated._id ? updated : entry);
         this.notice = `${updated.name} details saved.`;
       },

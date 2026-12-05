@@ -14,6 +14,12 @@ const performanceIndexes = [
     key: { status: 1, availability: 1, ratingAverage: -1, ratingCount: -1 }
   },
   {
+    collection: "restaurants",
+    name: "restaurant_search_text",
+    key: { name: "text", hotelName: "text", searchText: "text" },
+    options: { weights: { name: 10, hotelName: 8, searchText: 6 } }
+  },
+  {
     collection: "menuitems",
     name: "menuitem_restaurant_approval_active_availability",
     key: { restaurantId: 1, approvalStatus: 1, active: 1, availability: 1 }
