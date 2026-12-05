@@ -531,6 +531,16 @@
         <button type="button" class="cuisine-chip" [class.active]="search === 'Seafood'" [attr.aria-pressed]="search === 'Seafood'" (click)="search = 'Seafood'; searchRestaurants()">Seafood</button>
         <button type="button" class="cuisine-chip" [class.active]="search === 'Cafe'" [attr.aria-pressed]="search === 'Cafe'" (click)="search = 'Cafe'; searchRestaurants()">Cafés</button>
       </div>
+      <section class="ai-search-results" *ngIf="aiSearchRecommendations.length" aria-labelledby="ai-search-results-title">
+        <div class="section-heading compact"><div><span class="eyebrow">KABHI AI MATCHES</span><h2 id="ai-search-results-title">Menu picks for your search</h2></div></div>
+        <div class="ai-search-result-grid">
+          <article class="ai-search-result-card" *ngFor="let recommendation of aiSearchRecommendations">
+            <div><strong>{{ recommendation.item.name }}</strong><span>{{ recommendation.item.category }} · {{ recommendation.restaurant.name }}</span><small>{{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
+            <button type="button" class="button button-quiet button-small" (click)="openAssistantRestaurant(recommendation.restaurant)">{{ money(recommendation.item.price, recommendation.item.currency) }} · View menu</button>
+          </article>
+        </div>
+        <p class="fine-print">Suggestions use current restaurant menu data. Confirm ingredients and dietary needs with the restaurant.</p>
+      </section>
       <section class="featured-restaurants-block" *ngIf="featuredRestaurants.length" aria-labelledby="featured-restaurants-title">
         <div class="section-heading compact">
           <div><span class="eyebrow">{{ featuredRestaurantsAreRated ? 'LOVED BY LOCAL DINERS' : "QATAR'S LOCAL KITCHENS" }}</span><h2 id="featured-restaurants-title">{{ featuredRestaurantsAreRated ? 'Top rated near you' : 'A few kitchens to explore' }}</h2></div>
@@ -1052,6 +1062,44 @@
         </div>
         <p class="fine-print">Revenue uses recorded billing entries and order counts use the currently loaded order set. Historical conversion and repeat-customer metrics are not available in the current reporting API.</p>
       </section>
+      <section class="ai-center-page" *ngIf="restaurantWorkspaceSection === 'ai-center'">
+        <div class="ai-studio-hero">
+          <div><span class="eyebrow">KABHI AI · RESTAURANT CENTER</span><h2>AI tools for your menu and campaigns.</h2><p>Generate editable copy, translate menu text, and review your recent AI usage. Verify every generated claim before using it.</p></div>
+          <div class="ai-studio-mark" aria-hidden="true"><span>AI</span><i></i><i></i><i></i></div>
+        </div>
+        <div class="ai-usage-grid" *ngIf="aiUsageSnapshot as usage">
+          <article><span>Requests · 30 days</span><strong>{{ usage.summary.requests }}</strong></article>
+          <article><span>Successful requests</span><strong>{{ usage.summary.succeeded }}</strong></article>
+          <article><span>Tokens · input / output</span><strong>{{ usage.summary.inputTokens }} / {{ usage.summary.outputTokens }}</strong></article>
+          <article><span>Estimated API cost</span><strong>{{ usage.summary.estimatedCostUsd === null ? 'Not configured' : '$' + (usage.summary.estimatedCostUsd | number:'1.4-4') }}</strong></article>
+        </div>
+        <p class="muted" *ngIf="aiUsageLoading">Loading AI usage…</p>
+        <p class="fine-print" *ngIf="aiUsageSnapshot && !aiUsageSnapshot.summary.costConfigured">Usage is tracked from provider token counts. Configure the model's current input/output cost rates on the API server to estimate spend.</p>
+        <p class="muted" *ngIf="user?.role === 'RESTAURANT_STAFF'">AI content generation is available to restaurant owners and managers. Ask your account owner to generate or approve menu copy.</p>
+        <div class="ai-center-tools" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'">
+          <section class="portal-panel ai-center-tool">
+            <div class="panel-heading"><div><span class="eyebrow">MENU COPY</span><h3>Generate descriptions</h3></div></div>
+            <label class="form-field"><span>Menu item name</span><input [(ngModel)]="aiContentItemName" maxlength="120" placeholder="Chicken biryani"></label>
+            <label class="form-field"><span>Cuisine (optional)</span><input [(ngModel)]="aiContentCuisine" maxlength="80" placeholder="Indian"></label>
+            <label class="form-field"><span>Known ingredients (optional)</span><textarea [(ngModel)]="aiContentIngredients" maxlength="500" rows="2" placeholder="Only include ingredients verified by your kitchen"></textarea></label>
+            <label class="form-field"><span>Additional notes (optional)</span><textarea [(ngModel)]="aiContentNotes" maxlength="500" rows="2"></textarea></label>
+            <button type="button" class="button button-accent" [disabled]="aiContentLoading || !aiContentItemName.trim()" (click)="generateAiContent('menu_description')">{{ aiContentLoading ? 'Generating…' : 'Generate descriptions' }}</button>
+            <div class="ai-generated-copy" *ngIf="aiGeneratedContent?.shortDescription"><p><strong>Short</strong>{{ aiGeneratedContent.shortDescription }}</p><p><strong>Detailed</strong>{{ aiGeneratedContent.longDescription }}</p><p><strong>Marketing</strong>{{ aiGeneratedContent.marketingDescription }}</p></div>
+          </section>
+          <section class="portal-panel ai-center-tool">
+            <div class="panel-heading"><div><span class="eyebrow">MENU TRANSLATION</span><h3>Translate menu text</h3></div></div>
+            <label class="form-field"><span>Source text</span><textarea [(ngModel)]="aiContentTranslationSource" maxlength="1000" rows="4" placeholder="Paste an approved menu name or description"></textarea></label>
+            <button type="button" class="button button-accent" [disabled]="aiContentLoading || !aiContentTranslationSource.trim()" (click)="generateAiContent('menu_translation')">{{ aiContentLoading ? 'Translating…' : 'Translate to four languages' }}</button>
+            <div class="ai-generated-copy" *ngIf="aiGeneratedContent?.english"><p><strong>English</strong>{{ aiGeneratedContent.english }}</p><p><strong>Arabic</strong>{{ aiGeneratedContent.arabic }}</p><p><strong>Hindi</strong>{{ aiGeneratedContent.hindi }}</p><p><strong>Malayalam</strong>{{ aiGeneratedContent.malayalam }}</p></div>
+          </section>
+        </div>
+        <section class="portal-panel ai-usage-log-panel">
+          <div class="panel-heading"><div><span class="eyebrow">AI ACTIVITY</span><h3>Recent requests</h3></div><button type="button" class="text-button" (click)="loadAiUsage()">Refresh ↻</button></div>
+          <div class="ai-usage-log" *ngFor="let log of aiUsageSnapshot?.logs"><span>{{ log.feature }}</span><span>{{ log.status }}</span><small>{{ log.inputTokens ?? '—' }} in · {{ log.outputTokens ?? '—' }} out · {{ log.createdAt | date:'short' }}</small></div>
+          <p class="muted" *ngIf="!aiUsageSnapshot?.logs?.length && !aiUsageLoading">No AI requests recorded for this restaurant in the last 30 days.</p>
+        </section>
+        <p class="ai-confidence-note">AI descriptions and translations are drafts, not verified menu facts. Review ingredients, pricing, dietary claims, spelling, and translation quality before publishing.</p>
+      </section>
       <section class="ai-menu-studio" *ngIf="restaurantWorkspaceSection === 'ai-menu'">
         <div class="ai-studio-hero">
           <div><span class="eyebrow">KABHI AI · MENU STUDIO</span><h2>From printed menu to launch-ready drafts.</h2><p>Upload a menu, review each extracted detail beside its source, then add approved items to your restaurant menu.</p></div>
@@ -1374,6 +1422,36 @@
           <article class="ai-menu-review-item" *ngFor="let draft of menuUploadDrafts; let draftIndex = index"><div class="bulk-menu-fields"><label>Item name<input [(ngModel)]="draft.name" maxlength="120" [disabled]="draft.status !== 'READY'"></label><label>Category<input [(ngModel)]="draft.category" maxlength="80" [disabled]="draft.status !== 'READY'"></label><label>Price (QAR)<input [(ngModel)]="draft.price" type="text" inputmode="decimal" [disabled]="draft.status !== 'READY'"></label><label>Size / portion<input [(ngModel)]="draft.sizeOrPortion" maxlength="80" [disabled]="draft.status !== 'READY'"></label><label>Description<input [(ngModel)]="draft.description" maxlength="1000" [disabled]="draft.status !== 'READY'"></label></div><ul class="bulk-row-warnings" *ngIf="draft.warnings.length"><li *ngFor="let warning of draft.warnings">{{ warning }}</li></ul><small class="menu-upload-draft-result" *ngIf="draft.error">{{ draft.error }}</small><div class="menu-upload-draft-actions"><button type="button" class="button button-accent button-small" [disabled]="draft.status !== 'READY' || menuUploadLoading" (click)="saveMenuUploadDraft(draft)">{{ draft.status === 'SAVING' ? 'Publishing…' : draft.status === 'SAVED' ? 'Published' : 'Publish item' }}</button><button type="button" class="text-button" [disabled]="draft.status === 'SAVING'" (click)="removeMenuUploadDraft(draftIndex)">Remove</button></div></article>
         </section>
       </section>
+      <section class="ai-center-page" *ngIf="adminWorkspaceSection === 'ai-center'">
+        <div class="ai-studio-hero">
+          <div><span class="eyebrow">KABHI AI · ADMIN CENTER</span><h2>Usage, operational copy, and governance.</h2><p>Review tracked AI requests and create draft campaign copy. Provider confidence and accuracy are not reported because they are not measured.</p></div>
+          <div class="ai-studio-mark" aria-hidden="true"><span>AI</span><i></i><i></i><i></i></div>
+        </div>
+        <div class="ai-usage-grid" *ngIf="aiUsageSnapshot as usage">
+          <article><span>Requests · 30 days</span><strong>{{ usage.summary.requests }}</strong></article>
+          <article><span>Success rate · tracked</span><strong>{{ usage.summary.successRate === null ? '—' : (usage.summary.successRate | percent:'1.0-1') }}</strong></article>
+          <article><span>Tokens · input / output</span><strong>{{ usage.summary.inputTokens }} / {{ usage.summary.outputTokens }}</strong></article>
+          <article><span>Estimated API cost</span><strong>{{ usage.summary.estimatedCostUsd === null ? 'Not configured' : '$' + (usage.summary.estimatedCostUsd | number:'1.4-4') }}</strong></article>
+        </div>
+        <p class="muted" *ngIf="aiUsageLoading">Loading AI usage…</p>
+        <p class="fine-print" *ngIf="aiUsageSnapshot && !aiUsageSnapshot.summary.costConfigured">Usage is tracked from provider token counts. Configure the model's current input/output cost rates on the API server to estimate spend.</p>
+        <div class="ai-center-tools">
+          <section class="portal-panel ai-center-tool">
+            <div class="panel-heading"><div><span class="eyebrow">CAMPAIGN CONTENT</span><h3>Generate promotion copy</h3></div></div>
+            <label class="form-field"><span>Campaign name</span><input [(ngModel)]="aiContentCampaign" maxlength="160" placeholder="Weekend family offer"></label>
+            <label class="form-field"><span>Offer details and terms</span><textarea [(ngModel)]="aiContentOfferDetails" maxlength="500" rows="3" placeholder="Enter only approved discount, eligibility, and offer facts"></textarea></label>
+            <label class="form-field"><span>Terms (optional)</span><textarea [(ngModel)]="aiContentTerms" maxlength="500" rows="2"></textarea></label>
+            <div class="ai-content-actions"><button type="button" class="button button-accent" [disabled]="aiContentLoading || (!aiContentCampaign.trim() && !aiContentOfferDetails.trim())" (click)="generateAiContent('promotion_copy')">Generate promotion variations</button><button type="button" class="button button-quiet" [disabled]="aiContentLoading || (!aiContentCampaign.trim() && !aiContentOfferDetails.trim())" (click)="generateAiContent('banner_copy')">Generate banner variations</button></div>
+            <article class="ai-campaign-variation" *ngFor="let variation of aiGeneratedContent?.variations"><strong>{{ variation.title }}</strong><p>{{ variation.description }}</p><small>{{ variation.offerText }} · CTA: {{ variation.cta }}</small><p>{{ variation.bannerText }}</p><small>WhatsApp: {{ variation.whatsappText }}</small></article>
+          </section>
+          <section class="portal-panel ai-usage-log-panel">
+            <div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h3>Recent AI requests</h3></div><button type="button" class="text-button" (click)="loadAiUsage()">Refresh ↻</button></div>
+            <div class="ai-usage-log" *ngFor="let log of aiUsageSnapshot?.logs"><span>{{ log.feature }} · {{ log.actorRole }}</span><span>{{ log.status }}</span><small>{{ log.model }} · {{ log.inputTokens ?? '—' }} in · {{ log.outputTokens ?? '—' }} out · {{ log.createdAt | date:'short' }}</small></div>
+            <p class="muted" *ngIf="!aiUsageSnapshot?.logs?.length && !aiUsageLoading">No AI requests recorded in the last 30 days.</p>
+          </section>
+        </div>
+        <p class="ai-confidence-note">Prompts and customer inputs are not stored in usage logs. Generated copy is a draft and does not create, schedule, publish, message customers, or change menu data.</p>
+      </section>
       <div class="portal-panel wide-panel partner-admin-settings" [class.workspace-hidden]="adminWorkspaceSection !== 'settings'">
         <div class="panel-heading"><div><span class="eyebrow">BRAND IDENTITY</span><h2>KABHI logo</h2></div></div>
         <p class="muted">The logo is used across the customer site, partner registration, sign-in and dashboards. Clear it to use the KABHI text fallback.</p>
@@ -1469,7 +1547,7 @@
         </div>
         <p class="muted">Customer sign-in, checkout verification, and restaurant account recovery use Firebase SMS. Firebase project settings and server credentials are configured outside this dashboard; follow the setup steps in the project README. WhatsApp settings no longer control authentication.</p>
       </div>
-      <div class="portal-columns" [class.workspace-hidden]="adminWorkspaceSection === 'dashboard' || adminWorkspaceSection === 'banners' || adminWorkspaceSection === 'ai-menu-studio' || adminWorkspaceSection === 'orders' || adminWorkspaceSection === 'audit' || adminWorkspaceSection === 'analytics' || adminWorkspaceSection === 'finance' || adminWorkspaceSection === 'reports' || adminWorkspaceSection === 'settings'">
+      <div class="portal-columns" [class.workspace-hidden]="adminWorkspaceSection === 'dashboard' || adminWorkspaceSection === 'banners' || adminWorkspaceSection === 'ai-menu-studio' || adminWorkspaceSection === 'ai-center' || adminWorkspaceSection === 'orders' || adminWorkspaceSection === 'audit' || adminWorkspaceSection === 'analytics' || adminWorkspaceSection === 'finance' || adminWorkspaceSection === 'reports' || adminWorkspaceSection === 'settings'">
         <div class="portal-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'restaurants'"><div class="panel-heading"><div><span class="eyebrow">ONBOARDING</span><h2>Needs review</h2></div></div>
           <div class="review-row" *ngFor="let restaurant of pendingRestaurants"><div><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') }} · {{ restaurant.address }}</small></div><div><button class="button button-accent button-small" (click)="reviewRestaurant(restaurant, 'APPROVED')">Approve</button><button class="button button-outline-danger button-small" (click)="reviewRestaurant(restaurant, 'REJECTED')">Reject</button></div></div>
           <p class="muted" *ngIf="!pendingRestaurants.length">No restaurant applications waiting.</p>
@@ -1571,6 +1649,38 @@
       </div>
     </section>
   </div>
+    <section class="food-assistant" *ngIf="showFoodAssistant" [class.is-open]="aiAssistantOpen">
+      <button *ngIf="!aiAssistantOpen" type="button" class="food-assistant-launcher" (click)="aiAssistantOpen = true" aria-label="Open KABHI food assistant">
+        <span aria-hidden="true">✦</span><span>Ask KABHI AI</span>
+      </button>
+      <div *ngIf="aiAssistantOpen" class="food-assistant-panel" role="dialog" aria-modal="false" aria-labelledby="food-assistant-title">
+        <header class="food-assistant-header">
+          <div><span class="food-assistant-spark" aria-hidden="true">✦</span><div><strong id="food-assistant-title">KABHI Food Assistant</strong><small>Restaurant and menu suggestions</small></div></div>
+          <button type="button" (click)="aiAssistantOpen = false" aria-label="Close food assistant">×</button>
+        </header>
+        <div class="food-assistant-messages" aria-live="polite">
+          <div class="food-assistant-message assistant-message"><p>Tell me what you’re in the mood for. I can search available restaurant menus and prices.</p></div>
+          <div class="food-assistant-message" *ngFor="let message of aiAssistantMessages" [class.user-message]="message.role === 'user'" [class.assistant-message]="message.role === 'assistant'">
+            <p>{{ message.content }}</p>
+            <article class="food-assistant-recommendation" *ngFor="let recommendation of message.recommendations">
+              <div><strong>{{ recommendation.item.name }}</strong><small>{{ recommendation.restaurant.name }} · {{ recommendation.restaurant.cuisine.join(' · ') }}</small></div>
+              <div class="food-assistant-item-footer"><strong>{{ money(recommendation.item.price, recommendation.item.currency) }}</strong><button type="button" (click)="openAssistantRestaurant(recommendation.restaurant)">View restaurant</button></div>
+            </article>
+          </div>
+          <div class="food-assistant-message assistant-message" *ngIf="aiAssistantLoading"><p>Finding suitable options…</p></div>
+          <div class="food-assistant-quick-prompts" *ngIf="!aiAssistantMessages.length">
+            <button type="button" (click)="aiAssistantInput = 'Best biryani under 25 QAR'; askFoodAssistant()">Biryani under 25 QAR</button>
+            <button type="button" (click)="aiAssistantInput = 'Show Arabic food nearby'; askFoodAssistant()">Arabic food nearby</button>
+            <button type="button" (click)="aiAssistantInput = 'I need breakfast'; askFoodAssistant()">Breakfast ideas</button>
+          </div>
+        </div>
+        <form class="food-assistant-form" (ngSubmit)="askFoodAssistant()">
+          <input name="foodAssistantInput" [(ngModel)]="aiAssistantInput" maxlength="500" placeholder="What are you craving?" aria-label="Ask about food and restaurants">
+          <button type="submit" [disabled]="aiAssistantLoading || !aiAssistantInput.trim()" aria-label="Send message">→</button>
+        </form>
+        <small class="food-assistant-disclaimer">Menu data is restaurant-provided. Confirm ingredients and dietary needs with the restaurant.</small>
+      </div>
+    </section>
   </main>
   <div class="banner-editor-backdrop" *ngIf="bannerEditorOpen" (click)="closeBannerEditor()">
     <section class="banner-editor-modal" role="dialog" aria-modal="true" aria-labelledby="banner-editor-title" (click)="$event.stopPropagation()">

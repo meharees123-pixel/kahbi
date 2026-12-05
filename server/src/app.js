@@ -14,7 +14,7 @@ const crypto = require("crypto");
 const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
-  Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting
+  Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog
 } = require("./models");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
@@ -46,6 +46,7 @@ const {
   customerOtpConfiguration
 } = require("./customer-auth");
 const { createMenuExtractor } = require("./menu-extractor");
+const { createAiService, AiServiceError } = require("./ai-service");
 const { normalizeBannerPayload } = require("./banner-validation");
 const { publishOrderStatusEvent, subscribeToOrderStatus } = require("./order-status-events");
 const { createRestaurantOrderOutboxEntry, notificationService } = require("./notifications");
@@ -118,7 +119,10 @@ const menuImageArchiveUpload = multer({ storage: multer.memoryStorage(), limits:
 const whatsappSetupRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 const whatsappTestMessageRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const whatsappRegistrationRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false });
+const aiAssistantRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const aiContentRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false });
 const extractMenu = createMenuExtractor();
+const aiService = createAiService();
 const loginCustomerWithPhoneOnly = createCustomerPhoneBypassService({
   UserModel: User,
   issueToken,
@@ -132,6 +136,85 @@ async function currentCustomerTerms() {
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+async function runTrackedAiTask(req, feature, task, input) {
+  const startedAt = Date.now();
+  const actor = req.user || null;
+  const baseLog = {
+    actorId: actor?._id || null,
+    actorRole: actor?.role || "GUEST",
+    restaurantId: actor?.restaurantId || null,
+    feature,
+    model: process.env.OPENAI_MODEL || "gpt-4.1-mini"
+  };
+  try {
+    const result = await aiService.runTask(task, input);
+    await AiUsageLog.create({
+      ...baseLog,
+      model: result.model,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      estimatedCostUsd: result.usage.estimatedCostUsd,
+      durationMs: result.durationMs,
+      status: "SUCCEEDED"
+    });
+    return result;
+  } catch (error) {
+    if (!(error instanceof AiServiceError)) throw error;
+    await AiUsageLog.create({
+      ...baseLog,
+      durationMs: Math.max(0, Date.now() - startedAt),
+      status: "FAILED",
+      errorCode: error.code
+    });
+    throw error;
+  }
+}
+
+async function recordMenuExtractionUsage(req, restaurantId, usage) {
+  const inputRate = process.env.OPENAI_INPUT_COST_PER_MILLION_USD?.trim()
+    ? Number(process.env.OPENAI_INPUT_COST_PER_MILLION_USD)
+    : null;
+  const outputRate = process.env.OPENAI_OUTPUT_COST_PER_MILLION_USD?.trim()
+    ? Number(process.env.OPENAI_OUTPUT_COST_PER_MILLION_USD)
+    : null;
+  const hasRates = inputRate !== null && outputRate !== null &&
+    Number.isFinite(inputRate) && inputRate >= 0 &&
+    Number.isFinite(outputRate) && outputRate >= 0;
+  const estimatedCostUsd = hasRates && usage.inputTokens !== null && usage.outputTokens !== null
+    ? (usage.inputTokens * inputRate + usage.outputTokens * outputRate) / 1_000_000
+    : null;
+  await AiUsageLog.create({
+    actorId: req.user?._id || null,
+    actorRole: req.user?.role || "SYSTEM",
+    restaurantId,
+    feature: "menu_extraction",
+    model: usage.model,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    estimatedCostUsd,
+    durationMs: usage.durationMs,
+    status: "SUCCEEDED"
+  });
+}
+
+function aiUsageSummaryPipeline(match) {
+  return [
+    { $match: match },
+    {
+      $group: {
+        _id: null,
+        requests: { $sum: 1 },
+        succeeded: { $sum: { $cond: [{ $eq: ["$status", "SUCCEEDED"] }, 1, 0] } },
+        failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
+        inputTokens: { $sum: { $ifNull: ["$inputTokens", 0] } },
+        outputTokens: { $sum: { $ifNull: ["$outputTokens", 0] } },
+        estimatedCostUsd: { $sum: { $ifNull: ["$estimatedCostUsd", 0] } },
+        pricedRequests: { $sum: { $cond: [{ $ne: ["$estimatedCostUsd", null] }, 1, 0] } }
+      }
+    }
+  ];
 }
 
 function emailValue(value) {
@@ -1273,6 +1356,336 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
   res.json({ restaurants: visibleRestaurants, promotions, advertisements });
 }));
 
+app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute(async (req, res) => {
+  if (req.user && req.user.role !== "CUSTOMER") {
+    return res.status(403).json({ error: "Food recommendations are available to customers." });
+  }
+  const query = typeof req.body?.query === "string" ? req.body.query.trim() : "";
+  if (!query || query.length > 500) {
+    return res.status(400).json({ error: "Enter a food request containing 1 to 500 characters." });
+  }
+  const hasLatitude = req.body?.latitude !== undefined && req.body.latitude !== null && req.body.latitude !== "";
+  const hasLongitude = req.body?.longitude !== undefined && req.body.longitude !== null && req.body.longitude !== "";
+  const latitude = hasLatitude ? Number(req.body.latitude) : null;
+  const longitude = hasLongitude ? Number(req.body.longitude) : null;
+  if ((latitude === null) !== (longitude === null) ||
+      (latitude !== null && (!isValidCoordinate(latitude, -90, 90) || !isValidCoordinate(longitude, -180, 180)))) {
+    return res.status(400).json({ error: "Provide both valid latitude and longitude coordinates, or neither." });
+  }
+
+  let recentOrders = [];
+  if (req.user?.role === "CUSTOMER") {
+    recentOrders = await Order.find({ customerId: req.user._id })
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .select("restaurantId restaurantName items.name")
+      .lean();
+  }
+  const historyRestaurantIds = [...new Set(recentOrders.map((order) => String(order.restaurantId)))];
+  const historyRestaurants = historyRestaurantIds.length
+    ? await Restaurant.find({ _id: { $in: historyRestaurantIds } }).select("cuisine").lean()
+    : [];
+  const qatarHour = Number(new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Qatar",
+    hour: "2-digit",
+    hourCycle: "h23"
+  }).format(new Date()));
+  const timeOfDay = qatarHour < 11 ? "morning" : qatarHour < 16 ? "afternoon" : "evening";
+  const assistantResult = await runTrackedAiTask(req, "food_assistant", "food_intent", {
+    query,
+    qatarTimeOfDay: timeOfDay,
+    recentOrderContext: recentOrders.map((order) => ({
+      restaurant: order.restaurantName,
+      dishes: (order.items || []).slice(0, 8).map((item) => item.name)
+    })),
+    previouslyOrderedCuisines: historyRestaurants.flatMap((restaurant) => restaurant.cuisine || []).slice(0, 12)
+  });
+  const intent = assistantResult.result;
+  if (!intent || typeof intent !== "object" || typeof intent.response !== "string" || !intent.response.trim() ||
+      !Array.isArray(intent.keywords) || !Array.isArray(intent.cuisines) ||
+      !Array.isArray(intent.dietaryTerms)) {
+    throw new AiServiceError("The AI service returned invalid food-search filters.", 502, "INVALID_RESPONSE");
+  }
+  const keywords = intent.keywords
+    .filter((value) => typeof value === "string")
+    .map((value) => value.trim().slice(0, 60))
+    .filter(Boolean)
+    .slice(0, 6);
+  const cuisines = intent.cuisines
+    .filter((value) => typeof value === "string")
+    .map((value) => value.trim().slice(0, 60).toLowerCase())
+    .filter(Boolean)
+    .slice(0, 4);
+  const minPrice = Number.isFinite(intent.minPrice) && intent.minPrice >= 0 ? Math.min(intent.minPrice, 10000) : null;
+  const maxPrice = Number.isFinite(intent.maxPrice) && intent.maxPrice >= 0 ? Math.min(intent.maxPrice, 10000) : null;
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+    throw new AiServiceError("The AI service returned an inconsistent price range.", 502, "INVALID_RESPONSE");
+  }
+  const dietaryTerms = intent.dietaryTerms.filter((value) =>
+    ["VEGETARIAN", "VEGAN", "SPICY", "HEALTHY", "BREAKFAST", "DINNER"].includes(value)
+  );
+  const restaurantDocuments = await Restaurant.find({ status: "APPROVED", availability: "OPEN" })
+    .select("name cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId")
+    .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
+    .limit(200)
+    .lean();
+  const partnerRestaurantIds = restaurantDocuments
+    .filter((restaurant) => restaurant.partnerRegistrationId)
+    .map((restaurant) => restaurant._id);
+  const [partnerMenuItems, approvedPartnerRegistrations] = partnerRestaurantIds.length
+    ? await Promise.all([
+      MenuItem.find({
+        restaurantId: { $in: partnerRestaurantIds },
+        active: true,
+        availability: "AVAILABLE",
+        $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+      }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean(),
+      RestaurantRegistration.find({
+        restaurantId: { $in: partnerRestaurantIds },
+        status: "APPROVED",
+        activatedAt: { $ne: null }
+      }).select("restaurantId").sort({ updatedAt: -1 }).lean()
+    ])
+    : [[], []];
+  const partnersWithAvailableMenus = new Set(partnerMenuItems
+    .filter(isMenuItemWithinAvailability)
+    .map((item) => String(item.restaurantId)));
+  const activatedPartnerIds = new Set(approvedPartnerRegistrations.map((registration) => String(registration.restaurantId)));
+  const publicRestaurantDocuments = restaurantDocuments.filter((restaurant) =>
+    !restaurant.partnerRegistrationId ||
+    (partnersWithAvailableMenus.has(String(restaurant._id)) && activatedPartnerIds.has(String(restaurant._id)))
+  );
+  const restaurants = publicRestaurantDocuments.filter((restaurant) => {
+    if (latitude !== null) {
+      if (restaurant.latitude == null || restaurant.longitude == null ||
+          !isValidServiceRadius(restaurant.serviceRadiusKm) ||
+          !isWithinServiceArea(latitude, longitude, restaurant.latitude, restaurant.longitude, restaurant.serviceRadiusKm)) return false;
+    }
+    return !cuisines.length || (restaurant.cuisine || []).some((cuisine) =>
+      typeof cuisine === "string" && cuisine.trim() &&
+      cuisines.some((requested) => cuisine.toLowerCase().includes(requested) || requested.includes(cuisine.toLowerCase()))
+    );
+  });
+  if (latitude !== null) {
+    for (const restaurant of restaurants) {
+      restaurant.distanceKm = roundMoney(haversineKm(latitude, longitude, restaurant.latitude, restaurant.longitude));
+    }
+  }
+  const restaurantById = new Map(restaurants.map((restaurant) => [String(restaurant._id), restaurant]));
+  const menuQuery = {
+    restaurantId: { $in: restaurants.map((restaurant) => restaurant._id) },
+    active: true,
+    availability: "AVAILABLE",
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  };
+  const menuItems = restaurants.length
+    ? await MenuItem.find(menuQuery)
+      .select("restaurantId name category description price discountPrice currency foodType imageUrl bestSeller chefRecommended availabilityWindows availabilityStart availabilityEnd")
+      .limit(2000)
+      .lean()
+    : [];
+  const searchableTerms = [...new Set([
+    ...keywords,
+    ...(dietaryTerms.includes("SPICY") ? ["spicy"] : []),
+    ...(dietaryTerms.includes("HEALTHY") ? ["healthy", "salad", "grilled"] : []),
+    ...(dietaryTerms.includes("BREAKFAST") ? ["breakfast"] : []),
+    ...(dietaryTerms.includes("DINNER") ? ["dinner"] : [])
+  ])];
+  const rankedItems = menuItems
+    .filter((item) => isMenuItemWithinAvailability(item))
+    .map((item) => {
+      const restaurant = restaurantById.get(String(item.restaurantId));
+      const itemPrice = item.discountPrice !== null && item.discountPrice !== undefined ? item.discountPrice : item.price;
+      const combinedText = [item.name, item.category, item.description, ...(restaurant?.cuisine || [])]
+        .join(" ")
+        .toLowerCase();
+      const matchedTerms = searchableTerms.filter((term) => combinedText.includes(term.toLowerCase())).length;
+      return { item, restaurant, itemPrice, matchedTerms };
+    })
+    .filter(({ item, itemPrice, matchedTerms }) => {
+      if (minPrice !== null && itemPrice < minPrice) return false;
+      if (maxPrice !== null && itemPrice > maxPrice) return false;
+      if (dietaryTerms.includes("VEGAN") && item.foodType !== "VEGAN") return false;
+      if (dietaryTerms.includes("VEGETARIAN") && !["VEGETARIAN", "VEGAN"].includes(item.foodType)) return false;
+      return searchableTerms.length === 0 || matchedTerms > 0;
+    })
+    .sort((left, right) =>
+      right.matchedTerms - left.matchedTerms ||
+      (latitude !== null ? left.restaurant.distanceKm - right.restaurant.distanceKm : 0) ||
+      Number(right.item.bestSeller) - Number(left.item.bestSeller) ||
+      Number(right.item.chefRecommended) - Number(left.item.chefRecommended) ||
+      (right.restaurant?.ratingAverage || 0) - (left.restaurant?.ratingAverage || 0) ||
+      left.itemPrice - right.itemPrice
+    )
+    .slice(0, 12);
+  const restaurantResults = [...new Set(rankedItems.map((entry) => String(entry.restaurant._id)))]
+    .slice(0, 5)
+    .map((id) => restaurantById.get(id));
+  const recommendations = rankedItems.map(({ item, restaurant, itemPrice }) => ({
+    item: {
+      _id: String(item._id),
+      name: item.name,
+      category: item.category,
+      description: item.description,
+      price: itemPrice,
+      currency: item.currency || currency,
+      imageUrl: item.imageUrl || ""
+    },
+    restaurant: {
+      _id: String(restaurant._id),
+      name: restaurant.name,
+      cuisine: restaurant.cuisine || [],
+      imageData: "",
+      description: restaurant.description || "",
+      address: restaurant.address,
+      latitude: restaurant.latitude,
+      longitude: restaurant.longitude,
+      serviceRadiusKm: restaurant.serviceRadiusKm,
+      category: restaurant.category || "Restaurant",
+      preparationMinutes: restaurant.preparationMinutes,
+      minOrder: restaurant.minOrder,
+      maxOrder: restaurant.maxOrder,
+      status: restaurant.status,
+      availability: restaurant.availability,
+      availabilityStart: "",
+      availabilityEnd: "",
+      distanceKm: restaurant.distanceKm ?? null,
+      ratingAverage: restaurant.ratingAverage || 0,
+      ratingCount: restaurant.ratingCount || 0
+    }
+  }));
+  const limitations = [];
+  if (dietaryTerms.some((term) => ["SPICY", "HEALTHY"].includes(term))) {
+    limitations.push("Spice and nutrition details are not verified in the menu data.");
+  }
+  if (dietaryTerms.some((term) => ["VEGETARIAN", "VEGAN"].includes(term))) {
+    limitations.push("Dietary labels are based on restaurant-provided menu data; confirm ingredients with the restaurant.");
+  }
+  res.json({
+    reply: intent.response.trim().slice(0, 500),
+    intent: {
+      keywords,
+      cuisines,
+      minPrice,
+      maxPrice,
+      dietaryTerms,
+      peopleCount: Number.isInteger(intent.peopleCount) && intent.peopleCount > 0
+        ? Math.min(intent.peopleCount, 50)
+        : null
+    },
+    restaurants: restaurantResults,
+    recommendations,
+    limitations,
+    usage: {
+      inputTokens: assistantResult.usage.inputTokens,
+      outputTokens: assistantResult.usage.outputTokens,
+      estimatedCostUsd: assistantResult.usage.estimatedCostUsd
+    }
+  });
+}));
+
+app.post("/api/ai/content", aiContentRateLimit, auth(), asyncRoute(async (req, res) => {
+  const taskByType = {
+    menu_description: "menu_description",
+    menu_translation: "menu_translation",
+    promotion_copy: "promotion_copy",
+    banner_copy: "banner_copy"
+  };
+  const type = typeof req.body?.type === "string" ? req.body.type : "";
+  const task = taskByType[type];
+  if (!task) return res.status(400).json({ error: "Choose a supported AI content task." });
+  const isRestaurant = req.user.role.startsWith("RESTAURANT_");
+  const isAdmin = ["ADMIN", "SUPER_ADMIN"].includes(req.user.role);
+  if (["menu_description", "menu_translation"].includes(type) &&
+      (!isRestaurant || !["RESTAURANT_OWNER", "RESTAURANT_MANAGER"].includes(req.user.role))) {
+    return res.status(403).json({ error: "Only restaurant owners and managers can generate menu content." });
+  }
+  if (["promotion_copy", "banner_copy"].includes(type) &&
+      !isAdmin && !["RESTAURANT_OWNER", "RESTAURANT_MANAGER"].includes(req.user.role)) {
+    return res.status(403).json({ error: "You do not have permission to generate campaign content." });
+  }
+
+  const source = req.body?.input && typeof req.body.input === "object" && !Array.isArray(req.body.input)
+    ? req.body.input
+    : {};
+  const field = (name, maxLength) => typeof source[name] === "string" ? source[name].trim().slice(0, maxLength) : "";
+  let input;
+  if (type === "menu_description") {
+    input = {
+      name: field("name", 120),
+      cuisine: field("cuisine", 80),
+      ingredients: field("ingredients", 500),
+      notes: field("notes", 500)
+    };
+    if (!input.name) return res.status(400).json({ error: "Enter a menu item name." });
+  } else if (type === "menu_translation") {
+    input = { text: field("text", 1000) };
+    if (!input.text) return res.status(400).json({ error: "Enter menu text to translate." });
+  } else {
+    input = {
+      restaurantName: field("restaurantName", 120),
+      campaign: field("campaign", 160),
+      offerDetails: field("offerDetails", 500),
+      terms: field("terms", 500)
+    };
+    if (!input.campaign && !input.offerDetails) {
+      return res.status(400).json({ error: "Enter a campaign name or offer details." });
+    }
+  }
+  const result = await runTrackedAiTask(req, type, task, input);
+  res.json({
+    content: result.result,
+    model: result.model,
+    usage: result.usage
+  });
+}));
+
+async function getAiUsageSnapshot(match) {
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const filteredMatch = { ...match, createdAt: { $gte: since } };
+  const [summaryResult, logs] = await Promise.all([
+    AiUsageLog.aggregate(aiUsageSummaryPipeline(filteredMatch)),
+    AiUsageLog.find(filteredMatch)
+      .select("actorRole feature model inputTokens outputTokens estimatedCostUsd durationMs status errorCode createdAt")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean()
+  ]);
+  const summary = summaryResult[0] || {
+    requests: 0,
+    succeeded: 0,
+    failed: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    estimatedCostUsd: 0,
+    pricedRequests: 0
+  };
+  return {
+    periodDays: 30,
+    summary: {
+      requests: summary.requests,
+      succeeded: summary.succeeded,
+      failed: summary.failed,
+      successRate: summary.requests ? summary.succeeded / summary.requests : null,
+      inputTokens: summary.inputTokens,
+      outputTokens: summary.outputTokens,
+      estimatedCostUsd: summary.pricedRequests === summary.requests && summary.requests
+        ? summary.estimatedCostUsd
+        : null,
+      costConfigured: summary.requests > 0 && summary.pricedRequests === summary.requests
+    },
+    logs
+  };
+}
+
+app.get("/api/admin/ai/usage", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  res.json(await getAiUsageSnapshot({}));
+}));
+
+app.get("/api/restaurant/ai/usage", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"), asyncRoute(async (req, res) => {
+  res.json(await getAiUsageSnapshot({ restaurantId: req.user.restaurantId }));
+}));
+
 app.get("/api/restaurants/:id/menu", asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Restaurant not found." });
   const restaurant = await Restaurant.findOne({ _id: req.params.id, status: "APPROVED" })
@@ -2352,9 +2765,11 @@ app.post(
   menuImportRateLimit,
   menuExtractionUpload.single("file"),
   asyncRoute(async (req, res) => {
-    await restaurantForUser(req.user);
+    const restaurant = await restaurantForUser(req.user);
     if (!req.file) return res.status(400).json({ error: "Choose a menu file to extract." });
-    res.json(await extractMenu(req.file));
+    res.json(await extractMenu(req.file, {
+      onUsage: (usage) => recordMenuExtractionUsage(req, restaurant._id, usage)
+    }));
   })
 );
 
@@ -2369,7 +2784,9 @@ app.post(
     const restaurantExists = await Restaurant.exists({ _id: req.params.id });
     if (!restaurantExists) return res.status(404).json({ error: "Restaurant not found." });
     if (!req.file) return res.status(400).json({ error: "Choose a menu file to extract." });
-    res.json(await extractMenu(req.file));
+    res.json(await extractMenu(req.file, {
+      onUsage: (usage) => recordMenuExtractionUsage(req, req.params.id, usage)
+    }));
   })
 );
 

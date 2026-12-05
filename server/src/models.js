@@ -306,6 +306,22 @@ const AuditSchema = new Schema({
   details: { type: Schema.Types.Mixed, default: {} }
 }, { timestamps: true });
 
+const AiUsageLogSchema = new Schema({
+  actorId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+  actorRole: { type: String, default: "GUEST" },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null, index: true },
+  feature: { type: String, required: true, maxlength: 60 },
+  model: { type: String, required: true, maxlength: 100 },
+  inputTokens: { type: Number, default: null, min: 0 },
+  outputTokens: { type: Number, default: null, min: 0 },
+  estimatedCostUsd: { type: Number, default: null, min: 0 },
+  durationMs: { type: Number, required: true, min: 0 },
+  status: { type: String, enum: ["SUCCEEDED", "FAILED"], required: true },
+  errorCode: { type: String, default: "", maxlength: 60 }
+}, { versionKey: false });
+AiUsageLogSchema.index({ createdAt: -1 });
+AiUsageLogSchema.index({ restaurantId: 1, createdAt: -1 });
+
 const MessageLogSchema = new Schema({
   orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },
   recipient: { type: String, required: true },
@@ -394,6 +410,7 @@ module.exports = {
   Rating: mongoose.model("Rating", RatingSchema),
   Feedback: mongoose.model("Feedback", FeedbackSchema),
   AuditLog: mongoose.model("AuditLog", AuditSchema),
+  AiUsageLog: mongoose.model("AiUsageLog", AiUsageLogSchema),
   MessageLog: mongoose.model("MessageLog", MessageLogSchema),
   EmailNotification: mongoose.model("EmailNotification", EmailNotificationSchema),
   PhoneAuthChallenge: mongoose.model("PhoneAuthChallenge", PhoneAuthChallengeSchema),

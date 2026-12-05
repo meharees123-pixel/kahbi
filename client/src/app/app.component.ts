@@ -117,6 +117,76 @@ interface MenuItem {
   chefRecommended: boolean;
 }
 
+interface FoodAssistantSuggestion {
+  item: {
+    _id: string;
+    name: string;
+    category: string;
+    description: string;
+    price: number;
+    currency: string;
+    imageUrl: string;
+  };
+  restaurant: Restaurant;
+}
+
+interface FoodAssistantResponse {
+  reply: string;
+  recommendations: FoodAssistantSuggestion[];
+  restaurants: Restaurant[];
+  limitations: string[];
+}
+
+interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  recommendations?: FoodAssistantSuggestion[];
+}
+
+interface AiUsageSnapshot {
+  periodDays: number;
+  summary: {
+    requests: number;
+    succeeded: number;
+    failed: number;
+    successRate: number | null;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number | null;
+    costConfigured: boolean;
+  };
+  logs: {
+    actorRole: string;
+    feature: string;
+    model: string;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    estimatedCostUsd: number | null;
+    durationMs: number;
+    status: string;
+    errorCode: string;
+    createdAt: string;
+  }[];
+}
+
+interface AiGeneratedContent {
+  shortDescription?: string;
+  longDescription?: string;
+  marketingDescription?: string;
+  english?: string;
+  arabic?: string;
+  hindi?: string;
+  malayalam?: string;
+  variations?: {
+    title: string;
+    description: string;
+    offerText: string;
+    cta: string;
+    bannerText: string;
+    whatsappText: string;
+  }[];
+}
+
 interface AvailabilityWindow {
   start: string;
   end: string;
@@ -400,13 +470,14 @@ type AdminWorkspaceSection =
   | 'marketing'
   | 'banners'
   | 'ai-menu-studio'
+  | 'ai-center'
   | 'communications'
   | 'finance'
   | 'analytics'
   | 'reports'
   | 'audit'
   | 'settings';
-type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 'analytics' | 'finance' | 'settings';
+type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 'ai-center' | 'analytics' | 'finance' | 'settings';
 type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 
 @Component({
@@ -554,6 +625,25 @@ export class AppComponent implements OnInit, OnDestroy {
   portalSidebarCollapsed = false;
   mobilePortalNavOpen = false;
   aiMenuRestaurantId = '';
+  aiUsageSnapshot: AiUsageSnapshot | null = null;
+  aiUsageLoading = false;
+  aiContentLoading = false;
+  aiGeneratedContent: AiGeneratedContent | null = null;
+  aiContentItemName = '';
+  aiContentCuisine = '';
+  aiContentIngredients = '';
+  aiContentNotes = '';
+  aiContentTranslationSource = '';
+  aiContentCampaign = '';
+  aiContentOfferDetails = '';
+  aiContentTerms = '';
+  aiAssistantOpen = false;
+  aiAssistantLoading = false;
+  aiAssistantInput = '';
+  aiAssistantMessages: AiChatMessage[] = [];
+  aiSearchRecommendations: FoodAssistantSuggestion[] = [];
+  private aiSearchRequest = 0;
+  private aiAssistantRequest = 0;
   readonly adminWorkspaceNavigation: { label: string; section: AdminWorkspaceSection; icon: string }[] = [
     { label: 'Dashboard', section: 'dashboard', icon: 'OV' },
     { label: 'Restaurants', section: 'restaurants', icon: 'RS' },
@@ -562,6 +652,7 @@ export class AppComponent implements OnInit, OnDestroy {
     { label: 'Marketing', section: 'marketing', icon: 'MK' },
     { label: 'Homepage banners', section: 'banners', icon: 'BN' },
     { label: 'AI Menu Studio', section: 'ai-menu-studio', icon: 'AI' },
+    { label: 'AI Center', section: 'ai-center', icon: 'AC' },
     { label: 'Communications', section: 'communications', icon: 'CM' },
     { label: 'Finance', section: 'finance', icon: 'FI' },
     { label: 'Analytics', section: 'analytics', icon: 'AN' },
@@ -574,6 +665,7 @@ export class AppComponent implements OnInit, OnDestroy {
     { label: 'Orders', section: 'orders', icon: 'OR' },
     { label: 'Menu', section: 'menu', icon: 'MN' },
     { label: 'AI Menu Studio', section: 'ai-menu', icon: 'AI' },
+    { label: 'AI Center', section: 'ai-center', icon: 'AC' },
     { label: 'Analytics', section: 'analytics', icon: 'AN' },
     { label: 'Finance', section: 'finance', icon: 'FI' },
     { label: 'Settings', section: 'settings', icon: 'ST' }
@@ -947,6 +1039,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   get restaurantWorkspaceTitle(): string {
     return this.restaurantWorkspaceNavigation.find((item) => item.section === this.restaurantWorkspaceSection)?.label || 'Dashboard';
+  }
+
+  get showFoodAssistant(): boolean {
+    return !this.isAdminUser && !this.isRestaurantUser &&
+      ['home', 'restaurant', 'cart'].includes(this.view);
   }
 
   get menuUploadCategoryCount(): number {
@@ -1930,6 +2027,7 @@ export class AppComponent implements OnInit, OnDestroy {
       '/admin/marketing': 'marketing',
       '/admin/banners': 'banners',
       '/admin/ai-menu-studio': 'ai-menu-studio',
+      '/admin/ai-center': 'ai-center',
       '/admin/communications': 'communications',
       '/admin/finance': 'finance',
       '/admin/analytics': 'analytics',
@@ -1947,6 +2045,7 @@ export class AppComponent implements OnInit, OnDestroy {
       '/restaurant/orders': 'orders',
       '/restaurant/menu': 'menu',
       '/restaurant/ai-menu': 'ai-menu',
+      '/restaurant/ai-center': 'ai-center',
       '/restaurant/analytics': 'analytics',
       '/restaurant/finance': 'finance',
       '/restaurant/settings': 'settings'
@@ -1960,6 +2059,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.mobilePortalNavOpen = false;
     window.history.pushState(null, '', `/admin/${section}`);
     if ((section === 'restaurants' || section === 'ai-menu-studio') && !this.adminRestaurants.length) this.loadAdminRestaurants();
+    if (section === 'ai-center') this.loadAiUsage();
     this.changeDetector.markForCheck();
   }
 
@@ -1968,6 +2068,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.view = 'restaurantPortal';
     this.mobilePortalNavOpen = false;
     window.history.pushState(null, '', `/restaurant/${section}`);
+    if (section === 'ai-center') this.loadAiUsage();
     this.changeDetector.markForCheck();
   }
 
@@ -2148,6 +2249,8 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   loadRestaurants(): void {
+    this.aiSearchRequest += 1;
+    this.aiSearchRecommendations = [];
     const requestId = ++this.restaurantListRequest;
     this.submittedRestaurantSearch = this.search.trim().toLowerCase();
     const query = new URLSearchParams();
@@ -2176,7 +2279,119 @@ export class AppComponent implements OnInit, OnDestroy {
     const query = this.search.trim();
     if (query) this.recentSearches = [query, ...this.recentSearches.filter((recent) => recent.toLowerCase() !== query.toLowerCase())].slice(0, 5);
     this.searchFocused = false;
+    this.aiSearchRecommendations = [];
+    if (query.split(/\s+/).length > 1) {
+      const requestId = ++this.aiSearchRequest;
+      this.http.post<FoodAssistantResponse>(`${this.api}/ai/food-assistant`, {
+        query,
+        latitude: this.deliveryLatitude,
+        longitude: this.deliveryLongitude
+      }, { headers: this.headers() }).subscribe({
+        next: (result) => {
+          if (requestId !== this.aiSearchRequest) return;
+          this.restaurants = result.restaurants;
+          this.aiSearchRecommendations = result.recommendations;
+          this.submittedRestaurantSearch = query.toLowerCase();
+          this.notice = result.limitations.join(' ');
+          this.error = '';
+          this.changeDetector.markForCheck();
+        },
+        error: () => {
+          if (requestId !== this.aiSearchRequest) return;
+          this.notice = 'AI search is unavailable right now. Showing standard restaurant search results.';
+          this.loadRestaurants();
+        }
+      });
+      return;
+    }
     this.loadRestaurants();
+  }
+
+  askFoodAssistant(): void {
+    const query = this.aiAssistantInput.trim();
+    if (!query || this.aiAssistantLoading) return;
+    this.aiAssistantInput = '';
+    this.aiAssistantMessages = [...this.aiAssistantMessages, { role: 'user', content: query }];
+    this.aiAssistantLoading = true;
+    const requestId = ++this.aiAssistantRequest;
+    this.http.post<FoodAssistantResponse>(`${this.api}/ai/food-assistant`, {
+      query,
+      latitude: this.deliveryLatitude,
+      longitude: this.deliveryLongitude
+    }, { headers: this.headers() }).pipe(finalize(() => {
+      this.aiAssistantLoading = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: (result) => {
+        if (requestId !== this.aiAssistantRequest) return;
+        const note = result.limitations.length ? ` ${result.limitations.join(' ')}` : '';
+        this.aiAssistantMessages = [...this.aiAssistantMessages, {
+          role: 'assistant',
+          content: `${result.reply}${note}`,
+          recommendations: result.recommendations
+        }];
+      },
+      error: () => {
+        if (requestId !== this.aiAssistantRequest) return;
+        this.aiAssistantMessages = [...this.aiAssistantMessages, {
+          role: 'assistant',
+          content: 'I could not reach the food assistant just now. You can still search restaurants using the search bar.'
+        }];
+      }
+    });
+  }
+
+  openAssistantRestaurant(restaurant: Restaurant): void {
+    this.aiAssistantOpen = false;
+    this.openRestaurant(restaurant);
+  }
+
+  loadAiUsage(): void {
+    if (!this.isAdminUser && !this.isRestaurantUser) return;
+    this.aiUsageLoading = true;
+    const endpoint = this.isAdminUser ? '/admin/ai/usage' : '/restaurant/ai/usage';
+    this.http.get<AiUsageSnapshot>(`${this.api}${endpoint}`, { headers: this.headers() }).pipe(finalize(() => {
+      this.aiUsageLoading = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: (snapshot) => (this.aiUsageSnapshot = snapshot),
+      error: (error) => this.showError(error)
+    });
+  }
+
+  generateAiContent(type: 'menu_description' | 'menu_translation' | 'promotion_copy' | 'banner_copy'): void {
+    if (this.aiContentLoading) return;
+    let input: Record<string, string>;
+    if (type === 'menu_description') {
+      input = {
+        name: this.aiContentItemName,
+        cuisine: this.aiContentCuisine,
+        ingredients: this.aiContentIngredients,
+        notes: this.aiContentNotes
+      };
+    } else if (type === 'menu_translation') {
+      input = { text: this.aiContentTranslationSource };
+    } else {
+      input = {
+        campaign: this.aiContentCampaign,
+        offerDetails: this.aiContentOfferDetails,
+        terms: this.aiContentTerms,
+        restaurantName: this.selectedRestaurant?.name || ''
+      };
+    }
+    this.aiContentLoading = true;
+    this.aiGeneratedContent = null;
+    this.http.post<{ content: AiGeneratedContent }>(`${this.api}/ai/content`, { type, input }, { headers: this.headers() }).pipe(finalize(() => {
+      this.aiContentLoading = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: ({ content }) => {
+        this.aiGeneratedContent = content;
+        this.notice = 'Review the generated content for accuracy before using it.';
+        this.loadAiUsage();
+      },
+      error: (error) => this.showError(error)
+    });
   }
 
   selectRecentSearch(query: string): void {
@@ -3601,6 +3816,21 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   logout(): void {
+    this.aiAssistantRequest += 1;
+    this.aiAssistantMessages = [];
+    this.aiAssistantInput = '';
+    this.aiAssistantOpen = false;
+    this.aiAssistantLoading = false;
+    this.aiUsageSnapshot = null;
+    this.aiGeneratedContent = null;
+    this.aiContentItemName = '';
+    this.aiContentCuisine = '';
+    this.aiContentIngredients = '';
+    this.aiContentNotes = '';
+    this.aiContentTranslationSource = '';
+    this.aiContentCampaign = '';
+    this.aiContentOfferDetails = '';
+    this.aiContentTerms = '';
     localStorage.removeItem(this.tokenKey);
     this.stopOrderStatusStream();
     this.user = null;
@@ -3939,6 +4169,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   loadRestaurantPortal(): void {
     this.view = 'restaurantPortal';
+    if (this.restaurantWorkspaceSection === 'ai-center') this.loadAiUsage();
     this.http.get<{ restaurant: Restaurant }>(`${this.api}/restaurant/me`, { headers: this.headers() }).subscribe({
       next: ({ restaurant }) => {
         this.selectedRestaurant = restaurant;
@@ -5137,6 +5368,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   loadAdmin(): void {
     this.view = 'adminPortal';
+    if (this.adminWorkspaceSection === 'ai-center') this.loadAiUsage();
     this.loadAdminBanners();
     this.loadAdminPartnerRegistrations();
     this.loadAdminBrandLogo();

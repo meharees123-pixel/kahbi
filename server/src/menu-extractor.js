@@ -311,11 +311,12 @@ function createMenuExtractor({
   model = process.env.OPENAI_MODEL || "gpt-4.1-mini",
   fetchImpl = globalThis.fetch
 } = {}) {
-  return async function extractMenu(file) {
+  return async function extractMenu(file, { onUsage } = {}) {
     if (!apiKey || apiKey === "YOUR_OPENAI_API_KEY") {
       throw new MenuExtractionError("Menu extraction is not configured. Set OPENAI_API_KEY on the API server.", 503);
     }
     const content = await fileContent(file);
+    const requestStartedAt = Date.now();
     const userContent = [{
       type: "input_text",
       text: content.text || "Extract every menu item from this uploaded file."
@@ -342,6 +343,7 @@ function createMenuExtractor({
         fetchImpl,
         request: {
           model,
+          store: false,
           input: [
             { role: "system", content: [{ type: "input_text", text: SYSTEM_PROMPT }] },
             { role: "user", content: userContent }
@@ -364,7 +366,16 @@ function createMenuExtractor({
       }));
       throw new MenuExtractionError(openAIErrorMessage(error), 502);
     }
-    return validateExtractionResponse(extractionResponseText(response));
+    const extracted = validateExtractionResponse(extractionResponseText(response));
+    if (typeof onUsage === "function") {
+      await onUsage({
+        model,
+        inputTokens: Number.isFinite(response?.usage?.input_tokens) ? response.usage.input_tokens : null,
+        outputTokens: Number.isFinite(response?.usage?.output_tokens) ? response.usage.output_tokens : null,
+        durationMs: Date.now() - requestStartedAt
+      });
+    }
+    return extracted;
   };
 }
 

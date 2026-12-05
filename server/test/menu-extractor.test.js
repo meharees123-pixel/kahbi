@@ -77,7 +77,10 @@ test("OpenAI Responses API gets image input and returns validated structured obj
     })
   });
 
-  const result = await extract(createFile("menu.jpg", Buffer.from([0xff, 0xd8, 0xff, 1])));
+  let usage;
+  const result = await extract(createFile("menu.jpg", Buffer.from([0xff, 0xd8, 0xff, 1])), {
+    onUsage: async (value) => (usage = value)
+  });
   assert.deepEqual(result, {
     extracted_items: [
       { item_name: "Chicken Biryani", category: "Rice", size_or_portion: "Large", price: 25.5 },
@@ -89,6 +92,7 @@ test("OpenAI Responses API gets image input and returns validated structured obj
   assert.equal(options.headers.Authorization, "Bearer test-key");
   const request = JSON.parse(options.body);
   assert.equal(request.model, "test-model");
+  assert.equal(request.store, false);
   assert.equal(request.text.format.type, "json_schema");
   assert.equal(request.text.format.strict, true);
   assert.match(request.input[0].content[0].text, /Market Price/);
@@ -96,6 +100,10 @@ test("OpenAI Responses API gets image input and returns validated structured obj
   assert.equal(request.input[1].content[1].type, "input_image");
   assert.match(request.input[1].content[1].image_url, /^data:image\/jpeg;base64,/);
   assert.equal(request.input[1].content[1].detail, "high");
+  assert.equal(usage.model, "test-model");
+  assert.equal(usage.inputTokens, null);
+  assert.equal(usage.outputTokens, null);
+  assert.ok(usage.durationMs >= 0);
 });
 
 test("menu extraction defaults to GPT-4.1 mini and sends PDF as input_file", async () => {
