@@ -2578,6 +2578,7 @@ img { max-width: 100%; }
 .food-assistant-header-actions > button { min-height: 40px; border: 0; border-radius: 10px; color: white; background: rgb(255 255 255 / 12%); cursor: pointer; }
 .food-assistant-header-actions > button:last-child { width: 40px; font-size: 23px; }
 .food-assistant-header-actions > .food-assistant-cart-button { padding: 0 10px; font-size: 10px; }
+.food-assistant-header-actions > .food-assistant-new-chat { padding: 0 10px; font-size: 10px; }
 .food-assistant-messages { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 10px; overflow-y: auto; padding: 14px; overscroll-behavior: contain; }
 .food-assistant-message { max-width: 94%; padding: 10px 12px; border-radius: 14px; }
 .food-assistant-message > p { margin: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; }

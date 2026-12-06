@@ -165,6 +165,7 @@ interface FoodAssistantSuggestion {
 }
 
 interface FoodAssistantResponse {
+  conversationId?: string;
   reply: string;
   searchId: string;
   searchIntent: {
@@ -1772,6 +1773,21 @@ export class AppComponent implements OnInit, OnDestroy {
     return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
   }
 
+  private aiConversationStorageKey(): string {
+    return `kahbi.aiConversation.${this.user?.id || 'guest'}`;
+  }
+
+  startNewAssistantConversation(): void {
+    sessionStorage.removeItem(this.aiConversationStorageKey());
+    this.aiAssistantMessages = [];
+    this.assistantSelectedRestaurant = null;
+    this.assistantCurrentCuisine = '';
+    this.assistantCurrentCategory = '';
+    this.assistantCurrentSearch = '';
+    this.assistantCurrentOffer = '';
+    this.changeDetector.markForCheck();
+  }
+
   private showError(error: unknown): void {
     let message: string | undefined;
     if (error instanceof HttpErrorResponse) {
@@ -2685,6 +2701,8 @@ export class AppComponent implements OnInit, OnDestroy {
       : this.aiAssistantMessages.slice(0, -1);
     this.http.post<FoodAssistantResponse>(`${this.api}/ai/food-assistant`, {
       query,
+      conversationMode: true,
+      conversationId: sessionStorage.getItem(this.aiConversationStorageKey()),
       restaurantContextId,
       conversationHistory: conversationMessages
         .slice(-6)
@@ -2700,6 +2718,9 @@ export class AppComponent implements OnInit, OnDestroy {
     })).subscribe({
       next: (result) => {
         if (requestId !== this.aiAssistantRequest) return;
+        if (result.conversationId) {
+          sessionStorage.setItem(this.aiConversationStorageKey(), result.conversationId);
+        }
         this.assistantCurrentCuisine = result.intent.cuisines[0] || this.assistantSelectedRestaurant?.cuisine[0] || '';
         this.assistantCurrentCategory = result.intent.keywords.slice(0, 2).join(' ');
         this.assistantCurrentOffer = result.promotions[0]?.title || '';
@@ -2720,8 +2741,11 @@ export class AppComponent implements OnInit, OnDestroy {
         this.scrollFoodAssistantToLatest();
         this.changeDetector.markForCheck();
       },
-      error: () => {
+      error: (error) => {
         if (requestId !== this.aiAssistantRequest) return;
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          sessionStorage.removeItem(this.aiConversationStorageKey());
+        }
         this.aiAssistantMessages = [...this.aiAssistantMessages, {
           role: 'assistant',
           createdAt: new Date(),

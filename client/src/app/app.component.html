@@ -1803,6 +1803,7 @@
           <div><span class="food-assistant-spark" aria-hidden="true">✦</span><div><strong id="food-assistant-title">KABHI Food Assistant</strong><small>Restaurant and menu suggestions</small></div></div>
           <div class="food-assistant-header-actions">
             <button type="button" class="food-assistant-cart-button" *ngIf="cartCount" (click)="openAssistantCart()">Cart {{ cartCount }} · {{ money(subtotal) }}</button>
+            <button type="button" class="food-assistant-new-chat" [disabled]="aiAssistantLoading" aria-label="Start new conversation" (click)="startNewAssistantConversation()">New</button>
             <button type="button" (click)="aiAssistantOpen = false" aria-label="Close food assistant">×</button>
           </div>
         </header>

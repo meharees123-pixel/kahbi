@@ -54,6 +54,18 @@ const performanceIndexes = [
     collection: "aisearchevents",
     name: "ai_search_quality_created",
     key: { qualitySignal: 1, createdAt: -1 }
+  },
+  {
+    collection: "aiconversations",
+    name: "ai_conversation_id",
+    key: { conversationId: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aiconversations",
+    name: "ai_conversation_expiry",
+    key: { expiresAt: 1 },
+    options: { expireAfterSeconds: 0 }
   }
 ];
 

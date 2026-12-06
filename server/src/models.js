@@ -369,6 +369,44 @@ AiSearchEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 
 AiSearchEventSchema.index({ restaurantIds: 1, createdAt: -1 });
 AiSearchEventSchema.index({ qualitySignal: 1, createdAt: -1 });
 
+const AiConversationSnapshotSchema = new Schema({
+  currentIntent: { type: String, default: "" },
+  filters: { type: Schema.Types.Mixed, default: {} },
+  lastResults: { type: Schema.Types.Mixed, default: {} },
+  excludedRestaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] }
+}, { _id: false });
+
+const AiConversationSchema = new Schema({
+  conversationId: { type: String, required: true, minlength: 64, maxlength: 64 },
+  customerId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+  context: {
+    currentIntent: { type: String, default: "" },
+    previousIntent: { type: String, default: "" },
+    filters: {
+      keywords: { type: [String], default: [] },
+      cuisines: { type: [String], default: [] },
+      minPrice: { type: Number, default: null },
+      maxPrice: { type: Number, default: null },
+      dietaryTerms: { type: [String], default: [] },
+      mealTime: { type: String, default: null },
+      locationQuery: { type: String, default: "" }
+    },
+    lastResults: {
+      type: { type: String, enum: ["RESTAURANT", "MENU_ITEM", "PROMOTION", ""], default: "" },
+      restaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] },
+      menuItemIds: { type: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }], default: [] },
+      promotionIds: { type: [{ type: Schema.Types.ObjectId, ref: "Promotion" }], default: [] }
+    },
+    excludedRestaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] },
+    excludedMenuItemIds: { type: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }], default: [] },
+    contextHistory: { type: [AiConversationSnapshotSchema], default: [] },
+    selectedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+    selectedMenuItemId: { type: Schema.Types.ObjectId, ref: "MenuItem", default: null }
+  },
+  expiresAt: { type: Date, required: true }
+}, { timestamps: true, versionKey: false });
+AiConversationSchema.index({ conversationId: 1 }, { unique: true, name: "ai_conversation_id" });
+AiConversationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "ai_conversation_expiry" });
 const MessageLogSchema = new Schema({
   orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },
   recipient: { type: String, required: true },
@@ -459,6 +497,7 @@ module.exports = {
   AuditLog: mongoose.model("AuditLog", AuditSchema),
   AiUsageLog: mongoose.model("AiUsageLog", AiUsageLogSchema),
   AiSearchEvent: mongoose.model("AiSearchEvent", AiSearchEventSchema),
+  AiConversation: mongoose.model("AiConversation", AiConversationSchema),
   MessageLog: mongoose.model("MessageLog", MessageLogSchema),
   EmailNotification: mongoose.model("EmailNotification", EmailNotificationSchema),
   PhoneAuthChallenge: mongoose.model("PhoneAuthChallenge", PhoneAuthChallengeSchema),
