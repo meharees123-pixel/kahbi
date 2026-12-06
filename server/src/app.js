@@ -1440,7 +1440,7 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
   const now = new Date();
   const [promotions, advertisements] = await Promise.all([
     Promotion.find({ active: true, startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] })
-      .select("code title description discountType discountValue minimumOrder maximumDiscount")
+      .select("restaurantId code title description discountType discountValue minimumOrder maximumDiscount")
       .limit(10)
       .lean(),
     Advertisement.find({ active: true, placement: "HOME_BANNER", startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }).sort({ priority: -1 }).limit(3).lean()
@@ -1460,6 +1460,15 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const query = typeof req.body?.query === "string" ? req.body.query.trim() : "";
   if (!query || query.length > 500) {
     return res.status(400).json({ error: "Enter a food request containing 1 to 500 characters." });
+  }
+  const hasRestaurantContext = req.body?.restaurantContextId !== undefined &&
+    req.body.restaurantContextId !== null &&
+    req.body.restaurantContextId !== "";
+  const restaurantContextId = hasRestaurantContext && mongoose.isValidObjectId(req.body.restaurantContextId)
+    ? req.body.restaurantContextId
+    : null;
+  if (hasRestaurantContext && !restaurantContextId) {
+    return res.status(400).json({ error: "Provide a valid restaurant context." });
   }
   const hasLatitude = req.body?.latitude !== undefined && req.body.latitude !== null && req.body.latitude !== "";
   const hasLongitude = req.body?.longitude !== undefined && req.body.longitude !== null && req.body.longitude !== "";
@@ -1557,13 +1566,14 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   if (restaurantNameSearch && restaurantSearchTerm) {
     restaurantDocuments = await Restaurant.find({
       status: "APPROVED",
+      ...(restaurantContextId ? { _id: restaurantContextId } : {}),
       $text: { $search: restaurantSearchTerm }
     })
       .select(restaurantProjection)
       .sort({ score: { $meta: "textScore" }, ratingAverage: -1, ratingCount: -1 })
       .limit(200)
       .lean();
-    if (!restaurantDocuments.length) {
+    if (!restaurantDocuments.length && !restaurantContextId) {
       restaurantDocuments = await Restaurant.find({ status: "APPROVED" })
         .select(restaurantProjection)
         .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
@@ -1573,6 +1583,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   } else {
     restaurantDocuments = await Restaurant.find({
       status: "APPROVED",
+      ...(restaurantContextId ? { _id: restaurantContextId } : {}),
       ...(restaurantNameSearch ? {} : { availability: "OPEN" })
     })
       .select(restaurantProjection)
