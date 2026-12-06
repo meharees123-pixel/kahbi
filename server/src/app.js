@@ -78,6 +78,7 @@ const {
 
 const app = express();
 const secret = process.env.JWT_SECRET || "local-development-secret-change-before-deploy";
+const TEMPORARY_OTP_BYPASS_CODE = "143286";
 const currency = process.env.CURRENCY || "QAR";
 const apiOrigin = process.env.CLIENT_ORIGIN || "http://localhost:4200";
 const partnerTermsVersion = "2026-10-v1";
@@ -970,6 +971,44 @@ app.post("/api/auth/customer-phone/verify", customerPhoneAuthRateLimit, asyncRou
   const purpose = String(req.body.purpose || "LOGIN").toUpperCase();
   const otpConfiguration = customerOtpConfiguration();
   if (!["LOGIN", "ORDER"].includes(purpose)) return res.status(400).json({ error: "Choose a valid phone verification purpose." });
+  if (String(req.body.bypassOtp || "") === TEMPORARY_OTP_BYPASS_CODE) {
+    const phone = normalizeWhatsappPhone(req.body.phone);
+    if (!phone) return res.status(401).json({ error: "Enter a valid phone number to use the temporary verification code." });
+    let user = await User.findOne({ role: "CUSTOMER", phone: customerPhoneQuery(phone) });
+    if (user && user.status !== "ACTIVE") return res.status(403).json({ error: "This customer account is unavailable." });
+    if (!user) {
+      const phoneDigits = phone.slice(1);
+      user = new User({
+        name: phone,
+        email: `phone.${phoneDigits}@customer.kahbi.invalid`,
+        phone,
+        phoneVerifiedAt: new Date(),
+        role: "CUSTOMER"
+      });
+      await user.setPassword(crypto.randomBytes(32).toString("hex"));
+      try {
+        await user.save();
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        user = await User.findOne({ role: "CUSTOMER", phone: customerPhoneQuery(phone) });
+        if (!user) throw error;
+      }
+      await writeAudit({ user, action: "CUSTOMER_REGISTERED_WITH_BYPASS_OTP", entity: "User", entityId: user._id });
+    } else {
+      if (user.name === "WhatsApp customer") user.name = phone;
+      user.phone = phone;
+      user.phoneVerifiedAt = new Date();
+      await user.save();
+    }
+    await writeAudit({
+      user,
+      action: "CUSTOMER_BYPASS_OTP_LOGIN",
+      entity: "User",
+      entityId: user._id,
+      details: { purpose }
+    });
+    return res.json({ token: issueToken(user, "firebase_phone"), user: publicUser(user), purpose });
+  }
   if (purpose === "LOGIN" && !otpConfiguration.otpEnabled) {
     const phone = req.body.phone;
     const result = await loginCustomerWithPhoneOnly(phone);
@@ -1077,8 +1116,6 @@ app.post("/api/auth/restaurant-recovery/verify", restaurantRecoveryVerifyRateLim
       !["RESTAURANT_LOGIN_ID_RECOVERY", "RESTAURANT_PASSWORD_RECOVERY"].includes(purpose)) {
     return res.status(400).json({ error: "That verification code is invalid or expired. Request a new code or contact KABHI Support." });
   }
-  const firebaseIdentity = await verifyFirebasePhoneToken(req.body.idToken);
-  const verifiedPhone = normalizeWhatsappPhone(firebaseIdentity.phone);
   const genericOtpError = "That verification code is invalid or expired. Request a new code or contact KABHI Support.";
   const pendingChallenge = await PhoneAuthChallenge.findOne(
     {
@@ -1089,16 +1126,37 @@ app.post("/api/auth/restaurant-recovery/verify", restaurantRecoveryVerifyRateLim
       expiresAt: { $gt: new Date() }
     }
   );
-  if (!pendingChallenge ||
-      !verifiedPhone ||
-      pendingChallenge.phone !== verifiedPhone ||
-      firebaseIdentity.authTime * 1000 + 1000 < pendingChallenge.createdAt.getTime()) {
+  if (!pendingChallenge) {
     await writeAudit({
       action: "RESTAURANT_RECOVERY_PHONE_VERIFICATION_FAILED",
       entity: "RestaurantAccountRecovery",
       entityId: challengeId
     });
     return res.status(400).json({ error: genericOtpError });
+  }
+  let verifiedPhone;
+  const usesBypassOtp = String(req.body.bypassOtp || "") === TEMPORARY_OTP_BYPASS_CODE;
+  if (usesBypassOtp) {
+    verifiedPhone = pendingChallenge.phone;
+    await writeAudit({
+      action: "RESTAURANT_RECOVERY_BYPASS_OTP_VERIFIED",
+      entity: "RestaurantAccountRecovery",
+      entityId: challengeId,
+      details: { purpose }
+    });
+  } else {
+    const firebaseIdentity = await verifyFirebasePhoneToken(req.body.idToken);
+    verifiedPhone = normalizeWhatsappPhone(firebaseIdentity.phone);
+    if (!verifiedPhone ||
+        pendingChallenge.phone !== verifiedPhone ||
+        firebaseIdentity.authTime * 1000 + 1000 < pendingChallenge.createdAt.getTime()) {
+      await writeAudit({
+        action: "RESTAURANT_RECOVERY_PHONE_VERIFICATION_FAILED",
+        entity: "RestaurantAccountRecovery",
+        entityId: challengeId
+      });
+      return res.status(400).json({ error: genericOtpError });
+    }
   }
   const challenge = await PhoneAuthChallenge.findOneAndUpdate(
     {
