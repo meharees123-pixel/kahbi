@@ -67,8 +67,10 @@ const {
   confidenceBand,
   mergeSearchIntent,
   buildMongoTextSearch,
+  findMenuCandidatesWithFallback,
   normalizeFoodText,
   relevanceScore,
+  foodDiscoverySuggestions,
   buildSearchLimitations
 } = require("./food-search");
 const { normalizeBannerPayload } = require("./banner-validation");
@@ -123,6 +125,9 @@ const RESTAURANT_FIELD_LABELS = {
 const MENU_FIELD_LABELS = {
   name: "Item name",
   category: "Category",
+  subcategory: "Subcategory",
+  tags: "Food tags",
+  ingredients: "Ingredients",
   description: "Description",
   price: "Price (QAR)",
   availability: "Availability",
@@ -131,6 +136,30 @@ const MENU_FIELD_LABELS = {
   active: "Active status",
   customizationOptions: "Customization options"
 };
+
+function validateMenuSearchMetadata(body) {
+  const updates = {};
+  if (Object.hasOwn(body, "subcategory")) {
+    if (typeof body.subcategory !== "string" || body.subcategory.trim().length > 100) {
+      return { error: "Subcategory must be 100 characters or fewer." };
+    }
+    updates.subcategory = body.subcategory.trim();
+  }
+  for (const [field, maxItems, maxLength] of [["tags", 20, 60], ["ingredients", 50, 100]]) {
+    if (!Object.hasOwn(body, field)) continue;
+    const values = Array.isArray(body[field])
+      ? body[field]
+      : typeof body[field] === "string"
+        ? body[field].split(",")
+        : null;
+    if (!values || values.length > maxItems ||
+        values.some((value) => typeof value !== "string" || value.trim().length > maxLength)) {
+      return { error: `${field === "tags" ? "Food tags" : "Ingredients"} must contain up to ${maxItems} text values of ${maxLength} characters or fewer.` };
+    }
+    updates[field] = [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+  }
+  return { updates };
+}
 
 app.use(helmet());
 app.use(cors());
@@ -1711,6 +1740,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     ? new Set(conversationTurn.excludedRestaurantIds)
     : new Set();
   const excludedMenuItemIds = new Set(conversationTurn.excludedMenuItemIds.filter(mongoose.isValidObjectId));
+  const menuItemIdsFilter = conversationTurn.menuItemIdsFilter.filter(mongoose.isValidObjectId);
   const restaurantProjection = "name hotelName searchAliases searchKeywords cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId";
   let restaurantDocuments;
   if (restaurantNameSearch && restaurantSearchTerm) {
@@ -1925,19 +1955,27 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     restaurantId: { $in: restaurants.map((restaurant) => restaurant._id) },
     active: true,
     availability: "AVAILABLE",
-    ...(excludedMenuItemIds.size ? { _id: { $nin: [...excludedMenuItemIds] } } : {}),
+    ...(menuItemIdsFilter.length || excludedMenuItemIds.size ? {
+      _id: {
+        ...(menuItemIdsFilter.length ? { $in: menuItemIdsFilter } : {}),
+        ...(excludedMenuItemIds.size ? { $nin: [...excludedMenuItemIds] } : {})
+      }
+    } : {}),
     $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
   };
   const textSearch = buildMongoTextSearch(keywords);
   if (textSearch) menuQuery.$text = { $search: textSearch };
-  const menuItemQuery = MenuItem.find(menuQuery)
-    .select("restaurantId name category description price discountPrice currency foodType imageUrl bestSeller chefRecommended availabilityWindows availabilityStart availabilityEnd");
-  if (textSearch) menuItemQuery.sort({ score: { $meta: "textScore" } });
-  const menuItems = restaurants.length
-    ? await menuItemQuery.limit(2000).lean()
-    : [];
+  const menuItemProjection = "restaurantId name category subcategory tags ingredients description price discountPrice currency foodType imageUrl bestSeller chefRecommended availabilityWindows availabilityStart availabilityEnd";
+  const fallbackMenuQuery = { ...menuQuery };
+  delete fallbackMenuQuery.$text;
+  const searchMenuItems = (candidateQuery) => {
+    if (!restaurants.length) return Promise.resolve([]);
+    const candidateSearch = MenuItem.find(candidateQuery).select(menuItemProjection);
+    if (candidateQuery.$text) candidateSearch.sort({ score: { $meta: "textScore" } });
+    return candidateSearch.limit(2000).lean();
+  };
   const localMealTime = qatarHour < 11 ? "BREAKFAST" : qatarHour < 16 ? "LUNCH" : "DINNER";
-  const rankedMatches = menuItems
+  const rankMenuItems = (items) => items
     .filter((item) => isMenuItemWithinAvailability(item))
     .map((item) => {
       const restaurant = restaurantById.get(String(item.restaurantId));
@@ -1963,6 +2001,12 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       (right.restaurant?.ratingAverage || 0) - (left.restaurant?.ratingAverage || 0) ||
       left.relevance.itemPrice - right.relevance.itemPrice
     );
+  const { matches: rankedMatches } = await findMenuCandidatesWithFallback({
+    initialQuery: menuQuery,
+    fallbackQuery: fallbackMenuQuery,
+    search: searchMenuItems,
+    rank: rankMenuItems
+  });
   const matchingItemCount = rankedMatches.length;
   const matchingRestaurantCount = new Set(rankedMatches.map((entry) => String(entry.restaurant._id))).size;
   const imageCandidates = rankedMatches;
@@ -2153,9 +2197,16 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     });
     await persistAiConversation({ conversationId, customerId, context: conversationContext });
   }
+  const cheapestComparedItem = conversationTurn.action === "MENU_ITEM_COMPARISON"
+    ? [...recommendations].sort((left, right) => left.item.price - right.item.price)[0]
+    : null;
   res.json({
     conversationId,
-    reply: conversationTurn.action === "PROMOTION_DISCOVERY"
+    reply: conversationTurn.action === "MENU_ITEM_COMPARISON"
+      ? recommendations.length
+        ? `${cheapestComparedItem.item.name} is the lowest-priced of these options at QAR ${Number(cheapestComparedItem.item.price).toFixed(2)}.`
+        : "Those dishes are no longer available to compare. Would you like me to find current options again?"
+      : conversationTurn.action === "PROMOTION_DISCOVERY"
       ? promotionResults.length
         ? "Here are the active offers I found for the restaurant we were discussing."
         : "I couldn't find an active offer for that restaurant right now. Would you like to see its menu instead?"
@@ -2170,7 +2221,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
             : "I couldn't find an exact menu match just now. Try a nearby restaurant, a similar dish, or current offers.",
     searchIntent: { ...searchIntent, matchType: "CATALOG" },
     suggestedAlternatives: recommendations.length
-      ? ["Show cheaper options", "Show more dishes", "Show current offers"]
+      ? foodDiscoverySuggestions(intent, recommendations)
       : promotionResults.length
         ? ["Show the menu", "Find other offers", "Popular restaurants"]
         : ["Popular restaurants", "Nearby restaurants", "Current offers"],
@@ -3463,6 +3514,9 @@ app.patch("/api/restaurant/menu/:id", auth(), roles(...restaurantRoles), asyncRo
   for (const field of ["name", "category", "description", "customizationOptions"]) {
     if (Object.hasOwn(req.body, field)) updates[field] = String(req.body[field] || "").trim();
   }
+  const searchMetadata = validateMenuSearchMetadata(req.body);
+  if (searchMetadata.error) return res.status(400).json({ error: searchMetadata.error });
+  Object.assign(updates, searchMetadata.updates);
   if (Object.hasOwn(updates, "name") && !updates.name) {
     return res.status(400).json({ error: "Menu item name cannot be empty." });
   }
@@ -3588,6 +3642,8 @@ app.post("/api/restaurant/menu", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_M
   const restaurant = await restaurantForUser(req.user);
   const { name, category, price, description } = req.body;
   if (!name || !category || !Number.isFinite(Number(price)) || Number(price) <= 0) return res.status(400).json({ error: "Item name, category and a positive price are required." });
+  const searchMetadata = validateMenuSearchMetadata(req.body);
+  if (searchMetadata.error) return res.status(400).json({ error: searchMetadata.error });
   const customizationOptions = String(req.body.customizationOptions || "").trim();
   if (customizationOptions.length > 1000) return res.status(400).json({ error: "Customization Options must be 1,000 characters or fewer." });
   const image = Object.hasOwn(req.body, "imageData") ? validateImageDataUrl(req.body.imageData) : null;
@@ -3604,6 +3660,7 @@ app.post("/api/restaurant/menu", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_M
     restaurantId: restaurant._id,
     name: String(name).trim(),
     category: String(category).trim(),
+    ...searchMetadata.updates,
     description: String(description || ""),
     customizationOptions,
     price: roundMoney(Number(price)),
@@ -4265,6 +4322,9 @@ app.patch("/api/admin/menu/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRou
   for (const field of ["name", "category", "description"]) {
     if (Object.hasOwn(req.body, field)) updates[field] = String(req.body[field] || "").trim();
   }
+  const searchMetadata = validateMenuSearchMetadata(req.body);
+  if (searchMetadata.error) return res.status(400).json({ error: searchMetadata.error });
+  Object.assign(updates, searchMetadata.updates);
   if ((Object.hasOwn(updates, "name") && !updates.name) || (Object.hasOwn(updates, "category") && !updates.category)) {
     return res.status(400).json({ error: "Menu item name and category cannot be empty." });
   }

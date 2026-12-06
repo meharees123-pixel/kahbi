@@ -52,6 +52,7 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
   let action = "SEARCH";
   let restaurantContextId = selectedRestaurantId;
   let restaurantIdsFilter = [];
+  let menuItemIdsFilter = [];
   let excludedRestaurantIds = idList(context.excludedRestaurantIds);
   let excludedMenuItemIds = idList(context.excludedMenuItemIds);
   let clarification = "";
@@ -98,6 +99,12 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
     query = contextualMenuQuery(context.filters, "cheap");
     restaurantIdsFilter = resultRestaurantIds;
     restaurantContextId = null;
+  } else if (resultType === "MENU_ITEM" && /\b(compare|which.*cheaper|cheapest among|price difference)\b/.test(normalized)) {
+    action = "MENU_ITEM_COMPARISON";
+    query = contextualMenuQuery(context.filters);
+    restaurantIdsFilter = idList(lastResults.restaurantIds);
+    menuItemIdsFilter = resultMenuItemIds;
+    restaurantContextId = null;
   } else if ((asksMore || asksCheaper) && resultType === "MENU_ITEM") {
     action = "MENU_ITEM_ALTERNATIVES";
     query = contextualMenuQuery(context.filters, asksCheaper ? "cheap" : "");
@@ -116,6 +123,7 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
     query,
     restaurantContextId,
     restaurantIdsFilter,
+    menuItemIdsFilter,
     excludedRestaurantIds,
     excludedMenuItemIds,
     clearRestaurantSelection,

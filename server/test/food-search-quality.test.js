@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { MenuItem } = require("../src/models");
 const {
   parseRuleBasedIntent,
   SEARCH_INTENTS,
@@ -13,7 +14,9 @@ const {
   mergeSearchIntent,
   classifyFoodItem,
   relevanceScore,
-  buildSearchLimitations
+  buildSearchLimitations,
+  foodDiscoverySuggestions,
+  findMenuCandidatesWithFallback
 } = require("../src/food-search");
 
 const queryCases = [
@@ -182,6 +185,124 @@ test("restaurant and food queries are routed to separate search intents", () => 
   assert.equal(searchIntentAllowsMenuResults("MENU_ITEM_SEARCH"), true);
   const naturalLanguageIntent = parseRuleBasedIntent("I need something savory");
   assert.equal(shouldUseFoodIntentAi(naturalLanguageIntent, classifySearchIntent("I need something savory", naturalLanguageIntent), "I need something savory"), true);
+});
+
+test("category discovery normalizes grilling synonyms, spelling errors, and recommendation preference", () => {
+  for (const query of ["Give me best grill options", "Give me best gril options", "Show top barbeque options"]) {
+    const intent = mergeSearchIntent(query);
+    assert.ok(intent.keywords.includes("grill"), `${query} should resolve to grill`);
+    assert.equal(intent.popularity, true, `${query} should preserve the best/top preference`);
+    assert.equal(classifySearchIntent(query, intent).type, "MENU_ITEM_SEARCH");
+  }
+});
+
+test("food category matching scans catalog category, subcategory, tags, and ingredients", () => {
+  const grillIntent = mergeSearchIntent("best grill options");
+  const grillItem = {
+    name: "Chicken Shish Tawook",
+    category: "Main Course",
+    subcategory: "Charcoal",
+    tags: ["skewer"],
+    price: 36
+  };
+  const grillResult = relevanceScore({
+    item: grillItem,
+    restaurant: { ...restaurant, cuisine: ["Arabic"], ratingAverage: 4.7, ratingCount: 48 },
+    intent: grillIntent,
+    query: "best grill options"
+  });
+  assert.ok(grillResult);
+  assert.equal(grillResult.taxonomy.foodCategory, "GRILL");
+  assert.ok(grillResult.reasons.includes("restaurant customer rating"));
+
+  const seafoodIntent = mergeSearchIntent("seafood");
+  assert.ok(relevanceScore({
+    item: {
+      name: "Prawn Curry",
+      category: "Main Course",
+      subcategory: "Curry",
+      tags: ["coastal"],
+      ingredients: ["prawns"],
+      price: 40
+    },
+    restaurant,
+    intent: seafoodIntent,
+    query: "seafood"
+  }));
+  const misspelledCategory = relevanceScore({
+    item: { name: "Shish Tawook", category: "Gril", price: 36 },
+    restaurant: { ...restaurant, cuisine: ["Arabic"] },
+    intent: mergeSearchIntent("grill"),
+    query: "grill"
+  });
+  assert.ok(misspelledCategory);
+});
+
+test("best category ranking includes non-bestsellers and uses available restaurant rating evidence", () => {
+  const intent = mergeSearchIntent("best grill options");
+  const item = { name: "Chicken Grill", category: "Grill", price: 30 };
+  const rated = relevanceScore({
+    item,
+    restaurant: { ...restaurant, ratingAverage: 4.9, ratingCount: 200 },
+    intent,
+    query: "best grill options"
+  });
+  const unrated = relevanceScore({
+    item,
+    restaurant: { ...restaurant, ratingAverage: 0, ratingCount: 0 },
+    intent,
+    query: "best grill options"
+  });
+
+  assert.ok(rated);
+  assert.ok(unrated);
+  assert.ok(rated.score > unrated.score);
+});
+
+test("catalog fallback runs after exact text candidates fail relevance and preserves empty results", async () => {
+  const calls = [];
+  const initialQuery = { active: true, $text: { $search: "grill" } };
+  const fallbackQuery = { active: true };
+  const result = await findMenuCandidatesWithFallback({
+    initialQuery,
+    fallbackQuery,
+    search: async (query) => {
+      calls.push(query);
+      return query.$text ? [{ name: "non-matching item" }] : [{ name: "Chicken Shish Tawook", category: "Grill" }];
+    },
+    rank: (items) => items.filter((item) => item.category === "Grill")
+  });
+
+  assert.equal(calls.length, 2);
+  assert.equal(Object.hasOwn(calls[1], "$text"), false);
+  assert.equal(result.matches.length, 1);
+  const empty = await findMenuCandidatesWithFallback({
+    initialQuery,
+    fallbackQuery,
+    search: async () => [],
+    rank: (items) => items
+  });
+  assert.deepEqual(empty.matches, []);
+});
+
+test("category results get contextual follow-ups without synthetic menu data", () => {
+  assert.deepEqual(foodDiscoverySuggestions(
+    { keywords: ["grill"], cuisines: ["Grill"] },
+    [{ item: { category: "Grill" } }]
+  ), [
+    "Chicken Grills",
+    "Seafood Grills",
+    "Mixed Grill platters",
+    "Affordable Grills",
+    "Show more Grills",
+    "Compare these dishes"
+  ]);
+});
+
+test("menu schema accepts optional catalog tags and ingredient evidence", () => {
+  assert.ok(MenuItem.schema.path("subcategory"));
+  assert.ok(MenuItem.schema.path("tags"));
+  assert.ok(MenuItem.schema.path("ingredients"));
 });
 
 test("non-English food requests are sent to OpenAI intent understanding", () => {

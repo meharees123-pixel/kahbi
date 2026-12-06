@@ -556,7 +556,7 @@
             <h3 *ngIf="result.restaurantMatchType === 'PARTIAL' || result.restaurantMatchType === 'FUZZY'; else matchingRestaurantsTitle">Did you mean?</h3>
             <ng-template #matchingRestaurantsTitle><h3>Matching restaurants <span class="ai-search-section-count">{{ result.restaurants.length }}</span></h3></ng-template>
             <div class="ai-search-restaurant-grid">
-              <article class="ai-search-restaurant-card" *ngFor="let restaurant of result.restaurants" [class.is-selected]="searchOpeningRestaurantId === restaurant._id" [attr.aria-busy]="searchOpeningRestaurantId === restaurant._id">
+              <a href="#restaurant-menu" class="ai-search-restaurant-card" *ngFor="let restaurant of result.restaurants" [class.is-selected]="searchOpeningRestaurantId === restaurant._id" [class.is-disabled]="aiSearchLoading || !!searchOpeningRestaurantId" [attr.aria-label]="'Browse the menu at ' + restaurant.name" [attr.aria-disabled]="aiSearchLoading || !!searchOpeningRestaurantId" [attr.aria-busy]="searchOpeningRestaurantId === restaurant._id" (click)="$event.preventDefault(); openSearchRestaurant(restaurant)">
                 <div class="ai-search-restaurant-cover">
                   <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id)" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
                   <div class="ai-search-cover-placeholder" *ngIf="!restaurant.imageUrl || failedRestaurantImages.has(restaurant._id)">
@@ -573,12 +573,12 @@
                   <span class="ai-search-offer-badge" *ngIf="hasSearchOffer(restaurant)">Offer available</span>
                 </div>
                 <div class="ai-search-restaurant-info">
-                  <div><strong>{{ restaurant.name }}</strong><span>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</span></div>
+                  <div class="ai-search-restaurant-name"><strong>{{ restaurant.name }}</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg></div>
+                  <div class="restaurant-cuisine-tags"><span *ngFor="let cuisine of restaurant.cuisine">{{ cuisine }}</span><span *ngIf="!restaurant.cuisine.length">{{ restaurant.category }}</span></div>
                   <small>Prep ~{{ restaurant.preparationMinutes }} min<ng-container *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined"> · {{ restaurant.distanceKm }} km away</ng-container></small>
                   <span class="ai-search-selection-badge" *ngIf="searchOpeningRestaurantId === restaurant._id">✓ Opening menu</span>
-                  <button type="button" class="button button-quiet button-small" [disabled]="aiSearchLoading || !!searchOpeningRestaurantId" (click)="openSearchRestaurant(restaurant)">{{ searchOpeningRestaurantId === restaurant._id ? 'Opening menu…' : 'View menu' }}</button>
                 </div>
-              </article>
+              </a>
             </div>
           </section>
           <section class="ai-search-section ai-search-menu-items" *ngIf="result.recommendations.length">
@@ -644,9 +644,9 @@
               <ng-template #featuredNoRating><span class="featured-rating">No reviews yet</span></ng-template>
             </span>
             <span class="featured-restaurant-info">
-              <strong>{{ restaurant.name }}</strong>
-              <span>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</span>
-              <small>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min <span aria-hidden="true">·</span> {{ restaurant.ratingCount ? restaurant.ratingCount + ' reviews' : 'No reviews yet' }}</small>
+              <strong class="featured-restaurant-name">{{ restaurant.name }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg></strong>
+              <span class="restaurant-cuisine-tags"><span *ngFor="let cuisine of restaurant.cuisine">{{ cuisine }}</span><span *ngIf="!restaurant.cuisine.length">{{ restaurant.category }}</span></span>
+              <small>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min<ng-container *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined"> · {{ restaurant.distanceKm }} km away</ng-container><ng-container *ngIf="restaurant.ratingCount"> · ★ {{ restaurant.ratingAverage | number:'1.1-1' }} ({{ restaurant.ratingCount }})</ng-container></small>
             </span>
           </button>
         </div>
@@ -666,27 +666,28 @@
       </div>
       <div id="restaurant-grid" class="restaurant-grid" *ngIf="visibleRestaurants.length; else noRestaurants">
         <article class="restaurant-card" *ngFor="let restaurant of visibleRestaurants">
-          <div class="restaurant-cover" [class.cover-closed]="restaurant.availability !== 'OPEN'">
-            <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id); else restaurantInitial" class="restaurant-cover-image" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
-            <ng-template #restaurantInitial><div class="restaurant-cover-placeholder"><img src="/assets/banners/qatars-local-table.webp" alt="" aria-hidden="true" loading="lazy"><span class="cover-initial">{{ restaurant.name.slice(0, 1) }}</span></div></ng-template>
-            <span class="restaurant-rating-chip" *ngIf="restaurant.ratingCount; else noRestaurantRating">★ {{ restaurant.ratingAverage | number:'1.1-1' }} <small>· {{ restaurant.ratingCount }} reviews</small></span>
-            <ng-template #noRestaurantRating><span class="restaurant-rating-chip no-ratings">No ratings yet</span></ng-template>
-            <span class="status-pill" [class.status-open]="restaurant.availability === 'OPEN'">{{ restaurant.availability === 'OPEN' ? 'Open now' : statusLabel(restaurant.availability) }}</span>
-            <span class="demo-pill" *ngIf="restaurant.demo">DEMO</span>
-          </div>
-          <div class="restaurant-info">
-            <div class="restaurant-title"><h3>{{ restaurant.name }}</h3><span class="rating" *ngIf="restaurant.ratingCount">★ {{ restaurant.ratingAverage | number:'1.1-1' }}</span></div>
-            <p>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</p>
-            <div class="restaurant-meta"><span><svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min</span><span *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined">· {{ restaurant.distanceKm }} km away</span></div>
-            <div class="restaurant-phone-control">
-              <button class="restaurant-phone-button" type="button" [attr.aria-expanded]="expandedRestaurantPhoneId === restaurant._id" (click)="toggleRestaurantPhone($event, restaurant)">
-                <span aria-hidden="true">☎</span>{{ expandedRestaurantPhoneId === restaurant._id ? (restaurant.phone || 'Number unavailable') : 'Show phone number' }}
-              </button>
-              <button class="restaurant-phone-login" type="button" *ngIf="expandedRestaurantPhoneId === restaurant._id && !user" (click)="$event.stopPropagation(); openLogin('CUSTOMER')">Log in to see the complete number</button>
+          <a href="#restaurant-menu" class="restaurant-card-main" [attr.aria-label]="'Browse the menu at ' + restaurant.name" (click)="$event.preventDefault(); openRestaurant(restaurant)">
+            <div class="restaurant-cover" [class.cover-closed]="restaurant.availability !== 'OPEN'">
+              <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id); else restaurantInitial" class="restaurant-cover-image" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
+              <ng-template #restaurantInitial><div class="restaurant-cover-placeholder"><img src="/assets/banners/qatars-local-table.webp" alt="" aria-hidden="true" loading="lazy"><span class="cover-initial">{{ restaurant.name.slice(0, 1) }}</span></div></ng-template>
+              <span class="restaurant-rating-chip" *ngIf="restaurant.ratingCount; else noRestaurantRating">★ {{ restaurant.ratingAverage | number:'1.1-1' }} <small>· {{ restaurant.ratingCount }} reviews</small></span>
+              <ng-template #noRestaurantRating><span class="restaurant-rating-chip no-ratings">No ratings yet</span></ng-template>
+              <span class="status-pill" [class.status-open]="restaurant.availability === 'OPEN'">{{ restaurant.availability === 'OPEN' ? 'Open now' : statusLabel(restaurant.availability) }}</span>
+              <span class="demo-pill" *ngIf="restaurant.demo">DEMO</span>
             </div>
-            <div class="restaurant-delivery-badge" *ngIf="deliveryLatitude !== null && restaurant.serviceRadiusKm">✓ Free delivery within {{ restaurant.serviceRadiusKm }} km</div>
-            <div class="restaurant-location-prompt" *ngIf="deliveryLatitude === null">Choose a location to check free delivery</div>
-            <button type="button" class="restaurant-card-view button button-quiet button-small" (click)="openRestaurant(restaurant)">View menu <span aria-hidden="true">→</span></button>
+            <div class="restaurant-info">
+              <div class="restaurant-title"><h3>{{ restaurant.name }}</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg></div>
+              <p class="restaurant-cuisine-tags"><span *ngFor="let cuisine of restaurant.cuisine">{{ cuisine }}</span><span *ngIf="!restaurant.cuisine.length">{{ restaurant.category }}</span></p>
+              <div class="restaurant-meta"><span><svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min</span><span *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined">· {{ restaurant.distanceKm }} km away</span></div>
+              <div class="restaurant-delivery-badge" *ngIf="deliveryLatitude !== null && restaurant.serviceRadiusKm">✓ Free delivery within {{ restaurant.serviceRadiusKm }} km</div>
+              <div class="restaurant-location-prompt" *ngIf="deliveryLatitude === null">Choose a location to check free delivery</div>
+            </div>
+          </a>
+          <div class="restaurant-phone-control">
+            <button class="restaurant-phone-button" type="button" [attr.aria-expanded]="expandedRestaurantPhoneId === restaurant._id" (click)="toggleRestaurantPhone($event, restaurant)">
+              <span aria-hidden="true">☎</span>{{ expandedRestaurantPhoneId === restaurant._id ? (restaurant.phone || 'Number unavailable') : 'Show phone number' }}
+            </button>
+            <button class="restaurant-phone-login" type="button" *ngIf="expandedRestaurantPhoneId === restaurant._id && !user" (click)="$event.stopPropagation(); openLogin('CUSTOMER')">Log in to see the complete number</button>
           </div>
         </article>
       </div>
@@ -1812,11 +1813,18 @@
           <div class="food-assistant-message" *ngFor="let message of aiAssistantMessages" [class.user-message]="message.role === 'user'" [class.assistant-message]="message.role === 'assistant'">
             <p>{{ message.content }}</p>
             <small class="food-assistant-timestamp" *ngIf="message.createdAt">{{ message.createdAt | date:'shortTime' }}</small>
-            <article class="food-assistant-recommendation assistant-restaurant-card" *ngFor="let restaurant of message.restaurants" [class.is-selected]="assistantSelectedRestaurant?._id === restaurant._id" [attr.aria-busy]="aiAssistantLoading && assistantSelectedRestaurant?._id === restaurant._id">
-              <span class="assistant-selected-badge" *ngIf="assistantSelectedRestaurant?._id === restaurant._id">✓ Selected</span>
-              <div><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}<ng-container *ngIf="restaurant.ratingCount"> · ★ {{ restaurant.ratingAverage | number:'1.1-1' }} ({{ restaurant.ratingCount }})</ng-container></small></div>
-              <div class="food-assistant-item-footer"><button type="button" [disabled]="aiAssistantLoading" (click)="showAssistantRestaurantMenu(restaurant, message.searchId)">Show menu</button><button type="button" [disabled]="aiAssistantLoading" (click)="viewAssistantRestaurant(restaurant, message.searchId)">View restaurant</button></div>
-            </article>
+            <a href="#restaurant-menu" class="food-assistant-recommendation assistant-restaurant-card" *ngFor="let restaurant of message.restaurants" [class.is-selected]="assistantSelectedRestaurant?._id === restaurant._id" [class.is-disabled]="aiAssistantLoading" [attr.aria-label]="'Browse the menu at ' + restaurant.name" [attr.aria-disabled]="aiAssistantLoading" [attr.aria-busy]="aiAssistantLoading && assistantSelectedRestaurant?._id === restaurant._id" (click)="$event.preventDefault(); viewAssistantRestaurant(restaurant, message.searchId)">
+              <span class="assistant-restaurant-cover">
+                <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id); else assistantRestaurantPlaceholder" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
+                <ng-template #assistantRestaurantPlaceholder><span class="assistant-restaurant-initial" aria-hidden="true">{{ restaurant.name.slice(0, 1) }}</span></ng-template>
+                <span class="assistant-selected-badge" *ngIf="assistantSelectedRestaurant?._id === restaurant._id">✓ Selected</span>
+              </span>
+              <span class="assistant-restaurant-info">
+                <strong>{{ restaurant.name }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"></path></svg></strong>
+                <span class="restaurant-cuisine-tags"><span *ngFor="let cuisine of restaurant.cuisine">{{ cuisine }}</span><span *ngIf="!restaurant.cuisine.length">{{ restaurant.category }}</span></span>
+                <small>{{ restaurant.preparationMinutes }}–{{ restaurant.preparationMinutes + 10 }} min<ng-container *ngIf="restaurant.distanceKm !== null && restaurant.distanceKm !== undefined"> · {{ restaurant.distanceKm }} km away</ng-container><ng-container *ngIf="restaurant.ratingCount"> · ★ {{ restaurant.ratingAverage | number:'1.1-1' }} ({{ restaurant.ratingCount }})</ng-container></small>
+              </span>
+            </a>
             <app-food-card *ngFor="let recommendation of message.recommendations"
               [item]="recommendation.item"
               [restaurantName]="recommendation.restaurant.name"

@@ -28,14 +28,14 @@ const STOP_WORDS = new Set([
   "i", "in", "is", "it", "late", "me", "meal", "meals", "near", "nearby", "need", "of", "offers",
   "on", "open", "now", "currently", "options", "or", "order", "people", "person", "please", "popular", "promotion", "promotions",
   "quick", "recommend", "restaurant", "restaurants", "show", "should", "something", "suggest", "today", "list",
-  "want", "what", "with", "under", "up", "to", "qar", "the", "eat", "my", "your", "near", "value",
+  "want", "what", "with", "under", "up", "to", "qar", "the", "eat", "my", "your", "near", "value", "dish", "dishes",
   "highest", "rating", "ratings", "rated", "top", "free", "coupon", "coupons", "promo", "code", "codes"
 ]);
 
 const FOOD_ALIASES = [
   ["biryani", ["biryani", "biriyani", "biriani"]],
-  ["burger", ["burger", "burgers"]],
-  ["pizza", ["pizza", "pizzas"]],
+  ["burger", ["burger", "burgers", "hamburger", "hamburgers", "cheeseburger", "cheeseburgers"]],
+  ["pizza", ["pizza", "pizzas", "pizzeria"]],
   ["dosa", ["dosa", "dosai"]],
   ["shawarma", ["shawarma", "shawerma"]],
   ["alfaham", ["alfaham", "al faham"]],
@@ -46,8 +46,8 @@ const FOOD_ALIASES = [
   ["lassi", ["lassi", "lassis"]],
   ["coffee", ["coffee", "latte", "espresso", "cappuccino"]],
   ["tea", ["tea", "chai"]],
-  ["seafood", ["seafood", "fish", "prawn", "prawns", "shrimp", "crab"]],
-  ["grill", ["grill", "grilled", "bbq", "barbecue", "kebab", "kofta"]],
+  ["seafood", ["seafood", "sea foods", "fish", "fishes", "prawn", "prawns", "shrimp", "shrimps", "crab"]],
+  ["grill", ["grill", "grills", "grilled", "bbq", "barbecue", "kebab", "kebabs", "kofta", "tandoor", "tandoori", "shish", "tikka", "charcoal grilled"]],
   ["noodles", ["noodle", "noodles", "chow mein"]],
   ["pasta", ["pasta", "spaghetti", "macaroni"]],
   ["sandwich", ["sandwich", "sandwiches", "toast", "wrap", "wraps"]],
@@ -103,9 +103,44 @@ function hasPhrase(text, phrase) {
   return normalizedPhrase.length > 2 && normalizedText.includes(normalizedPhrase);
 }
 
+function editDistance(left, right) {
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
+    let diagonal = previous[0];
+    previous[0] = leftIndex;
+    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
+      const above = previous[rightIndex];
+      previous[rightIndex] = Math.min(
+        previous[rightIndex] + 1,
+        previous[rightIndex - 1] + 1,
+        diagonal + (left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1)
+      );
+      diagonal = above;
+    }
+  }
+  return previous[right.length];
+}
+
+function aliasMatchesText(text, alias) {
+  if (hasPhrase(text, alias)) return true;
+  const normalizedAlias = normalizeFoodText(alias);
+  if (!normalizedAlias || normalizedAlias.includes(" ")) return false;
+  const maxDistance = normalizedAlias.length === 5 ? 1 : normalizedAlias.length >= 6 && normalizedAlias.length <= 9 ? 2 : 0;
+  if (normalizedAlias === "sweets") {
+    const words = normalizeFoodText(text).split(" ");
+    if (words.includes("sweet")) return false;
+  }
+  if (!maxDistance) return false;
+  return normalizeFoodText(text).split(" ").some((word) =>
+    word.length >= 4 && !STOP_WORDS.has(word) &&
+    Math.abs(word.length - normalizedAlias.length) <= maxDistance &&
+    editDistance(word, normalizedAlias) <= maxDistance
+  );
+}
+
 function matchedAliases(text, definitions) {
   return definitions
-    .filter(([, aliases]) => aliases.some((alias) => hasPhrase(text, alias)))
+    .filter(([, aliases]) => aliases.some((alias) => aliasMatchesText(text, alias)))
     .map(([canonical]) => canonical);
 }
 
@@ -184,6 +219,16 @@ function buildMongoTextSearch(keywords) {
   return [...new Set(expanded.map(normalizeFoodText).filter(Boolean))].join(" ");
 }
 
+async function findMenuCandidatesWithFallback({ initialQuery, fallbackQuery, search, rank }) {
+  let items = await search(initialQuery);
+  let matches = rank(items);
+  if (!matches.length && initialQuery.$text) {
+    items = await search(fallbackQuery);
+    matches = rank(items);
+  }
+  return { items, matches };
+}
+
 function parseRuleBasedIntent(query) {
   const containsNonAsciiText = /[^\x00-\x7F]/.test(String(query ?? ""));
   const text = normalizeFoodText(query);
@@ -212,7 +257,7 @@ function parseRuleBasedIntent(query) {
   const mealTime = detectMealTime(text);
   const groupType = detectGroupType(text);
   const promotionSearch = /\b(deal|deals|discount|discounted|offer|offers|promotion|promotions|coupons?|promo(?:\s+codes?)?|free delivery)\b/.test(text);
-  const popularity = /\b(popular|popularity|trending|best|top rated|highest rated|highest rating|highest ratings)\b/.test(text);
+  const popularity = /\b(popular|popularity|trending|best|top|highest rated|highest rating|highest ratings)\b/.test(text);
   const valueMode = /\b(cheap|cheapest|affordable|best value|value for money)\b/.test(text)
     ? "VALUE"
     : null;
@@ -382,24 +427,6 @@ function shouldUseFoodIntentAi(ruleIntent, searchIntent, query) {
   return Boolean(ruleIntent.needsAi) &&
     (searchIntent.type !== "RESTAURANT_SEARCH" || containsNonAsciiText) &&
     (searchIntent.type !== "FUZZY_SEARCH" || queryWordCount >= 3 || containsNonAsciiText);
-}
-
-function editDistance(left, right) {
-  const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
-    let diagonal = previous[0];
-    previous[0] = leftIndex;
-    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
-      const above = previous[rightIndex];
-      previous[rightIndex] = Math.min(
-        previous[rightIndex] + 1,
-        previous[rightIndex - 1] + 1,
-        diagonal + (left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1)
-      );
-      diagonal = above;
-    }
-  }
-  return previous[right.length];
 }
 
 function rankRestaurantMatches(restaurants, query, limit = 5) {
@@ -599,9 +626,21 @@ function mergeSearchIntent(query, aiIntent = {}) {
 function classifyFoodItem(item = {}, restaurant = {}) {
   const name = normalizeFoodText(item.name);
   const category = normalizeFoodText(item.category);
-  const description = normalizeFoodText(item.description);
-  const text = [name, category, description].filter(Boolean).join(" ");
-  const categorySource = `${name} ${category}`;
+  const text = normalizeFoodText([
+    name,
+    category,
+    item.subcategory,
+    item.description,
+    ...(Array.isArray(item.ingredients) ? item.ingredients : []),
+    ...(Array.isArray(item.tags) ? item.tags : [])
+  ].join(" "));
+  const categorySource = normalizeFoodText([
+    name,
+    category,
+    item.subcategory,
+    ...(Array.isArray(item.ingredients) ? item.ingredients : []),
+    ...(Array.isArray(item.tags) ? item.tags : [])
+  ].join(" "));
 
   let foodCategory = "OTHER";
   if (/\b(juice|tea|chai|coffee|latte|espresso|cappuccino|lassi|drink|beverage|soda|water|shake|smoothie)\b/.test(text)) {
@@ -614,8 +653,10 @@ function classifyFoodItem(item = {}, restaurant = {}) {
     foodCategory = "BREAKFAST";
   } else if (/\b(rice|biryani|biriyani|biriani|pulao|pilaf)\b/.test(categorySource)) {
     foodCategory = "RICE";
-  } else if (/\b(grill|grilled|bbq|barbecue|kebab|kofta|tawook)\b/.test(categorySource)) {
+  } else if (/\b(grill|grilled|bbq|barbecue|kebab|kofta|tawook|tandoor|tandoori|shish|tikka|charcoal)\b/.test(categorySource)) {
     foodCategory = "GRILL";
+  } else if (/\b(seafood|fish|prawn|prawns|shrimp|crab|lobster|squid|calamari)\b/.test(categorySource)) {
+    foodCategory = "SEAFOOD";
   } else if (/\b(burger|hamburger)\b/.test(categorySource)) {
     foodCategory = "BURGER";
   } else if (/\b(pizza)\b/.test(categorySource)) {
@@ -636,7 +677,7 @@ function classifyFoodItem(item = {}, restaurant = {}) {
     mealTypes.push("SNACK");
   } else if (foodCategory === "BREAKFAST") {
     mealTypes.push("BREAKFAST", "SNACK");
-  } else if (["RICE", "GRILL", "BURGER", "PIZZA", "NOODLES_PASTA", "MAIN"].includes(foodCategory)) {
+  } else if (["RICE", "GRILL", "SEAFOOD", "BURGER", "PIZZA", "NOODLES_PASTA", "MAIN"].includes(foodCategory)) {
     mealTypes.push("LUNCH", "DINNER");
   } else if (foodCategory === "SOUP") {
     mealTypes.push("LUNCH", "DINNER");
@@ -694,8 +735,9 @@ function classifyFoodItem(item = {}, restaurant = {}) {
   const confidence = foodCategory === "OTHER" ? 0.25 : foodCategory === "MAIN" || foodCategory === "STARTER" ? 0.75 : 0.95;
   const semanticTags = new Set([
     foodCategory === "RICE" ? "rice" : "",
-    ["MAIN", "RICE", "GRILL", "BURGER", "PIZZA", "NOODLES_PASTA"].includes(foodCategory) ? "maincourse" : "",
+    ["MAIN", "RICE", "GRILL", "SEAFOOD", "BURGER", "PIZZA", "NOODLES_PASTA"].includes(foodCategory) ? "maincourse" : "",
     foodCategory === "GRILL" ? "grill" : "",
+    foodCategory === "SEAFOOD" ? "seafood" : "",
     foodCategory === "BEVERAGE" ? "drink" : "",
     foodCategory === "BEVERAGE" ? "beverage" : "",
     meatEvidence || (foodCategory === "GRILL" && /\bmixed grill\b/.test(name)) ? "protein" : "",
@@ -736,7 +778,9 @@ function cuisineMatches(queryCuisine, taxonomy, item, restaurant) {
     return hasPhrase(source, "south indian") ||
       hasPhrase(source, "indian") && taxonomy.foodCategory === "BREAKFAST";
   }
-  return hasPhrase(source, query);
+  if (query === "grill" && taxonomy.foodCategory === "GRILL") return true;
+  if (query === "seafood" && taxonomy.foodCategory === "SEAFOOD") return true;
+  return aliasMatchesText(source, query);
 }
 
 function dietMatches(term, taxonomy, item, text) {
@@ -764,9 +808,15 @@ function relevanceScore({
   qualityFeaturesEnabled = false
 }) {
   if (!availableNow) return null;
-  if (intent.popularity && !item.bestSeller && !item.chefRecommended) return null;
   const taxonomy = classifyFoodItem(item, restaurant);
-  const itemText = normalizeFoodText([item.name, item.category, item.description].join(" "));
+  const itemText = normalizeFoodText([
+    item.name,
+    item.category,
+    item.subcategory,
+    item.description,
+    ...(Array.isArray(item.ingredients) ? item.ingredients : []),
+    ...(Array.isArray(item.tags) ? item.tags : [])
+  ].join(" "));
   const restaurantText = normalizeFoodText([
     restaurant.name,
     restaurant.address,
@@ -783,7 +833,7 @@ function relevanceScore({
   if (intent.mealTime) {
     if (!taxonomy.mealTypes.includes(intent.mealTime)) return null;
     score += intent.mealTime === "LUNCH" || intent.mealTime === "DINNER" ? 42 : 48;
-    if (["RICE", "GRILL", "BURGER", "PIZZA", "NOODLES_PASTA", "MAIN"].includes(taxonomy.foodCategory)) score += 24;
+    if (["RICE", "GRILL", "SEAFOOD", "BURGER", "PIZZA", "NOODLES_PASTA", "MAIN"].includes(taxonomy.foodCategory)) score += 24;
     else if (taxonomy.foodCategory === "SOUP") score += 10;
     else if (taxonomy.foodCategory === "STARTER") score += 6;
     if (intent.mealTime === "LUNCH" && /\bmain course\b/.test(normalizeFoodText(item.category))) score += 2;
@@ -799,7 +849,7 @@ function relevanceScore({
   })) return null;
   const explicitCategoryRequest = terms.some((term) => {
     const aliases = FOOD_ALIASES.find(([canonical]) => canonical === term)?.[1] || [term];
-    return aliases.some((alias) => phraseMatches(itemText, alias));
+    return aliases.some((alias) => aliasMatchesText(itemText, alias));
   }) || /\b(drink|beverage|dessert|sweet|grill|main course)\b/.test(normalizeFoodText(query));
   if (qualityFeaturesEnabled && !explicitCategoryRequest && intent.mealTime === "LUNCH" &&
       ["BEVERAGE", "DESSERT"].includes(taxonomy.foodCategory)) return null;
@@ -810,12 +860,12 @@ function relevanceScore({
   if (terms.length) {
     matchedKeywords = terms.filter((term) => {
       const aliases = FOOD_ALIASES.find(([canonical]) => canonical === term)?.[1] || [term];
-      return aliases.some((alias) => phraseMatches(itemText, alias));
+      return aliases.some((alias) => aliasMatchesText(itemText, alias));
     });
     if (matchedKeywords.length !== terms.length) return null;
     const exactNameMatch = matchedKeywords.every((term) =>
       (FOOD_ALIASES.find(([canonical]) => canonical === term)?.[1] || [term])
-        .some((alias) => phraseMatches(normalizeFoodText(item.name), alias))
+        .some((alias) => aliasMatchesText(normalizeFoodText(item.name), alias))
     );
     score += exactNameMatch ? 42 : 28;
     reasons.push(`matches ${matchedKeywords[0]}`);
@@ -848,6 +898,13 @@ function relevanceScore({
       score += 6;
       reasons.push("chef-recommended");
     }
+    const ratingAverage = Number(restaurant.ratingAverage);
+    const ratingCount = Number(restaurant.ratingCount);
+    if (ratingCount > 0 && Number.isFinite(ratingAverage) && ratingAverage > 0) {
+      const confidence = Math.min(1, Math.log10(ratingCount + 1) / 2);
+      score += Math.round(Math.min(5, ratingAverage) * confidence * 2);
+      reasons.push("restaurant customer rating");
+    }
   } else if (item.bestSeller) {
     score += 5;
     reasons.push("bestseller");
@@ -878,12 +935,12 @@ function relevanceScore({
     score += 5;
     reasons.push(`suits ${localMealTime.toLowerCase()}`);
   }
-  if (!score && (intent.genericQuery || intent.groupType || intent.peopleCount)) {
+  if (!score && (intent.genericQuery && !intent.popularity || intent.groupType || intent.peopleCount)) {
     score = item.bestSeller ? 35 : item.chefRecommended ? 30 : taxonomy.confidence >= 0.75 ? 20 : 0;
     if (item.bestSeller) reasons.push("bestseller");
     if (item.chefRecommended) reasons.push("chef-recommended");
   }
-  if (!score && !terms.length && !intent.mealTime && !intent.cuisines?.length && !intent.groupType && !intent.peopleCount) {
+  if (!score && !intent.popularity && !terms.length && !intent.mealTime && !intent.cuisines?.length && !intent.groupType && !intent.peopleCount) {
     score = taxonomy.confidence >= 0.75 ? 15 : 0;
   }
   if (!score) return null;
@@ -895,6 +952,35 @@ function relevanceScore({
     matchedKeywords,
     itemPrice
   };
+}
+
+function foodDiscoverySuggestions(intent = {}, recommendations = []) {
+  const cuisineCategory = (intent.cuisines || []).find((value) =>
+    ["Grill", "Seafood"].includes(value)
+  );
+  const resultCategories = recommendations
+    .map(({ item }) => String(item?.category || "").trim())
+    .filter(Boolean);
+  const categoryCounts = new Map();
+  for (const value of resultCategories) {
+    categoryCounts.set(value, (categoryCounts.get(value) || 0) + 1);
+  }
+  const catalogCategory = [...categoryCounts.entries()]
+    .sort((left, right) => right[1] - left[1])[0]?.[0];
+  const requestedCategory = cuisineCategory || catalogCategory || (intent.keywords || []).find(Boolean) || "";
+  const category = requestedCategory.charAt(0).toUpperCase() + requestedCategory.slice(1);
+  if (!category) {
+    return ["Show more dishes", "Show cheaper options", "Popular restaurants", "Current offers"];
+  }
+  const pluralCategory = category.endsWith("s") ? category : `${category}s`;
+  return [
+    `Chicken ${pluralCategory}`,
+    `Seafood ${pluralCategory}`,
+    `Mixed ${category} platters`,
+    `Affordable ${pluralCategory}`,
+    `Show more ${pluralCategory}`,
+    "Compare these dishes"
+  ];
 }
 
 function buildSearchLimitations(intent) {
@@ -912,7 +998,7 @@ function buildSearchLimitations(intent) {
     limitations.push("Group suitability is not explicitly catalogued for every menu item; verify portions with the restaurant.");
   }
   if (intent.popularity) {
-    limitations.push("Popularity uses restaurant bestseller and chef-recommended labels; live order-trend data is not available.");
+    limitations.push("Top picks use menu relevance, available restaurant ratings, and catalog bestseller or chef-recommended labels; live item-level order trends are not available.");
   }
   if (intent.closest && !intent.locationProvided) {
     limitations.push("Set a delivery location to rank restaurants by distance.");
@@ -938,6 +1024,7 @@ module.exports = {
   normalizeFoodText,
   canonicalizeKeyword,
   buildMongoTextSearch,
+  findMenuCandidatesWithFallback,
   parseRuleBasedIntent,
   classifySearchIntent,
   searchIntentAllowsMenuResults,
@@ -949,5 +1036,6 @@ module.exports = {
   mergeSearchIntent,
   classifyFoodItem,
   relevanceScore,
+  foodDiscoverySuggestions,
   buildSearchLimitations
 };

@@ -95,6 +95,9 @@ const MenuItemSchema = new Schema(
   {
     restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
     category: { type: String, required: true, trim: true },
+    subcategory: { type: String, default: "", trim: true, maxlength: 100 },
+    tags: { type: [{ type: String, trim: true, maxlength: 60 }], default: [] },
+    ingredients: { type: [{ type: String, trim: true, maxlength: 100 }], default: [] },
     name: { type: String, required: true, trim: true },
     imageData: { type: String, default: "", maxlength: 350100 },
     imageUrl: { type: String, default: "", maxlength: 2048 },

@@ -5,6 +5,7 @@ export interface FoodCardItem {
   _id: string;
   name: string;
   category?: string;
+  description?: string;
   imageData?: string;
   imageUrl?: string;
   price: number;
@@ -39,6 +40,7 @@ export interface FoodCardItem {
         </div>
         <strong class="food-card-name">{{ item.name }}</strong>
         <span class="food-card-restaurant" *ngIf="restaurantName">{{ restaurantName }}</span>
+        <span class="food-card-description" *ngIf="item.description">{{ item.description }}</span>
         <span class="food-card-cuisine" *ngIf="cuisine.length">{{ cuisine.join(' · ') }}</span>
         <div class="food-card-meta">
           <span *ngIf="ratingCount > 0">★ {{ ratingAverage | number:'1.1-1' }}</span>
@@ -73,6 +75,7 @@ export interface FoodCardItem {
     .food-card-vegetarian { color: #23613f; background: #e8f5eb; }
     .food-card-name { overflow-wrap: anywhere; color: var(--ink); font-size: 14px; line-height: 1.25; }
     .food-card-restaurant { overflow: hidden; color: var(--ink); font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .food-card-description { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 10px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .food-card-cuisine { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
     .food-card-meta { display: flex; flex-wrap: wrap; gap: 9px; color: var(--muted); font-size: 10px; }
     .food-card-meta > span:first-child { color: #8a640c; }
