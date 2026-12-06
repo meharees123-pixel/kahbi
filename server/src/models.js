@@ -379,9 +379,23 @@ const AiConversationSnapshotSchema = new Schema({
   excludedRestaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] }
 }, { _id: false });
 
+const AiConversationResultSchema = new Schema({
+  menuItemId: { type: String, default: "" },
+  dishName: { type: String, default: "" },
+  restaurantId: { type: String, default: "" },
+  restaurantName: { type: String, default: "" },
+  cuisine: { type: [String], default: [] },
+  category: { type: String, default: "" },
+  price: { type: Number, default: null, min: 0 },
+  currency: { type: String, default: "QAR" },
+  location: { type: String, default: "" }
+}, { _id: false });
+
 const AiConversationSchema = new Schema({
   conversationId: { type: String, required: true, minlength: 64, maxlength: 64 },
   customerId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+  latestNormalizedQuery: { type: String, default: "", maxlength: 500 },
+  openAiResponseId: { type: String, default: "", maxlength: 200 },
   context: {
     currentIntent: { type: String, default: "" },
     previousIntent: { type: String, default: "" },
@@ -398,7 +412,8 @@ const AiConversationSchema = new Schema({
       type: { type: String, enum: ["RESTAURANT", "MENU_ITEM", "PROMOTION", ""], default: "" },
       restaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] },
       menuItemIds: { type: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }], default: [] },
-      promotionIds: { type: [{ type: Schema.Types.ObjectId, ref: "Promotion" }], default: [] }
+      promotionIds: { type: [{ type: Schema.Types.ObjectId, ref: "Promotion" }], default: [] },
+      results: { type: [AiConversationResultSchema], default: [] }
     },
     excludedRestaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] },
     excludedMenuItemIds: { type: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }], default: [] },

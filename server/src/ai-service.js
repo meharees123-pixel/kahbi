@@ -43,6 +43,14 @@ function parseStructuredResult(text) {
   }
 }
 
+function parseToolResult(response, tool) {
+  const call = response?.output?.find((entry) =>
+    entry?.type === "function_call" && entry.name === tool.name
+  );
+  if (!call) throw new AiServiceError("The AI service did not return the required search tool call.", 502, "MISSING_TOOL_CALL");
+  return parseStructuredResult(call.arguments);
+}
+
 function configuredRate(value) {
   if (typeof value === "string" && !value.trim()) return null;
   const rate = Number(value);
@@ -57,7 +65,7 @@ function createAiService({
   fetchImpl = globalThis.fetch
 } = {}) {
   return {
-    async runTask(task, input) {
+    async runTask(task, input, { previousResponseId = null } = {}) {
       const prompt = PROMPTS[task];
       if (!prompt) throw new AiServiceError("This AI task is not available.", 400, "UNKNOWN_TASK");
       if (!apiKey || apiKey === "YOUR_OPENAI_API_KEY") {
@@ -75,20 +83,26 @@ function createAiService({
           },
           body: JSON.stringify({
             model,
-            store: false,
+            store: prompt.store === true || Boolean(previousResponseId),
             max_output_tokens: prompt.maxOutputTokens,
+            ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
             input: [
               { role: "system", content: [{ type: "input_text", text: prompt.system }] },
               { role: "user", content: [{ type: "input_text", text: JSON.stringify(input) }] }
             ],
-            text: {
-              format: {
-                type: "json_schema",
-                name: prompt.schemaName,
-                strict: true,
-                schema: prompt.schema
+            ...(prompt.tool ? {
+              tools: [prompt.tool],
+              tool_choice: prompt.toolChoice
+            } : {
+              text: {
+                format: {
+                  type: "json_schema",
+                  name: prompt.schemaName,
+                  strict: true,
+                  schema: prompt.schema
+                }
               }
-            }
+            })
           }),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
         });
@@ -122,7 +136,8 @@ function createAiService({
         : null;
 
       return {
-        result: parseStructuredResult(responseText(body)),
+        result: prompt.tool ? parseToolResult(body, prompt.tool) : parseStructuredResult(responseText(body)),
+        responseId: typeof body?.id === "string" ? body.id : null,
         model,
         durationMs: Date.now() - startedAt,
         usage: {

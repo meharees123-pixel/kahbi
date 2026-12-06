@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { normalizeAssistantQuery, isCheapestFollowUpQuery } = require("./assistant-search");
 
 function createConversationId() {
   return crypto.randomBytes(32).toString("hex");
@@ -28,9 +29,9 @@ function contextualMenuQuery(filters = {}, prefix = "") {
   return [prefix, ...keywords, ...cuisines, location].filter(Boolean).join(" ") || "Popular dishes";
 }
 
-function resolveConversationTurn(message, context = {}, explicitRestaurantId = null) {
+function resolveConversationTurn(message, context = {}, explicitRestaurantId = null, assistantIntent = null) {
   const text = String(message || "").trim();
-  const normalized = text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const normalized = normalizeAssistantQuery(text);
   const lastResults = context.lastResults || {};
   const resultType = lastResults.type || "";
   const priorRestaurantContext = Array.isArray(context.contextHistory)
@@ -42,7 +43,12 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
   const asksAlternatives = /\b(other|more|different|another|alternative|alternatives)\b.*\b(restaurants?|options?)\b|\b(restaurants?|options?)\b.*\b(other|more|different|another|alternative|alternatives)\b/.test(normalized);
   const asksMore = /\b(show|find|give|see)?\s*(me\s*)?more\b|\btry again\b|\bsomething similar\b/.test(normalized);
   const asksBest = /\b(which|what|who)\b.{0,30}\b(best|top|highest|rated)\b|\b(best|top|highest rated)\b/.test(normalized);
-  const asksCheaper = /\b(cheaper|cheapest|less expensive|lower price|more affordable)\b/.test(normalized);
+  const asksCheapestResult = isCheapestFollowUpQuery(normalized) ||
+    (assistantIntent?.uses_previous_results === true &&
+      assistantIntent?.sort_by === "price_ascending" &&
+      !assistantIntent.food_item && !assistantIntent.cuisine &&
+      !assistantIntent.location && !assistantIntent.restaurant);
+  const asksCheaper = /\b(cheaper|less expensive|lower price|lower cost|more affordable)\b/.test(normalized);
   const asksMenu = /\b(menu|their food|its food)\b/.test(normalized);
   const directMenuRequest = /^(show|view|open)( me)?( the)? menu$/.test(normalized);
   const asksOffers = /\b(offer|offers|promotion|promotions|deal|deals|discount|discounts)\b/.test(normalized);
@@ -94,6 +100,17 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
       (resultRestaurantIds.length === 1 ? resultRestaurantIds[0] : null);
     restaurantIdsFilter = restaurantContextId ? [] : resultRestaurantIds;
     query = "Current offers";
+  } else if (asksCheapestResult && resultType === "RESTAURANT" && /\brestaurants?\b/.test(normalized)) {
+    action = "RESTAURANT_CHEAPEST_COMPARISON";
+    query = contextualMenuQuery(context.filters, "cheapest");
+    restaurantIdsFilter = resultRestaurantIds;
+    restaurantContextId = null;
+  } else if (asksCheapestResult && resultType === "MENU_ITEM") {
+    action = "MENU_ITEM_COMPARISON";
+    query = contextualMenuQuery(context.filters);
+    restaurantIdsFilter = idList(lastResults.restaurantIds);
+    menuItemIdsFilter = resultMenuItemIds;
+    restaurantContextId = null;
   } else if (asksCheaper && resultType === "RESTAURANT") {
     action = "MENU_ITEM_SEARCH";
     query = contextualMenuQuery(context.filters, "cheap");

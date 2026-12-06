@@ -65,6 +65,41 @@ test("best-rated follow-ups compare only the current restaurant result set", () 
   assert.deepEqual(turn.restaurantIdsFilter, ["restaurant-a", "restaurant-b"]);
 });
 
+test("misspelled cheapest follow-ups compare only previous menu results", () => {
+  const context = {
+    filters: { keywords: ["mixed grill"], cuisines: ["Arabic"] },
+    lastResults: {
+      type: "MENU_ITEM",
+      restaurantIds: ["restaurant-a", "restaurant-b"],
+      menuItemIds: ["item-a", "item-b"]
+    }
+  };
+  for (const query of [
+    "which is most cheepest resturant",
+    "which one is cheapest?",
+    "show lowest price"
+  ]) {
+    const turn = resolveConversationTurn(query, context);
+    assert.equal(turn.action, "MENU_ITEM_COMPARISON", query);
+    assert.deepEqual(turn.menuItemIdsFilter, ["item-a", "item-b"]);
+  }
+});
+
+test("a new cheapest dish search is not mistaken for sorting previous results", () => {
+  const turn = resolveConversationTurn("find the cheapest Arabic mixed grill", {
+    filters: { keywords: ["burger"], cuisines: ["American"] },
+    lastResults: {
+      type: "MENU_ITEM",
+      restaurantIds: ["restaurant-old"],
+      menuItemIds: ["burger-old"]
+    }
+  });
+
+  assert.equal(turn.action, "SEARCH");
+  assert.equal(turn.query, "find the cheapest Arabic mixed grill");
+  assert.deepEqual(turn.menuItemIdsFilter, []);
+});
+
 test("menu and offer references resolve to the selected restaurant", () => {
   const context = {
     selectedRestaurantId: "restaurant-a",

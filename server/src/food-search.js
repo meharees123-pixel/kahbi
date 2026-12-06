@@ -258,7 +258,7 @@ function parseRuleBasedIntent(query) {
   const groupType = detectGroupType(text);
   const promotionSearch = /\b(deal|deals|discount|discounted|offer|offers|promotion|promotions|coupons?|promo(?:\s+codes?)?|free delivery)\b/.test(text);
   const popularity = /\b(popular|popularity|trending|best|top|highest rated|highest rating|highest ratings)\b/.test(text);
-  const valueMode = /\b(cheap|cheapest|affordable|best value|value for money)\b/.test(text)
+  const valueMode = /\b(cheap|cheapest|cheaper|affordable|best value|value for money|lowest price|lowest cost|least expensive|less expensive|lower cost|lower price)\b/.test(text)
     ? "VALUE"
     : null;
   const openNow = /\b(?:open now|currently open|open restaurants)\b/.test(text);
@@ -288,7 +288,8 @@ function parseRuleBasedIntent(query) {
     "now", "open", "currently",
     "rayyan", "msheireb", "sadd", "old", "airport", "education", "city", "katara",
     "deals", "deal", "discount", "discounted", "offer", "offers", "promotion", "promotions",
-    "under", "below", "up", "to", "within", "qar", "best", "value", "cheap", "cheapest",
+    "under", "below", "up", "to", "within", "qar", "best", "value", "cheap", "cheapest", "cheaper",
+    "lowest", "price", "prices", "least", "expensive", "cost", "costs", "lower", "less",
     "affordable", "popular", "popularity", "trending", "top", "rated", "closest", "nearest",
     "healthy", "healthier", "low", "calorie", "carb", "carbohydrate", "high", "protein",
     "rich", "gluten", "free", "non", "vegetarian", "vegan", "veg", "food", "for", "give",
@@ -914,7 +915,9 @@ function relevanceScore({
   }
 
   if (intent.valueMode) {
-    score += item.discountPrice !== null && item.discountPrice !== undefined ? 8 : 4;
+    score += 25 + (terms.length || intent.cuisines?.length ? 0 : 25) +
+      (item.discountPrice !== null && item.discountPrice !== undefined ? 8 : 4);
+    reasons.push("price-sorted option");
     reasons.push(item.discountPrice !== null && item.discountPrice !== undefined ? "discounted price" : "lower-priced option");
   }
   if (intent.closest && Number.isFinite(restaurant.distanceKm)) {
