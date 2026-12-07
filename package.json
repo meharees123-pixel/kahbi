@@ -6,12 +6,15 @@
     "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "npm run dev --prefix server",
     "dev:web": "npm run start --prefix client",
+    "dev:marketplace": "npm run dev --prefix marketplace",
     "local": "docker compose up --build",
     "build": "npm run build --prefix client",
+    "build:marketplace": "npm run build --prefix marketplace",
     "start": "npm run start --prefix server",
+    "start:marketplace": "npm run start --prefix marketplace",
     "seed": "npm run seed --prefix server",
     "test": "npm test --prefix server",
-    "install:all": "npm install && cd server && npm install --no-save && cd .. && cd client && npm install --no-save"
+    "install:all": "npm install && cd server && npm install --no-save && cd .. && cd client && npm install --no-save && cd .. && cd marketplace && npm install --no-save"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

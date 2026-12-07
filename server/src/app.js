@@ -1611,8 +1611,129 @@ app.post("/api/auth/admin/login", asyncRoute(async (req, res) => loginToPortal(r
 
 app.get("/api/auth/me", auth(), (req, res) => res.json({ user: publicUser(req.user) }));
 
+app.get("/api/public/seo/index", asyncRoute(async (req, res) => {
+  const type = String(req.query.type || "");
+  const after = String(req.query.after || "");
+  if (!["restaurants", "dishes"].includes(type)) {
+    return res.status(400).json({ error: "SEO index type must be restaurants or dishes." });
+  }
+  if (after && !mongoose.isValidObjectId(after)) {
+    return res.status(400).json({ error: "SEO index cursor is invalid." });
+  }
+
+  const pageSize = 500;
+  const cursor = after ? { _id: { $gt: new mongoose.Types.ObjectId(after) } } : {};
+  const eligibleRestaurantQuery = { status: "APPROVED", demo: { $ne: true } };
+  const timestamp = (value) => value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString() : null;
+
+  if (type === "restaurants") {
+    const restaurants = await Restaurant.find({ ...eligibleRestaurantQuery, ...cursor })
+      .select("_id name updatedAt")
+      .sort({ _id: 1 })
+      .limit(pageSize)
+      .lean();
+    const items = restaurants.map((restaurant) => ({
+      id: String(restaurant._id),
+      name: restaurant.name,
+      updatedAt: timestamp(restaurant.updatedAt)
+    }));
+    res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    return res.json({ items, nextCursor: restaurants.length === pageSize ? String(restaurants[restaurants.length - 1]._id) : null });
+  }
+
+  const menuItems = await MenuItem.find({
+    active: true,
+    demo: { $ne: true },
+    $and: [
+      { $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }] },
+      ...(after ? [{ _id: { $gt: new mongoose.Types.ObjectId(after) } }] : [])
+    ]
+  })
+    .select("_id name restaurantId updatedAt")
+    .sort({ _id: 1 })
+    .limit(pageSize)
+    .lean();
+  const restaurantIds = [...new Set(menuItems.map((item) => String(item.restaurantId)))];
+  const restaurants = restaurantIds.length
+    ? await Restaurant.find({ ...eligibleRestaurantQuery, _id: { $in: restaurantIds } }).select("_id name").lean()
+    : [];
+  const restaurantById = new Map(restaurants.map((restaurant) => [String(restaurant._id), restaurant]));
+  const items = menuItems.flatMap((item) => {
+    const restaurant = restaurantById.get(String(item.restaurantId));
+    if (!restaurant) return [];
+    return [{
+      id: String(item._id),
+      name: item.name,
+      restaurantId: String(restaurant._id),
+      restaurantName: restaurant.name,
+      updatedAt: timestamp(item.updatedAt)
+    }];
+  });
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return res.json({ items, nextCursor: menuItems.length === pageSize ? String(menuItems[menuItems.length - 1]._id) : null });
+}));
+
+app.get("/api/public/seo/restaurants/:id", asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Restaurant not found." });
+  const restaurant = await Restaurant.findOne({ _id: req.params.id, status: "APPROVED", demo: { $ne: true } })
+    .select("name hotelName cuisine description address availability category ratingAverage ratingCount preparationMinutes minOrder demo")
+    .lean();
+  if (!restaurant) return res.status(404).json({ error: "Restaurant not found." });
+  const items = await MenuItem.find({
+    restaurantId: restaurant._id,
+    active: true,
+    demo: { $ne: true },
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  })
+    .select("name category description price discountPrice currency foodType availability demo")
+    .sort({ category: 1, name: 1 })
+    .limit(100)
+    .lean();
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return res.json({
+    restaurant,
+    items: items.map((item) => ({
+      ...item,
+      availability: isMenuItemWithinAvailability(item) ? item.availability : "UNAVAILABLE"
+    }))
+  });
+}));
+
+app.get("/api/public/seo/dishes/:restaurantId/:itemId", asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.restaurantId) || !mongoose.isValidObjectId(req.params.itemId)) {
+    return res.status(404).json({ error: "Menu item not found." });
+  }
+  const restaurant = await Restaurant.findOne({
+    _id: req.params.restaurantId,
+    status: "APPROVED",
+    demo: { $ne: true }
+  })
+    .select("name hotelName cuisine description address availability category ratingAverage ratingCount demo")
+    .lean();
+  if (!restaurant) return res.status(404).json({ error: "Menu item not found." });
+  const item = await MenuItem.findOne({
+    _id: req.params.itemId,
+    restaurantId: restaurant._id,
+    active: true,
+    demo: { $ne: true },
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  })
+    .select("name category description price discountPrice currency foodType availability demo")
+    .lean();
+  if (!item) return res.status(404).json({ error: "Menu item not found." });
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  return res.json({
+    restaurant,
+    item: {
+      ...item,
+      availability: isMenuItemWithinAvailability(item) ? item.availability : "UNAVAILABLE"
+    }
+  });
+}));
+
 app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
   const query = { status: "APPROVED" };
+  if (req.query.source === "marketing") query.demo = { $ne: true };
   if (req.query.search) {
     const search = String(req.query.search).slice(0, 80);
     const parsedIntent = parseRuleBasedIntent(search);
@@ -1735,12 +1856,63 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
       .lean(),
     Advertisement.find({ active: true, placement: "HOME_BANNER", startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }).sort({ priority: -1 }).limit(3).lean()
   ]);
-  if (advertisements.length) {
+  if (advertisements.length && req.query.source !== "marketing") {
     await AdvertisementEvent.insertMany(advertisements.map((advertisement) => ({ advertisementId: advertisement._id, eventType: "IMPRESSION" })));
   }
   const visibleRestaurants = eligibleOnly ? result.filter((item) => item.eligible) : result;
   if (locationProvided) visibleRestaurants.sort((left, right) => left.distanceKm - right.distanceKm);
   res.json({ restaurants: visibleRestaurants, promotions, advertisements });
+}));
+
+app.get("/api/public/marketplace/stats", asyncRoute(async (_req, res) => {
+  const candidates = await Restaurant.find({ status: "APPROVED", demo: { $ne: true } })
+    .select("_id partnerRegistrationId availability")
+    .lean();
+  const partnerCandidates = candidates.filter((restaurant) => restaurant.partnerRegistrationId && restaurant.availability === "OPEN");
+  const partnerIds = partnerCandidates.map((restaurant) => restaurant._id);
+  const candidateIds = candidates.map((restaurant) => restaurant._id);
+  const [registrations, menuItems] = await Promise.all([
+    partnerIds.length
+      ? RestaurantRegistration.find({
+        restaurantId: { $in: partnerIds },
+        status: "APPROVED",
+        activatedAt: { $ne: null }
+      }).select("restaurantId").lean()
+      : [],
+    candidateIds.length
+      ? MenuItem.find({
+        restaurantId: { $in: candidateIds },
+        active: true,
+        availability: "AVAILABLE",
+        $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+      }).select("restaurantId availabilityWindows availabilityStart availabilityEnd").lean()
+      : []
+  ]);
+  const restaurantsWithMenus = new Set(menuItems
+    .filter(isMenuItemWithinAvailability)
+    .map((item) => String(item.restaurantId)));
+  const activatedIds = new Set(registrations.map((registration) => String(registration.restaurantId)));
+  const visibleRestaurants = candidates.filter((restaurant) =>
+    !restaurant.partnerRegistrationId ||
+    (restaurant.availability === "OPEN" &&
+      restaurantsWithMenus.has(String(restaurant._id)) &&
+      activatedIds.has(String(restaurant._id)))
+  );
+  const visibleIds = new Set(visibleRestaurants.map((restaurant) => String(restaurant._id)));
+  const availableDishes = menuItems.filter((item) =>
+    visibleIds.has(String(item.restaurantId)) && isMenuItemWithinAvailability(item)
+  );
+  const ratings = await restaurantRatingSummaries(visibleRestaurants.map((restaurant) => restaurant._id));
+  const reviewCount = [...ratings.values()].reduce((total, rating) => total + rating.count, 0);
+  const weightedRating = [...ratings.values()].reduce((total, rating) => total + rating.average * rating.count, 0);
+
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  res.json({
+    restaurantCount: visibleRestaurants.length,
+    dishCount: availableDishes.length,
+    reviewCount,
+    averageRating: reviewCount ? Math.round((weightedRating / reviewCount) * 10) / 10 : null
+  });
 }));
 
 app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute(async (req, res) => {

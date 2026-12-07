@@ -1,6 +1,6 @@
 # KABHI
 
-KABHI is a Qatar-focused ordering platform MVP. It keeps customer ordering, restaurant operations, and administration in separate server-authorized roles. Restaurants remain responsible for preparation and delivery; the platform does not dispatch couriers.
+KABHI is a Qatar-focused food marketplace. The Angular application handles customer ordering and restaurant operations; the separate Next.js marketing website supports customer acquisition, restaurant partnerships, and general marketplace questions. Restaurants remain responsible for preparation and delivery; the platform does not dispatch couriers.
 
 ## Run locally with Docker (one command)
 
@@ -10,7 +10,17 @@ Install and start Docker Desktop, then run this from the project directory:
 npm run local
 ```
 
-This seeds the demo data and launches the API and web app. The Angular production build is served by Nginx at [http://localhost:4200](http://localhost:4200), bound to the local machine. The API health endpoint is [http://localhost:3000/api/health](http://localhost:3000/api/health). Stop the stack with `Ctrl+C`. This Compose setup is for local use; public deployments should use the production deployment workflow.
+This seeds the demo data and launches the API, ordering web app, and marketing website. The Angular ordering app is served at [http://localhost:4200](http://localhost:4200), and the Next.js marketplace website is at [http://localhost:4300](http://localhost:4300), both bound to the local machine. The API health endpoint is [http://localhost:3000/api/health](http://localhost:3000/api/health). Stop the stack with `Ctrl+C`. This Compose setup is for local use; public deployments should use the production deployment workflow.
+
+## Public marketplace website
+
+The standalone Next.js app in `marketplace/` is the public KABHI marketing and acquisition site; it does not replace the Angular ordering app. It includes live public restaurant and menu listings at `/marketplace`, `/restaurants`, `/restaurant/[slug]`, and database-driven `/dish/[slug]` pages; cuisine and location directories at `/cuisines`, `/cuisine/[slug]`, `/locations`, and `/location/[slug]`; an original food, restaurant, and AI journal at `/blog` and `/blog/[slug]`; plus the homepage, AI discovery demo, partner information, lead form, and keyword-targeted SEO pages. Restaurant and menu SEO URLs are cursor-paginated from approved, non-demo records for sitemap generation, and detail pages derive metadata and structured data from current public listing data. The app generates `robots.txt` and a dynamic `sitemap.xml` with canonical URLs, OpenGraph tags, breadcrumbs, and FAQ/restaurant/menu structured data.
+
+Run it on its own with `npm run dev:marketplace` (port 4300), or use `npm run local` to run it on port 4300 alongside the ordering app. Set `MARKETPLACE_API_URL` to the public API origin (`http://localhost:3000` for local development; Docker Compose uses `http://api:3000`), `NEXT_PUBLIC_ORDERING_URL` to the ordering app's public URL, and `NEXT_PUBLIC_SITE_URL` to the marketing domain before building/deploying. Optional social links are shown only when `NEXT_PUBLIC_INSTAGRAM_URL` or `NEXT_PUBLIC_LINKEDIN_URL` is configured.
+
+The marketplace support widget is available site-wide and uses a separate `POST /api/support-chat` endpoint. Configure its independent `OPENAI_MARKETPLACE_API_KEY`, `OPENAI_MARKETPLACE_MODEL`, and `OPENAI_MARKETPLACE_EMBEDDING_MODEL` values. It retrieves answers from its own curated vector knowledge base and exposes semantic FAQ search at `/api/support-chat/search`; it has no ordering tools or access to carts, accounts, menus, restaurant operations, payments, or orders. Recent turns are included as conversation context in the browser session. The contact form uses `POST /api/leads` and sends inquiries through the configured SMTP server to `MARKETPLACE_CONTACT_EMAIL`. Configure these values in the ignored root `.env`; missing integrations return an explicit service-unavailable message rather than accepting a lead or pretending the chatbot answered.
+
+The homepage shows verified public restaurant, available-dish, review, and rating statistics from the API; it does not substitute invented counts or delivery times if the API is unavailable. Optional GA4, Microsoft Clarity, and Meta Pixel integrations can be configured with `NEXT_PUBLIC_GOOGLE_ANALYTICS_ID`, `NEXT_PUBLIC_CLARITY_ID`, and `NEXT_PUBLIC_META_PIXEL_ID`; these scripts load only after a visitor accepts analytics consent. Set `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` to enable Google Search Console verification.
 
 ## Homepage campaign banners
 
@@ -73,11 +83,11 @@ Use `Demo123!` for all demo accounts. Each restaurant-owner account is scoped to
 Requirements: Node.js 22.22.3+ (or 24.15.0+) and a MongoDB Atlas connection string.
 
 1. Copy `.env.example` to `.env` (the server and seeder load this root file), set a private `JWT_SECRET`, and set `MONGODB_URI` to your MongoDB Atlas connection string.
-2. Run `npm run install:all` to install the root, API, and Angular dependencies.
+2. Run `npm run install:all` to install the root, API, Angular, and marketing website dependencies.
 3. Run `npm run seed` once to create demo data.
-4. Run `npm run dev`; the Angular UI is at `http://localhost:4200` and API at `http://localhost:3000`.
+4. Run `npm run dev`; the Angular UI is at `http://localhost:4200` and API at `http://localhost:3000`. In another terminal, run `npm run dev:marketplace` for the marketing website.
 
-Production API: `npm start`. Production Angular build: `npm run build`.
+Production API: `npm start`. Production Angular build: `npm run build`. Production marketing website: `npm run build:marketplace`, then `npm run start:marketplace`.
 
 ## Google Cloud deployment
 
