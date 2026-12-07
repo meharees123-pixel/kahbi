@@ -4,11 +4,12 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import { blogArticles } from "@/lib/blog";
+import { sitePath } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Food, Restaurants & AI — KABHI Journal",
   description: "Original guides to food discovery in Qatar, restaurant menus and marketing, and useful applications of AI in food.",
-  alternates: { canonical: "/blog" },
+  alternates: { canonical: sitePath("/blog") },
 };
 
 export default function BlogIndexPage() {

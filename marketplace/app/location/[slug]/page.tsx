@@ -4,6 +4,7 @@ import RestaurantDirectory from "@/components/restaurant-directory";
 import { locations } from "@/lib/locations";
 import { getPublicRestaurants } from "@/lib/marketplace-data";
 import { socialMetadata } from "@/lib/seo-metadata";
+import { sitePath } from "@/lib/site-config";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -19,8 +20,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: location.title,
     description: location.description,
     keywords: [`food delivery ${location.name}`, `restaurants ${location.name}`, `food marketplace ${location.name}`, `AI food search ${location.name}`, `cuisine ${location.name} Qatar`],
-    alternates: { canonical: `/location/${location.slug}` },
-    ...socialMetadata(location.title, location.description, `/location/${location.slug}`),
+    alternates: { canonical: sitePath(`/location/${location.slug}`) },
+    ...socialMetadata(location.title, location.description, sitePath(`/location/${location.slug}`)),
   };
 }
 

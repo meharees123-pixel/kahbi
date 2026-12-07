@@ -3,11 +3,12 @@ import Link from "next/link";
 import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import FAQSearch from "@/components/faq-search";
+import { sitePath } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Frequently Asked Questions",
   description: "Answers about KABHI, restaurant partnerships, AI food discovery, payments, and delivery in Qatar.",
-  alternates: { canonical: "/faq" },
+  alternates: { canonical: sitePath("/faq") },
 };
 
 const categories = [

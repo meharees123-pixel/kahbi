@@ -5,10 +5,10 @@ import Link from "next/link";
 import { AnimatePresence, motion, MotionConfig, useInView } from "framer-motion";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { MarketplaceStats } from "@/lib/marketplace-data";
+import { marketplacePath, ORDERING_URL } from "@/lib/site-config";
 
-const orderUrl = process.env.NEXT_PUBLIC_ORDERING_URL || "http://localhost:4200";
-const restaurantSignupUrl = `${orderUrl.replace(/\/$/, "")}/partner/register`;
-const restaurantLoginUrl = `${orderUrl.replace(/\/$/, "")}/login/restaurant`;
+const restaurantSignupUrl = `${ORDERING_URL.replace(/\/$/, "")}/partner/register`;
+const restaurantLoginUrl = `${ORDERING_URL.replace(/\/$/, "")}/login/restaurant`;
 const instagramUrl = process.env.NEXT_PUBLIC_INSTAGRAM_URL;
 const linkedinUrl = process.env.NEXT_PUBLIC_LINKEDIN_URL;
 
@@ -81,21 +81,21 @@ const faqs = [
 
 const showcaseSlides = [
   {
-    image: "/images/direct-from-restaurants.webp",
+    image: marketplacePath("/images/direct-from-restaurants.webp"),
     alt: "A freshly prepared meal from a Qatar restaurant",
     label: "MADE FOR LOCAL KITCHENS",
     title: ["Your best dish", "deserves to be found."],
     description: "Help hungry people discover your restaurant through the food you make and the cravings they bring.",
   },
   {
-    image: "/images/weekend-family-deals.webp",
+    image: marketplacePath("/images/weekend-family-deals.webp"),
     alt: "A meal shared around a local family table",
     label: "GOOD FOOD BRINGS US TOGETHER",
     title: ["Make room for", "the next favourite."],
     description: "From regulars to first-timers, a little better discovery can make a new restaurant feel right around the corner.",
   },
   {
-    image: "/images/fresh-breakfast.webp",
+    image: marketplacePath("/images/fresh-breakfast.webp"),
     alt: "A colourful breakfast made with fresh ingredients",
     label: "A MARKETPLACE THAT GETS YOU",
     title: ["Get discovered", "for what you do best."],
@@ -164,11 +164,11 @@ function Header() {
           ))}
           <div className="mobile-nav-ctas">
             <a className="button button-dark" href={restaurantSignupUrl}>Join KABHI <span aria-hidden="true">↗</span></a>
-            <a className="button button-light" href={orderUrl}>Order food</a>
+            <a className="button button-light" href={ORDERING_URL}>Order food</a>
           </div>
         </nav>
         <div className="nav-ctas">
-          <a className="nav-order" href={orderUrl}>Order food</a>
+          <a className="nav-order" href={ORDERING_URL}>Order food</a>
           <a className="button button-dark nav-join" href={restaurantSignupUrl}>Join KABHI <span aria-hidden="true">↗</span></a>
         </div>
         <button className="menu-toggle" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
@@ -187,7 +187,7 @@ function Hero() {
         <h1>Food ordering,<br /><span>reimagined with AI.</span></h1>
         <p className="hero-subtitle">Tell us what you’re craving. Find your next local favourite. Grow your restaurant with a marketplace that gets it.</p>
         <div className="hero-actions">
-          <a className="button button-dark button-large" href={orderUrl}>Start exploring <span aria-hidden="true">↗</span></a>
+          <a className="button button-dark button-large" href={ORDERING_URL}>Start exploring <span aria-hidden="true">↗</span></a>
           <a className="button button-outline button-large" href={restaurantSignupUrl}>Partner with KABHI</a>
         </div>
         <div className="hero-proof"><span className="proof-stars" aria-hidden="true">✳</span><span>Made for Qatar’s local food scene</span></div>
@@ -308,7 +308,7 @@ function CustomerSection() {
   return (
     <section className="customer-section section-shell">
       <div className="customer-visual">
-        <div className="image-shell"><Image src="/images/qatars-local-table.webp" alt="A table set with delicious food from Qatar's local restaurants" width={980} height={700} sizes="(max-width: 800px) 90vw, 46vw" /></div>
+        <div className="image-shell"><Image src={marketplacePath("/images/qatars-local-table.webp")} alt="A table set with delicious food from Qatar's local restaurants" width={980} height={700} sizes="(max-width: 800px) 90vw, 46vw" /></div>
         <motion.div className="food-note" initial={{ opacity: 0, y: 10 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.25 }}><span>✦</span><span><b>Find your new favourite.</b><small>It might be just around the corner.</small></span></motion.div>
         <div className="image-stamp">QATAR<br /><b>✳</b><br />ON THE MENU</div>
       </div>
@@ -317,7 +317,7 @@ function CustomerSection() {
         <h2>Discover food<br /><span>differently.</span></h2>
         <p>There’s always something good nearby. Find it with a marketplace that understands the way you actually talk about food.</p>
         <div className="benefit-list">{benefits.map(([icon, title, description]) => <div className="benefit-row" key={title}><span className="benefit-icon">{icon}</span><span><b>{title}</b><small>{description}</small></span><i>↗</i></div>)}</div>
-        <a className="text-link" href={orderUrl}>Explore the marketplace <span>↗</span></a>
+        <a className="text-link" href={ORDERING_URL}>Explore the marketplace <span>↗</span></a>
       </Reveal>
     </section>
   );
@@ -442,7 +442,7 @@ function ContactSection() {
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form).entries());
     try {
-      const response = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const response = await fetch(marketplacePath("/api/leads"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "We couldn’t send your message. Please try again.");
       form.reset();
@@ -483,7 +483,7 @@ function Footer() {
       <div className="section-shell">
         <div className="footer-main">
           <div className="footer-brand"><Brand inverse /><p>Good food, found a better way.<br />Made with care in Qatar. <span>✳</span></p><div className="social-links">{instagramUrl && <a href={instagramUrl} aria-label="Instagram">ig</a>}{linkedinUrl && <a href={linkedinUrl} aria-label="LinkedIn">in</a>}</div></div>
-          <div className="footer-column"><span>DISCOVER</span><Link href="/restaurants">Restaurants</Link><Link href="/food-delivery-qatar">Food in Qatar</Link><Link href="/cuisines">Cuisines</Link><Link href="/locations">Locations</Link><Link href="/blog">Journal</Link><Link href="/ai-food-assistant">AI food assistant</Link><a href={orderUrl}>Explore the marketplace</a></div>
+          <div className="footer-column"><span>DISCOVER</span><Link href="/restaurants">Restaurants</Link><Link href="/food-delivery-qatar">Food in Qatar</Link><Link href="/cuisines">Cuisines</Link><Link href="/locations">Locations</Link><Link href="/blog">Journal</Link><Link href="/ai-food-assistant">AI food assistant</Link><a href={ORDERING_URL}>Explore the marketplace</a></div>
           <div className="footer-column"><span>PARTNER WITH US</span><Link href="/for-restaurants">For restaurants</Link><Link href="/partner-with-kabhi">Become a partner</Link><Link href="/pricing">Pricing</Link><Link href="/success-stories">Success stories</Link></div>
           <div className="footer-column"><span>HERE TO HELP</span><Link href="/faq">FAQs</Link><Link href="/contact">Contact us</Link><Link href="/privacy">Privacy policy</Link><Link href="/terms">Terms of use</Link></div>
         </div>

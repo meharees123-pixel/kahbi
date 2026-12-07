@@ -6,9 +6,7 @@ import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import { getRestaurantDetail, restaurantIdFromSlug, restaurantSlug, type PublicMenuItem, type PublicRestaurant } from "@/lib/marketplace-data";
 import { socialMetadata } from "@/lib/seo-metadata";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://kabhi.qa";
-const orderUrl = process.env.NEXT_PUBLIC_ORDERING_URL || "http://localhost:4200";
+import { ORDERING_URL, SITE_URL, sitePath } from "@/lib/site-config";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -65,12 +63,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     "food restaurant marketplace Qatar",
     "KABHI restaurant marketplace",
   ];
+  const canonical = sitePath(`/restaurant/${restaurantSlug(restaurant)}`);
   return {
     title,
     description,
     keywords,
-    alternates: { canonical: `/restaurant/${restaurantSlug(restaurant)}` },
-    ...socialMetadata(title, description, `/restaurant/${restaurantSlug(restaurant)}`),
+    alternates: { canonical },
+    ...socialMetadata(title, description, canonical),
   };
 }
 
@@ -83,7 +82,7 @@ export default async function RestaurantPage({ params }: Props) {
     if (slug !== restaurantSlug(result.data.restaurant)) permanentRedirect(canonicalPath);
   }
 
-  const siteUrlForPage = siteUrl.replace(/\/+$/, "");
+  const siteUrlForPage = SITE_URL;
   const breadcrumbItems = [{ name: "Home", href: "/" }, { name: "Restaurants", href: "/restaurants" }, ...(result.ok ? [{ name: result.data.restaurant.name, href: `/restaurant/${restaurantSlug(result.data.restaurant)}` }] : [{ name: "Restaurant", href: `/restaurant/${slug}` }])];
   const restaurantFaqs = result.ok ? getRestaurantFaqs(result.data.restaurant, result.data.items) : [];
   const jsonLd = result.ok ? {
@@ -149,7 +148,7 @@ export default async function RestaurantPage({ params }: Props) {
                 <span>{result.data.restaurant.availability === "OPEN" ? "Currently marked open" : "Availability varies; check current details"}</span>
                 {result.data.restaurant.ratingCount > 0 && <span>★ {result.data.restaurant.ratingAverage.toFixed(1)} from {result.data.restaurant.ratingCount} reviews</span>}
               </div>
-              <a className="button button-dark button-large restaurant-order-cta" href={orderUrl}>Continue to ordering <span aria-hidden="true">↗</span></a>
+              <a className="button button-dark button-large restaurant-order-cta" href={ORDERING_URL}>Continue to ordering <span aria-hidden="true">↗</span></a>
               <div className="restaurant-menu-heading"><div><span className="eyebrow"><span className="eyebrow-orb" /> MENU LISTING</span><h2>Explore the menu</h2></div><p>Items, prices, and availability are supplied by the restaurant and may change.</p></div>
               {result.data.items.length === 0
                 ? <div className="directory-empty"><h3>No menu items are listed right now.</h3><p>Check back later or explore more <Link href="/restaurants">restaurants in Qatar</Link>.</p></div>

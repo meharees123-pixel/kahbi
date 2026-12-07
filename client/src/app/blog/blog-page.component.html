@@ -1,0 +1,37 @@
+<kahbi-public-header></kahbi-public-header>
+<main class="journal">
+  @if (notFound) {
+    <section class="journal-hero"><p class="eyebrow">KABHI JOURNAL</p><h1>That story isn't here.</h1><a routerLink="/blog">Browse the journal →</a></section>
+  } @else if (isIndex) {
+    <section class="journal-hero"><p class="eyebrow">A LITTLE MORE TO SAVOUR</p><h1>Stories for the<br><em>food curious.</em></h1><p>Food guides, restaurant discovery, Qatar's food scene, and AI — thoughtfully served.</p></section>
+    <section class="article-grid">
+      @for (post of articles; track post.slug) {
+        <article class="article-card"><div class="article-art"><span>{{ post.category }}</span><b>✦</b></div><div class="article-copy"><p class="article-category">{{ post.category }}</p><h2><a [routerLink]="['/blog', post.slug]">{{ post.title }}</a></h2><p>{{ post.description }}</p><a class="read-link" [routerLink]="['/blog', post.slug]">Read story <span>↗</span></a></div></article>
+      }
+    </section>
+    <section class="journal-cta"><p class="eyebrow">FIND SOMETHING GOOD</p><h2>Now, what are you<br>in the mood for?</h2><a routerLink="/restaurants">Explore restaurants →</a></section>
+  } @else {
+    <article class="article-detail">
+      <a class="back-link" routerLink="/blog">← KABHI Journal</a>
+      <p class="eyebrow">{{ article.category }}</p>
+      <h1>{{ article.title }}</h1>
+      <p class="article-description">{{ article.description }}</p>
+      <div class="article-cover"><span>✦</span></div>
+      @for (section of article.sections; track section.heading) {
+        <section class="article-section">
+          <h2>{{ section.heading }}</h2>
+          @for (paragraph of section.paragraphs || []; track paragraph) {
+            <p>{{ paragraph }}</p>
+          }
+          @if (section.bullets?.length) {
+            <ul>@for (bullet of section.bullets; track bullet) { <li>{{ bullet }}</li> }</ul>
+          }
+        </section>
+      }
+      <h2>Keep exploring</h2>
+      <p>Search KABHI by cuisine, dish, craving, or budget. Restaurant menus and availability are managed by each business and may change.</p>
+      <div class="article-related"><a routerLink="/restaurants">Discover restaurants <span>↗</span></a><a routerLink="/ai-food-assistant">How AI food discovery works <span>↗</span></a></div>
+    </article>
+  }
+</main>
+<kahbi-public-footer></kahbi-public-footer>

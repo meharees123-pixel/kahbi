@@ -1,0 +1,163 @@
+import { Component, OnInit, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { MarketplaceApiService, PublicRestaurant } from '../marketplace/marketplace-api.service';
+import { PublicFooterComponent, PublicHeaderComponent } from '../marketplace/public-site.components';
+import { cuisinePages, locationPages, PublicSeoPage, publicSeoPages } from '../marketplace/public-content';
+import { MarketplaceSeoService } from '../marketplace/seo.service';
+
+@Component({
+  selector: 'kahbi-seo-page',
+  standalone: true,
+  imports: [FormsModule, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  templateUrl: './seo-page.component.html',
+  styleUrl: './seo-page.component.css'
+})
+export class SeoPageComponent implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  private readonly seo = inject(MarketplaceSeoService);
+  private readonly api = inject(MarketplaceApiService);
+
+  page: PublicSeoPage | null = null;
+  path = '';
+  notFound = false;
+  relatedRestaurants: PublicRestaurant[] = [];
+  readonly cuisinePages = cuisinePages;
+  readonly locationPages = locationPages;
+  faqQuery = '';
+  faqResults: { title: string; href: string; excerpt: string }[] = [];
+  faqSearchStatus = '';
+  faqSearching = false;
+  readonly faqGroups = [
+    { heading: 'About KABHI', items: [['What is KABHI?', 'KABHI is a Qatar-focused food marketplace that helps customers discover local restaurants and gives restaurant partners a way to reach more people.'], ['Where is KABHI available?', 'KABHI focuses on Qatar. Restaurant listings, service areas, and availability depend on participating restaurants.']] },
+    { heading: 'For customers', items: [['How do I find food on KABHI?', 'Search for a dish, cuisine, craving, or budget. KABHI’s AI-assisted discovery can help you explore relevant restaurant and menu options.'], ['How do I place an order?', 'Open the separate ordering experience, choose from participating restaurants, and follow the ordering steps there. This website and support guide do not place orders.'], ['Can the support chatbot track my order?', 'No. This marketplace support guide cannot access live orders, carts, or customer accounts. Contact the restaurant handling your order.']] },
+    { heading: 'For restaurants', items: [['How can my restaurant join KABHI?', 'Start a partner inquiry or registration and our team will explain onboarding requirements and next steps.'], ['What commission does KABHI charge?', 'Current commercial terms, including any commissions and fees, are shared directly during partner discussions. Ask for current written terms before onboarding.'], ['Does KABHI deliver orders?', 'Restaurants prepare orders and arrange delivery directly. KABHI connects customers with restaurants and does not dispatch couriers.']] },
+    { heading: 'AI and marketplace', items: [['What can KABHI AI help me find?', 'Search by food name, cuisine, craving, or budget. Suggestions depend on current marketplace and restaurant information.'], ['Can the support chatbot change menus or orders?', 'No. It answers general KABHI questions and cannot change menus, modify carts, place orders, or access customer order records.']] },
+    { heading: 'Payments and delivery', items: [['Which payment methods are available?', 'Payment methods can vary. Check the separate ordering experience and restaurant checkout details for the options available to you.'], ['How long does delivery take?', 'Delivery estimates and service areas are managed by each restaurant and may vary by location and demand.']]
+    }
+  ];
+
+  lead = { name: '', email: '', phone: '', leadType: 'Restaurant', businessType: '', message: '', website: '' };
+  leadState: 'idle' | 'sending' | 'sent' | 'error' = 'idle';
+
+  ngOnInit(): void {
+    const segments = this.route.snapshot.url.map((segment) => segment.path);
+    this.path = segments.join('/');
+    const routeSlug = this.route.snapshot.data['seoSlug'] as string | undefined;
+    const slug = routeSlug || segments.at(-1) || '';
+    this.page = publicSeoPages.find((candidate) => candidate.slug === slug) || this.dynamicPage(segments);
+    if (!this.page) {
+      this.notFound = true;
+      this.seo.update({ title: 'Page not found | KABHI', description: 'This KABHI marketplace page could not be found.', path: this.path });
+      return;
+    }
+
+    const schemaFaqs = this.path === 'faq'
+      ? this.faqGroups.flatMap((group) => group.items)
+      : this.page.faqs;
+    const faqs = schemaFaqs.map(([question, answer]) => ({
+      '@type': 'Question',
+      name: question,
+      acceptedAnswer: { '@type': 'Answer', text: answer }
+    }));
+    this.seo.update({
+      title: `${this.page.title} | KABHI`,
+      description: this.page.description,
+      keywords: this.page.keywords,
+      path: this.path,
+      schema: [
+        this.seo.breadcrumbSchema([{ name: 'Home', path: '/' }, { name: this.page.title, path: this.path }]),
+        ...(faqs.length ? [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs }] : [])
+      ]
+    });
+
+    if (this.path.startsWith('cuisine/') || this.path.startsWith('location/')) {
+      const filter = this.path.startsWith('cuisine/') ? this.page.title.split(' in ')[0] : this.page.title.replace('Food Delivery in ', '');
+      this.api.getRestaurants(filter).subscribe({
+        next: (result) => this.relatedRestaurants = result.restaurants.slice(0, 6),
+        error: () => this.relatedRestaurants = []
+      });
+    }
+  }
+
+  private dynamicPage(segments: string[]): PublicSeoPage | null {
+    if (segments.length < 2) return null;
+    const [type, slug] = segments;
+    if (type === 'cuisine') {
+      const cuisine = cuisinePages.find((item) => item.slug === slug);
+      if (!cuisine) return null;
+      return {
+        slug: `cuisine/${slug}`,
+        title: `${cuisine.name} Food in Qatar`,
+        description: cuisine.description,
+        keywords: [`${cuisine.name} food Qatar`, `${cuisine.name} restaurants Qatar`, 'KABHI food marketplace'],
+        intro: `Explore ${cuisine.name.toLowerCase()} restaurants and menu listings across Qatar. Search by a favourite dish or browse participating restaurants to see what is currently available.`,
+        sections: [
+          { heading: `Discover ${cuisine.name.toLowerCase()} dishes`, text: `Search for ${cuisine.dishes.join(', ')} and other dishes in current restaurant listings. Menu details, prices, and availability are managed by each restaurant.` },
+          { heading: 'Compare participating restaurants', text: 'Review restaurant profiles and current menus before choosing. Confirm ingredients, allergens, and delivery coverage directly with the restaurant.' }
+        ],
+        faqs: [
+          [`How can I find ${cuisine.name.toLowerCase()} food in Qatar?`, `Search KABHI listings by cuisine or dish and review current restaurant menus.`],
+          [`Are all ${cuisine.name.toLowerCase()} dishes available for delivery?`, 'No. Availability and delivery coverage depend on each restaurant and your address.']
+        ]
+      };
+    }
+    if (type === 'location') {
+      const location = locationPages.find((item) => item.slug === slug);
+      if (!location) return null;
+      return {
+        slug: `location/${slug}`,
+        title: location.title,
+        description: location.description,
+        keywords: [`food delivery ${location.name}`, `restaurants ${location.name}`, 'food delivery Qatar'],
+        intro: `${location.description} Search by dish, cuisine, or craving, then confirm service coverage for your address with the restaurant.`,
+        sections: [
+          { heading: `Explore restaurants in ${location.name}`, text: `Browse participating restaurant listings and search for the meal you want. Service areas vary between restaurants and may not cover every address in ${location.name}.` },
+          { heading: 'Check current service details', text: 'Restaurants manage their own menus, prices, opening times, and delivery arrangements. Confirm the latest details before ordering.' }
+        ],
+        faqs: [
+          [`Do restaurants deliver everywhere in ${location.name}?`, 'No. Each restaurant sets its own service area, which can vary by address.'],
+          [`How do I find food in ${location.name}?`, 'Explore participating restaurant listings and search by cuisine, dish, craving, or budget.']
+        ]
+      };
+    }
+    return null;
+  }
+
+  restaurantPath(restaurant: PublicRestaurant): string {
+    const name = restaurant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'restaurant';
+    return `/restaurant/${name}-${restaurant._id}`;
+  }
+
+  submitLead(): void {
+    this.leadState = 'sending';
+    this.api.submitLead(this.lead).subscribe({
+      next: () => this.leadState = 'sent',
+      error: () => this.leadState = 'error'
+    });
+  }
+
+  searchFaq(): void {
+    const query = this.faqQuery.trim();
+    if (query.length < 2) {
+      this.faqSearchStatus = 'Enter at least two characters to search.';
+      this.faqResults = [];
+      return;
+    }
+
+    this.faqSearching = true;
+    this.faqSearchStatus = '';
+    this.faqResults = [];
+    this.api.searchMarketplaceFaq(query).subscribe({
+      next: (response) => {
+        this.faqResults = response.results;
+        this.faqSearchStatus = response.results.length ? '' : 'No close matches yet. Try another question or contact our team.';
+        this.faqSearching = false;
+      },
+      error: () => {
+        this.faqSearchStatus = 'FAQ search is temporarily unavailable. Please try again or contact our team.';
+        this.faqSearching = false;
+      }
+    });
+  }
+}

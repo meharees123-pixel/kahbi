@@ -65,6 +65,10 @@ services:
       OPENAI_INPUT_COST_PER_MILLION_USD: ${OPENAI_INPUT_COST_PER_MILLION_USD:-}
       OPENAI_OUTPUT_COST_PER_MILLION_USD: ${OPENAI_OUTPUT_COST_PER_MILLION_USD:-}
       AI_CONVERSATION_TTL_DAYS: ${AI_CONVERSATION_TTL_DAYS:-30}
+      OPENAI_MARKETPLACE_API_KEY: ${OPENAI_MARKETPLACE_API_KEY:-}
+      OPENAI_MARKETPLACE_MODEL: ${OPENAI_MARKETPLACE_MODEL:-gpt-4.1-mini}
+      OPENAI_MARKETPLACE_EMBEDDING_MODEL: ${OPENAI_MARKETPLACE_EMBEDDING_MODEL:-text-embedding-3-small}
+      MARKETPLACE_CONTACT_EMAIL: ${MARKETPLACE_CONTACT_EMAIL:-}
 
       ADMIN_NOTIFICATION_EMAIL: ${ADMIN_NOTIFICATION_EMAIL}
 
@@ -118,60 +122,17 @@ services:
 
     environment:
       API_UPSTREAM: http://api:3000
+      PORT: 4000
 
     ports:
-      - "127.0.0.1:4200:8080"
+      - "127.0.0.1:4200:4000"
 
     depends_on:
-      - api
+      api:
+        condition: service_started
 
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  marketplace:
-    build:
-      context: ./marketplace
-      args:
-        NEXT_PUBLIC_ORDERING_URL: ${NEXT_PUBLIC_ORDERING_URL:-http://localhost:4200}
-        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://kabhi.qa}
-        NEXT_PUBLIC_INSTAGRAM_URL: ${NEXT_PUBLIC_INSTAGRAM_URL:-}
-        NEXT_PUBLIC_LINKEDIN_URL: ${NEXT_PUBLIC_LINKEDIN_URL:-}
-        NEXT_PUBLIC_GOOGLE_ANALYTICS_ID: ${NEXT_PUBLIC_GOOGLE_ANALYTICS_ID:-}
-        NEXT_PUBLIC_CLARITY_ID: ${NEXT_PUBLIC_CLARITY_ID:-}
-        NEXT_PUBLIC_META_PIXEL_ID: ${NEXT_PUBLIC_META_PIXEL_ID:-}
-        NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: ${NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION:-}
-
-    image: kahbi-marketplace
-    restart: unless-stopped
-
-    environment:
-      NODE_ENV: production
-      PORT: 4300
-      MARKETPLACE_API_URL: http://api:3000
-      OPENAI_MARKETPLACE_API_KEY: ${OPENAI_MARKETPLACE_API_KEY:-}
-      OPENAI_MARKETPLACE_MODEL: ${OPENAI_MARKETPLACE_MODEL:-gpt-4.1-mini}
-      OPENAI_MARKETPLACE_EMBEDDING_MODEL: ${OPENAI_MARKETPLACE_EMBEDDING_MODEL:-text-embedding-3-small}
-      MARKETPLACE_CONTACT_EMAIL: ${MARKETPLACE_CONTACT_EMAIL:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_SECURE: ${SMTP_SECURE:-false}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      EMAIL_FROM: ${EMAIL_FROM:-}
-    ports:
-      - "127.0.0.1:4300:4300"
-
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4300"]
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:4000"]
       interval: 30s
       timeout: 10s
       retries: 3

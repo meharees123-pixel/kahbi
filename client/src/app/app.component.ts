@@ -606,7 +606,7 @@ type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 
 type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 
 @Component({
-  selector: 'kahbi-root',
+  selector: 'kahbi-ordering-app',
   standalone: true,
   imports: [CommonModule, FormsModule, FoodCardComponent],
   templateUrl: './app.component.html'
@@ -727,7 +727,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private mapPicker: google.maps.Map | null = null;
   private mapMarker: google.maps.Marker | null = null;
   private mapGeocoder: google.maps.Geocoder | null = null;
-  private mapGeocodeTimer: ReturnType<typeof setTimeout> | null = null;
+  private mapGeocodeTimer: number | null = null;
   private mapSelectionRequest = 0;
   private mapSearchRequest = 0;
   private mapInitializationRequest = 0;
@@ -789,12 +789,12 @@ export class AppComponent implements OnInit, OnDestroy {
   private aiSearchClickTracked = false;
   private aiSearchRequest = 0;
   private searchSuggestionRequest = 0;
-  private searchSuggestionTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchSuggestionTimer: number | null = null;
   private readonly searchSuggestionCache = new Map<string, FoodSearchSuggestion[]>();
   searchSuggestions: FoodSearchSuggestion[] = [];
   searchResultsHighlighted = false;
   private aiAssistantRequest = 0;
-  private cartToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private cartToastTimer: number | null = null;
   private pendingOrderFingerprint = '';
   private pendingOrderIdempotencyKey = '';
   readonly adminWorkspaceNavigation: { label: string; section: AdminWorkspaceSection; icon: string }[] = [
@@ -940,7 +940,7 @@ export class AppComponent implements OnInit, OnDestroy {
   feedbackBannerDismissed = false;
   feedbackModalOrder: Order | null = null;
   feedbackModalOpen = false;
-  private errorDismissTimer: ReturnType<typeof setTimeout> | null = null;
+  private errorDismissTimer: number | null = null;
   private errorMessage = '';
   notice = '';
   loading = false;
@@ -2183,15 +2183,19 @@ export class AppComponent implements OnInit, OnDestroy {
   private loadRoleLanding(): void {
     this.authModalOpen = false;
     if (this.user?.role === 'CUSTOMER') {
-      window.history.replaceState(null, '', '/');
-      this.view = 'home';
+      if (window.location.pathname.startsWith('/app/')) {
+        this.applyLocationRoute();
+      } else {
+        window.history.replaceState(null, '', '/app/home');
+        this.view = 'home';
+      }
       this.loadFeedbackOrders(false);
       this.loadCustomerAddresses();
       this.loadCustomerCart();
-      this.loadRestaurants();
+      if (this.view === 'home') this.loadRestaurants();
     } else if (this.user?.role.startsWith('RESTAURANT_')) {
       this.restaurantWorkspaceSection = this.restaurantSectionForPath(window.location.pathname) || 'dashboard';
-      if (!this.restaurantSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/restaurant/dashboard');
+      if (!this.restaurantSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/partner/dashboard');
       if (this.isAdminUser) this.loadAdmin();
       else this.loadRestaurantPortal();
     } else if (this.user?.role === 'ADMIN' || this.user?.role === 'SUPER_ADMIN') {
@@ -2199,7 +2203,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!this.adminSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/admin/dashboard');
       this.loadAdmin();
     } else {
-      window.history.replaceState(null, '', '/');
+      window.history.replaceState(null, '', '/app/home');
       this.view = 'home';
       this.loadRestaurants();
     }
@@ -2240,7 +2244,16 @@ export class AppComponent implements OnInit, OnDestroy {
       '/restaurant/ai-center': 'ai-center',
       '/restaurant/analytics': 'analytics',
       '/restaurant/finance': 'finance',
-      '/restaurant/settings': 'settings'
+      '/restaurant/settings': 'settings',
+      '/partner': 'dashboard',
+      '/partner/dashboard': 'dashboard',
+      '/partner/orders': 'orders',
+      '/partner/menu': 'menu',
+      '/partner/ai-menu': 'ai-menu',
+      '/partner/ai-center': 'ai-center',
+      '/partner/analytics': 'analytics',
+      '/partner/finance': 'finance',
+      '/partner/settings': 'settings'
     };
     return routes[path] || null;
   }
@@ -2259,7 +2272,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.restaurantWorkspaceSection = section;
     this.view = 'restaurantPortal';
     this.mobilePortalNavOpen = false;
-    window.history.pushState(null, '', `/restaurant/${section}`);
+    window.history.pushState(null, '', `/partner/${section}`);
     if (section === 'ai-center') this.loadAiUsage();
     this.changeDetector.markForCheck();
   }
@@ -2315,13 +2328,19 @@ export class AppComponent implements OnInit, OnDestroy {
   navigateHome(): void {
     this.authModalOpen = false;
     if (this.user) {
-      this.loadRoleLanding();
+      if (this.user.role === 'CUSTOMER') {
+        window.history.pushState(null, '', '/app/home');
+        this.view = 'home';
+        this.loadRestaurants();
+      } else {
+        this.loadRoleLanding();
+      }
       return;
     }
     this.loginPortal = 'CUSTOMER';
     this.signupRestaurant = false;
     this.view = 'home';
-    window.history.pushState(null, '', '/');
+    window.history.pushState(null, '', '/app/home');
     this.feedbackBannerDismissed = false;
     this.loadRestaurants();
   }
@@ -2388,6 +2407,36 @@ export class AppComponent implements OnInit, OnDestroy {
   private applyLocationRoute(): void {
     const route = window.location.pathname.replace(/\/+$/, '') || '/';
     this.authModalOpen = false;
+    if (route === '/app' || route === '/app/home' || route === '/app/search') {
+      this.view = 'home';
+      this.loadRestaurants();
+      if (route === '/app/search') window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
+      return;
+    }
+    if (route === '/app/cart') {
+      this.view = 'cart';
+      if (this.isCustomer) this.openCart();
+      return;
+    }
+    if (route === '/app/orders') {
+      this.loadMyOrders();
+      return;
+    }
+    if (route === '/app/profile') {
+      this.view = 'customerAddresses';
+      this.loadCustomerAddresses();
+      return;
+    }
+    if (route === '/app/chat') {
+      this.view = 'home';
+      this.aiAssistantOpen = true;
+      return;
+    }
+    const appRestaurant = route.match(/^\/app\/restaurant\/([a-f\d]{24})$/i);
+    if (appRestaurant) {
+      this.openRestaurantById(appRestaurant[1]);
+      return;
+    }
     const adminSection = this.adminSectionForPath(route);
     if (adminSection) {
       this.adminWorkspaceSection = adminSection;
@@ -2438,6 +2487,19 @@ export class AppComponent implements OnInit, OnDestroy {
       this.view = 'home';
       this.loadRestaurants();
     }
+  }
+
+  private openRestaurantById(id: string): void {
+    this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${encodeURIComponent(id)}/menu`).subscribe({
+      next: ({ restaurant, items }) => {
+        this.selectedRestaurant = this.withRestaurantImage(restaurant);
+        this.menu = items;
+        this.view = 'restaurant';
+        window.history.replaceState(null, '', `/app/restaurant/${id}`);
+        this.changeDetector.markForCheck();
+      },
+      error: (error) => this.showError(error)
+    });
   }
 
   loadRestaurants(skipGlobalLoader = false): void {
@@ -3646,6 +3708,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.persistCart();
         }
         this.view = 'restaurant';
+        window.history.pushState(null, '', `/app/restaurant/${data.restaurant._id}`);
         this.error = '';
         if (addMenuItemId) {
           const item = data.items.find((menuItem) => menuItem._id === addMenuItemId);
@@ -3920,6 +3983,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.firebasePhoneAuth.clearFlow('customer-login');
     }
     this.view = 'cart';
+    window.history.pushState(null, '', '/app/cart');
     this.error = '';
     const prepareCart = () => {
       const methods = this.selectedRestaurant?.paymentMethods?.length
@@ -4725,6 +4789,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   loadMyOrders(): void {
+    window.history.pushState(null, '', '/app/orders');
     this.loadFeedbackOrders(true);
   }
 
@@ -6783,3 +6848,5 @@ export class AppComponent implements OnInit, OnDestroy {
     return items.join(', ');
   }
 }
+
+export { AppComponent as OrderingAppComponent };

@@ -1,0 +1,72 @@
+<kahbi-public-header></kahbi-public-header>
+<main class="directory">
+  <section class="directory-hero">
+    <p class="eyebrow">THE KABHI MARKETPLACE</p>
+    <h1>{{ title }}</h1>
+    <p>{{ intro }}</p>
+    @if (pageType === 'restaurants') {
+      <form class="directory-search" (ngSubmit)="submitSearch()">
+        <label class="sr-only" for="restaurant-search">Search restaurants and dishes</label>
+        <span aria-hidden="true">⌕</span>
+        <input id="restaurant-search" name="restaurant-search" [(ngModel)]="search" placeholder="Try a cuisine, dish or craving">
+        <button type="submit">Search <span aria-hidden="true">→</span></button>
+      </form>
+    }
+  </section>
+
+  @if (pageType === 'cuisines') {
+    <section class="directory-content">
+      <h2>Explore by cuisine</h2>
+      <div class="taxonomy-grid">
+        @for (cuisine of cuisinePages; track cuisine.slug) {
+          <a class="taxonomy-card" [routerLink]="['/cuisine', cuisine.slug]">
+            <span class="taxonomy-icon">✦</span><h3>{{ cuisine.name }}</h3><p>{{ cuisine.description }}</p><span class="card-link">Discover {{ cuisine.name }} <b>↗</b></span>
+          </a>
+        }
+      </div>
+      <p class="directory-note">Listings depend on participating restaurants. Menu items and availability may change.</p>
+    </section>
+  }
+
+  @if (pageType === 'locations') {
+    <section class="directory-content">
+      <h2>Browse by location</h2>
+      <div class="taxonomy-grid">
+        @for (location of locationPages; track location.slug) {
+          <a class="taxonomy-card" [routerLink]="['/location', location.slug]">
+            <span class="taxonomy-icon">⌖</span><h3>{{ location.name }}</h3><p>{{ location.description }}</p><span class="card-link">Explore {{ location.name }} <b>↗</b></span>
+          </a>
+        }
+      </div>
+      <p class="directory-note">Delivery service areas are set by each restaurant and may vary by address.</p>
+    </section>
+  }
+
+  @if (pageType === 'restaurants') {
+    <section class="directory-content">
+      <div class="directory-results-heading"><h2>{{ search ? 'Search results' : 'Restaurants to explore' }}</h2><span>{{ restaurants.length }} listed</span></div>
+      @if (loading) { <p class="state-message">Finding participating restaurants…</p> }
+      @else if (failed) { <div class="state-message error-state"><p>Restaurant listings are temporarily unavailable.</p><button type="button" (click)="load()">Try again</button></div> }
+      @else if (!restaurants.length) { <p class="state-message">No matching restaurants are listed right now. Try a different search or explore <a routerLink="/cuisines">cuisines</a>.</p> }
+      @else {
+        <div class="restaurant-grid">
+          @for (restaurant of restaurants; track restaurant._id) {
+            <article class="restaurant-card">
+              <a class="restaurant-art" [routerLink]="restaurantPath(restaurant)" [attr.aria-label]="'View ' + restaurant.name">
+                <span class="restaurant-initial">{{ restaurant.name.slice(0, 1) }}</span><span class="restaurant-category">{{ restaurant.category || 'Qatar restaurant' }}</span>
+              </a>
+              <div class="restaurant-info">
+                <div class="restaurant-name-row"><h3><a [routerLink]="restaurantPath(restaurant)">{{ restaurant.name }}</a></h3><span class="rating">★ {{ restaurant.ratingAverage | number:'1.1-1' }}</span></div>
+                <p>{{ restaurant.cuisine.length ? restaurant.cuisine.join(' · ') : 'Explore the menu' }}</p>
+                <p class="restaurant-address">{{ restaurant.address || 'Qatar' }}</p>
+                <div class="restaurant-meta"><span>{{ restaurant.availability === 'OPEN' ? 'Open now' : 'Check availability' }}</span>@if (restaurant.minOrder !== null && restaurant.minOrder !== undefined) { <span>Min. QAR {{ restaurant.minOrder }}</span> }</div>
+                <a class="card-link" [routerLink]="restaurantPath(restaurant)">View restaurant <b>↗</b></a>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </section>
+  }
+</main>
+<kahbi-public-footer></kahbi-public-footer>

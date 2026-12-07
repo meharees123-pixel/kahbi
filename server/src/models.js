@@ -497,6 +497,17 @@ const PlatformSettingSchema = new Schema({
   updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null }
 }, { timestamps: true });
 
+const MarketplaceLeadSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  email: { type: String, required: true, lowercase: true, trim: true, maxlength: 254 },
+  phone: { type: String, default: "", trim: true, maxlength: 30 },
+  leadType: { type: String, enum: ["Restaurant", "Customer", "Other business"], required: true },
+  businessType: { type: String, default: "", trim: true, maxlength: 80 },
+  message: { type: String, required: true, trim: true, maxlength: 2000 },
+  status: { type: String, enum: ["NEW", "CONTACTED", "CLOSED"], default: "NEW" }
+}, { timestamps: true });
+MarketplaceLeadSchema.index({ status: 1, createdAt: -1 });
+
 module.exports = {
   CustomerAddress: mongoose.model("CustomerAddress", CustomerAddressSchema),
   User: mongoose.model("User", UserSchema),
@@ -520,5 +531,6 @@ module.exports = {
   EmailNotification: mongoose.model("EmailNotification", EmailNotificationSchema),
   PhoneAuthChallenge: mongoose.model("PhoneAuthChallenge", PhoneAuthChallengeSchema),
   RestaurantRegistration: mongoose.model("RestaurantRegistration", RestaurantRegistrationSchema),
-  PlatformSetting: mongoose.model("PlatformSetting", PlatformSettingSchema)
+  PlatformSetting: mongoose.model("PlatformSetting", PlatformSettingSchema),
+  MarketplaceLead: mongoose.model("MarketplaceLead", MarketplaceLeadSchema)
 };

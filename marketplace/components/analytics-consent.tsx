@@ -4,6 +4,7 @@ import Script from "next/script";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { MARKETPLACE_BASE_PATH, ORDERING_URL } from "@/lib/site-config";
 
 type Consent = "accepted" | "declined";
 type TrackingWindow = Window & {
@@ -16,8 +17,6 @@ type TrackingWindow = Window & {
 const analyticsId = process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS_ID?.match(/^G-[A-Z0-9]+$/i)?.[0];
 const clarityId = process.env.NEXT_PUBLIC_CLARITY_ID?.match(/^[A-Z0-9_-]+$/i)?.[0];
 const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.match(/^\d{5,20}$/)?.[0];
-const orderingUrl = process.env.NEXT_PUBLIC_ORDERING_URL || "http://localhost:4200";
-
 export default function AnalyticsConsent() {
   const [consent, setConsent] = useState<Consent | null>(null);
   const pathname = usePathname();
@@ -58,8 +57,9 @@ export default function AnalyticsConsent() {
         return;
       }
 
-      const ordering = new URL(orderingUrl, window.location.origin);
+      const ordering = new URL(ORDERING_URL, window.location.origin);
       if (destination.origin !== ordering.origin) return;
+      if (destination.pathname === MARKETPLACE_BASE_PATH || destination.pathname.startsWith(`${MARKETPLACE_BASE_PATH}/`)) return;
       const eventName = destination.pathname.includes("/partner/")
         ? "restaurant_signup_click"
         : "ordering_marketplace_click";

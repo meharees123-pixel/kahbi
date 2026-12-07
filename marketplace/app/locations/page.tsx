@@ -4,11 +4,12 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import { locations } from "@/lib/locations";
+import { sitePath } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Explore Restaurant Locations in Qatar",
   description: "Browse KABHI food discovery pages for Doha, Lusail, and Al Wakrah. Check restaurant listings for current service areas.",
-  alternates: { canonical: "/locations" },
+  alternates: { canonical: sitePath("/locations") },
 };
 
 export default function LocationsPage() {

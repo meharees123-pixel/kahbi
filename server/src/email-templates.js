@@ -32,7 +32,21 @@ function renderEmail(eventType, data = {}) {
   let subject;
   let lines;
 
-  if (eventType === "PARTNER_REGISTRATION_SUBMITTED") {
+  if (eventType === "MARKETPLACE_LEAD_SUBMITTED") {
+    const name = headerText(data.name) || "Website visitor";
+    title = "New marketplace inquiry";
+    subject = `[KABHI] Website inquiry: ${name}`;
+    lines = [
+      "A new inquiry was submitted through the KABHI marketplace website.",
+      `Name: ${displayValue(data.name)}`,
+      `Email: ${displayValue(data.email)}`,
+      `Phone: ${displayValue(data.phone)}`,
+      `Inquiry type: ${displayValue(data.leadType)}`,
+      `Business type: ${displayValue(data.businessType)}`,
+      "",
+      displayValue(data.message)
+    ];
+  } else if (eventType === "PARTNER_REGISTRATION_SUBMITTED") {
     title = "New restaurant application";
     subject = `[KABHI] Restaurant application: ${restaurantName}`;
     lines = [

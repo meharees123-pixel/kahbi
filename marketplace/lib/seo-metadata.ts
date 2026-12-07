@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { sitePath } from "@/lib/site-config";
 
 const socialImage = {
-  url: "/images/qatars-local-table.webp",
+  url: sitePath("/images/qatars-local-table.webp"),
   width: 1200,
   height: 630,
   alt: "A local Qatar dining table",

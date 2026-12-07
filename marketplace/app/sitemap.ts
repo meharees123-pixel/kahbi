@@ -3,6 +3,7 @@ import { blogArticles } from "@/lib/blog";
 import { cuisines } from "@/lib/cuisines";
 import { locations } from "@/lib/locations";
 import { dishSlug, getSeoIndexPage, restaurantSlug, type SeoIndexType } from "@/lib/marketplace-data";
+import { SITE_URL, sitePath } from "@/lib/site-config";
 
 export const dynamic = "force-dynamic";
 const maxUrlsPerSitemap = 49_999;
@@ -29,7 +30,7 @@ const staticPages = [
   "success-stories",
   "contact",
   "faq",
-  "marketplace",
+  "explore",
   "cuisines",
   "locations",
   "blog",
@@ -80,7 +81,7 @@ async function getDynamicPages(type: SeoIndexType, siteUrl: string, maxPages: nu
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://kabhi.qa").replace(/\/+$/, "");
+  const siteUrl = SITE_URL;
   const paths = [
     "/",
     ...staticPages.map((slug) => `/${slug}`),
@@ -89,7 +90,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...blogArticles.map((article) => `/blog/${article.slug}`),
   ];
   const staticEntries: MetadataRoute.Sitemap = [...new Set(paths)].map((path) => ({
-    url: `${siteUrl}${path}`,
+    url: path === "/" ? siteUrl : sitePath(path),
     changeFrequency: path === "/" ? "weekly" : "monthly",
     priority: path === "/" ? 1 : 0.7,
   }));

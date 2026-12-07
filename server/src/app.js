@@ -15,7 +15,7 @@ const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
   Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog, AiSearchEvent,
-  AiConversation
+  AiConversation, MarketplaceLead
 } = require("./models");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
@@ -49,6 +49,7 @@ const {
 const { createMenuExtractor } = require("./menu-extractor");
 const { createAiService, AiServiceError } = require("./ai-service");
 const { createRestaurantSearchTool } = require("./restaurant-search-tool");
+const { createMarketplaceSupport, normalizeChatMessages, validateMarketplaceLead } = require("./marketplace-support");
 const {
   normalizeAssistantQuery,
   isCheapestQuery,
@@ -195,8 +196,11 @@ const whatsappRegistrationRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limi
 const aiAssistantRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const aiSearchSuggestionRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
 const aiContentRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false });
+const marketplaceChatRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const marketplaceLeadRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
 const extractMenu = createMenuExtractor();
 const aiService = createAiService();
+const marketplaceSupport = createMarketplaceSupport();
 const loginCustomerWithPhoneOnly = createCustomerPhoneBypassService({
   UserModel: User,
   issueToken,
@@ -1610,6 +1614,67 @@ app.post("/api/auth/restaurant/login", asyncRoute(async (req, res) => loginToPor
 app.post("/api/auth/admin/login", asyncRoute(async (req, res) => loginToPortal(req, res, "ADMIN")));
 
 app.get("/api/auth/me", auth(), (req, res) => res.json({ user: publicUser(req.user) }));
+
+app.post("/api/public/marketplace-chat", marketplaceChatRateLimit, asyncRoute(async (req, res) => {
+  if (!req.is("application/json")) return res.status(415).json({ error: "Send a JSON request." });
+  if (Number(req.get("content-length") || 0) > 12000) {
+    return res.status(413).json({ error: "That message is too long. Please shorten it and try again." });
+  }
+  const messages = normalizeChatMessages(req.body?.messages);
+  if (!messages) return res.status(400).json({ error: "Please send a short message about KABHI." });
+  try {
+    return res.json(await marketplaceSupport.answer(messages));
+  } catch (error) {
+    const status = Number(error.status) === 503 ? 503 : 502;
+    if (status !== 503) console.error("Marketplace support assistant request failed:", error.name || "Error");
+    return res.status(status).json({
+      error: status === 503
+        ? error.message
+        : "KABHI support chat is temporarily unavailable. Please try again shortly."
+    });
+  }
+}));
+
+app.get("/api/public/marketplace-chat/search", marketplaceChatRateLimit, asyncRoute(async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  if (query.length < 2 || query.length > 200) {
+    return res.status(400).json({ error: "Enter a question using 2 to 200 characters." });
+  }
+  try {
+    const results = await marketplaceSupport.search(query);
+    return res.json({
+      results: results.filter((result) => result.score >= 0.18)
+        .map(({ title, href, excerpt }) => ({ title, href, excerpt }))
+    });
+  } catch (error) {
+    console.error("Marketplace FAQ knowledge retrieval failed:", error.name || "Error");
+    return res.status(502).json({ error: "KABHI's FAQ search is temporarily unavailable. Please try again shortly." });
+  }
+}));
+
+app.post("/api/public/marketplace-leads", marketplaceLeadRateLimit, asyncRoute(async (req, res) => {
+  if (!req.is("application/json")) return res.status(415).json({ error: "Send a JSON request." });
+  if (Number(req.get("content-length") || 0) > 8000) {
+    return res.status(413).json({ error: "Your message is too long. Please shorten it and try again." });
+  }
+  const validation = validateMarketplaceLead(req.body);
+  if (validation.error) return res.status(400).json({ error: validation.error });
+
+  const lead = await MarketplaceLead.create(validation.data);
+  let notificationQueued = false;
+  try {
+    notificationQueued = await queueRestaurantEmail({
+      eventType: "MARKETPLACE_LEAD_SUBMITTED",
+      eventId: lead._id,
+      timestamp: lead.createdAt,
+      recipient: process.env.MARKETPLACE_CONTACT_EMAIL || adminNotificationEmail(),
+      data: lead.toObject()
+    });
+  } catch (error) {
+    console.error("Marketplace lead notification could not be queued:", error.name || "Error");
+  }
+  return res.status(201).json({ ok: true, notificationQueued });
+}));
 
 app.get("/api/public/seo/index", asyncRoute(async (req, res) => {
   const type = String(req.query.type || "");

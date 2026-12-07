@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import AnalyticsConsent from "@/components/analytics-consent";
 import SupportChat from "@/components/support-chat";
+import { SITE_URL, sitePath } from "@/lib/site-config";
 import "./globals.css";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://kabhi.qa";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "KABHI — Food, your way",
     template: "%s | KABHI",
@@ -21,14 +20,14 @@ export const metadata: Metadata = {
     title: "KABHI — Food, your way",
     description:
       "Discover Qatar's local restaurants in a smarter way. KABHI brings AI-powered food discovery and a better way for restaurants to grow.",
-    url: siteUrl,
-    images: [{ url: "/images/qatars-local-table.webp", width: 1200, height: 630, alt: "A local Qatar dining table" }],
+    url: SITE_URL,
+    images: [{ url: sitePath("/images/qatars-local-table.webp"), width: 1200, height: 630, alt: "A local Qatar dining table" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "KABHI — Food, your way",
     description: "AI-powered food discovery, made for Qatar.",
-    images: ["/images/qatars-local-table.webp"],
+    images: [sitePath("/images/qatars-local-table.webp")],
   },
   robots: { index: true, follow: true },
   verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION

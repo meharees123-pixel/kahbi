@@ -1,9 +1,9 @@
 import type { MetadataRoute } from "next";
+import { sitePath } from "@/lib/site-config";
 
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://kabhi.qa";
   return {
     rules: { userAgent: "*", allow: "/" },
-    sitemap: `${siteUrl}/sitemap.xml`,
+    sitemap: sitePath("/sitemap.xml"),
   };
 }

@@ -1,0 +1,129 @@
+<kahbi-public-header></kahbi-public-header>
+<main class="home-page">
+  <section class="hero">
+    <div class="hero-grid"></div>
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="pulse-dot"></span> A new way to find your next favourite</p>
+      <h1>Food discovery,<br><em>powered by AI.</em></h1>
+      <p class="hero-description">Tell us what you’re craving. Discover restaurants, meals, and offers across Qatar — naturally.</p>
+      <form class="search-demo" (ngSubmit)="search()">
+        <span class="search-spark" aria-hidden="true">✦</span>
+        <label class="sr-only" for="food-query">What are you craving?</label>
+        <input id="food-query" name="food-query" [(ngModel)]="searchText" placeholder="Try “spicy Arabic food under QAR 30”">
+        <button type="submit" aria-label="Search restaurants">Find food <span aria-hidden="true">→</span></button>
+      </form>
+      <div class="prompt-row" aria-label="Example food searches">
+        @for (example of examples; track example) {
+          <button type="button" (click)="chooseExample(example)">{{ example }}</button>
+        }
+      </div>
+      <div class="hero-ctas">
+        <a class="button button-brand" routerLink="/restaurants">Explore restaurants <span aria-hidden="true">↗</span></a>
+        <a class="button button-ghost" routerLink="/for-restaurants">Partner with KABHI</a>
+      </div>
+      <p class="hero-note">Restaurants prepare and deliver orders directly. <a routerLink="/faq">How KABHI works</a></p>
+    </div>
+    <div class="hero-art" aria-label="KABHI AI turns a food craving into restaurant discovery">
+      <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+      <div class="art-glow"></div>
+      <div class="conversation-card">
+        <div class="card-top"><span class="ai-symbol">✦</span><span>KABHI AI</span><span class="online">READY TO DISCOVER</span></div>
+        <div class="chat-bubble user-bubble">I want a proper spicy dinner, but keep it under QAR 30.</div>
+        <div class="thinking"><i></i><i></i><i></i><span>Finding your kind of flavour</span></div>
+        <div class="result-card">
+          <div class="food-thumb thumb-red"><span aria-hidden="true">✦</span></div>
+          <div><b>Something with a kick.</b><small>Explore dishes that fit your craving</small></div>
+          <span class="result-arrow">↗</span>
+        </div>
+        <div class="result-card second-result">
+          <div class="food-thumb thumb-gold"><span aria-hidden="true">✧</span></div>
+          <div><b>Local favourites</b><small>Compare restaurant menus</small></div>
+          <span class="result-arrow">↗</span>
+        </div>
+        <div class="card-foot"><span class="mini-check">✓</span> You choose. Restaurants fulfil.</div>
+      </div>
+      <div class="floating-note note-left"><span class="note-icon">⌕</span><span><b>Natural search</b><small>Your words, your way</small></span></div>
+      <div class="floating-note note-right"><span class="note-icon">✦</span><span><b>Made for Qatar</b><small>Local food, discovered</small></span></div>
+      <div class="art-caption">AI meets food discovery <span></span></div>
+    </div>
+    <div class="hero-scroll"><span></span> SCROLL TO EXPLORE</div>
+  </section>
+
+  <section class="proof-strip">
+    <p>MADE FOR THE WAY QATAR EATS</p>
+    <div class="proof-stat"><b>{{ stats ? stats.restaurantCount : '—' }}</b><span>participating restaurants</span></div>
+    <div class="proof-stat"><b>{{ stats ? stats.dishCount : '—' }}</b><span>menu items to explore</span></div>
+    <div class="proof-stat"><b>{{ stats?.averageRating !== null && stats?.averageRating !== undefined ? (stats.averageRating | number:'1.1-1') : '—' }}</b><span>average customer rating</span></div>
+    @if (statsUnavailable) { <span class="stats-note">Live marketplace figures are temporarily unavailable.</span> }
+  </section>
+
+  <section class="ai-demo section-wrap">
+    <div class="section-heading">
+      <p class="eyebrow dark-eyebrow"><span class="spark">✦</span> A little more human</p>
+      <h2>Search like you<br>talk about food.</h2>
+      <p>No exact keywords. No complicated filters. Just tell KABHI what sounds good.</p>
+      <a class="text-link" routerLink="/ai-food-assistant">Meet your AI food assistant <span>→</span></a>
+    </div>
+    <div class="demo-window">
+      <div class="demo-window-head"><span class="window-dots"><i></i><i></i><i></i></span><span>YOUR KABHI DISCOVERY</span><span class="demo-live"><i></i> LIVE DEMO</span></div>
+      <div class="demo-chat">
+        <div class="demo-line user-line"><span>YOU</span><p>Suggest a dinner for two under QAR 50.</p></div>
+        <div class="demo-line ai-line"><span class="demo-ai">✦</span><div><b>Let’s find something lovely.</b><p>I can help you explore restaurants with dishes that fit your budget. Compare current menus and delivery details before you decide.</p><div class="suggestion-chip"><span>01</span> Explore meals around QAR 25 per person <a routerLink="/restaurants">Browse →</a></div><div class="suggestion-chip"><span>02</span> Search by cuisine or craving <a routerLink="/cuisines">Explore →</a></div></div></div>
+        <div class="demo-input"><span>✦</span><span>What are you in the mood for?</span><b>↗</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="capabilities">
+    <div class="section-wrap">
+      <div class="cap-heading">
+        <div><p class="eyebrow"><span class="spark">✦</span> Discovery, reimagined</p><h2>A smarter way<br>to find <em>what you love.</em></h2></div>
+        <p>AI should make good food easier to find — not make the decision for you. KABHI helps you explore, compare, and choose.</p>
+      </div>
+      <div class="feature-grid">
+        @for (item of capabilities; track item.number) {
+          <article class="feature-card">
+            <span class="feature-number">{{ item.number }}</span><div class="feature-icon">{{ item.number === '01' ? '⌕' : item.number === '02' ? '◈' : item.number === '03' ? '✦' : '↗' }}</div>
+            <h3>{{ item.title }}</h3><p>{{ item.text }}</p><a [routerLink]="item.number === '04' ? '/for-restaurants' : '/ai-food-assistant'" aria-label="Learn more">↗</a>
+          </article>
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="audience-section section-wrap">
+    <article class="audience-card customer-card">
+      <div class="audience-copy"><p class="eyebrow dark-eyebrow">FOR THE CURIOUS EATER</p><h2>Find the food<br>that feels <em>right.</em></h2><p>Explore local restaurants, search in your own words, and discover your next favourite meal.</p><a class="button button-dark" routerLink="/restaurants">Discover food <span>↗</span></a></div>
+      <div class="customer-visual"><div class="phone-frame"><div class="phone-notch"></div><small>KABHI DISCOVERY</small><b>What sounds good?</b><div class="phone-search">✦ Something warm & spicy</div><div class="phone-food"><span>✷</span><b>Explore by craving</b><small>Let your appetite lead</small></div><div class="phone-nav"><span>⌂</span><span>⌕</span><span>♡</span><span>◉</span></div></div></div>
+    </article>
+    <article class="audience-card restaurant-card">
+      <div class="audience-copy"><p class="eyebrow">FOR RESTAURANT OWNERS</p><h2>Let the right people<br><em>find your food.</em></h2><p>Bring your menu to a marketplace built around how people actually search for something delicious.</p><a class="button button-brand" routerLink="/for-restaurants">Grow with KABHI <span>↗</span></a></div>
+      <div class="dashboard-visual"><div class="dash-window"><div class="dash-top"><span>YOUR RESTAURANT</span><i></i></div><div class="dash-welcome">A clearer view of your menu.</div><div class="dash-chart"><div class="chart-label">DISCOVERY INTEREST <span>Recent activity</span></div><div class="chart-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="dash-row"><span><i class="tiny-food"></i> Menu visibility</span><b>Explore insights →</b></div><div class="dash-row"><span><i class="tiny-food alt"></i> Customer discovery</span><b>Learn more →</b></div></div></div>
+    </article>
+  </section>
+
+  <section class="how-section">
+    <div class="section-wrap">
+      <div class="how-intro"><p class="eyebrow"><span class="spark">✦</span> Easy as saying what you want</p><h2>From craving<br>to <em>your table.</em></h2></div>
+      <div class="steps">
+        <article><span>01</span><div class="step-icon">⌕</div><h3>Say what sounds good</h3><p>Start with a dish, craving, cuisine, or budget.</p></article>
+        <article><span>02</span><div class="step-icon">✦</div><h3>Explore with KABHI</h3><p>AI helps match your words with restaurant information.</p></article>
+        <article><span>03</span><div class="step-icon">◈</div><h3>Choose your restaurant</h3><p>Compare listings, menus, and the details that matter.</p></article>
+        <article><span>04</span><div class="step-icon">♡</div><h3>Enjoy your meal</h3><p>Restaurants prepare and arrange delivery directly.</p></article>
+      </div>
+      <p class="delivery-note">Delivery availability, fees, and times are set by each restaurant.</p>
+    </div>
+  </section>
+
+  <section class="cta-band section-wrap">
+    <div><p class="eyebrow">YOUR NEXT FAVOURITE IS OUT THERE</p><h2>Go on. Get a little<br><em>curious.</em></h2></div>
+    <div class="cta-actions"><a class="button button-brand" routerLink="/restaurants">Explore restaurants <span>↗</span></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask KABHI a question</a><p>For customers and restaurant partners across Qatar.</p></div>
+    <div class="cta-orb"></div>
+  </section>
+
+  <section class="seo-copy section-wrap">
+    <div><p class="eyebrow dark-eyebrow">LOCAL FOOD, MADE DISCOVERABLE</p><h2>Explore the food scene<br>across Qatar.</h2></div>
+    <p>KABHI brings food discovery and participating restaurant listings together in one Qatar-focused marketplace. Search for food delivery in Qatar, explore restaurants in Doha or Lusail, or discover cuisines including Arabic, Indian, and South Indian food. Restaurant menus, prices, opening hours, and delivery coverage are managed by each business and can change. Explore <a routerLink="/locations">locations</a>, browse <a routerLink="/cuisines">cuisines</a>, or learn <a routerLink="/for-restaurants">how to partner with KABHI</a>.</p>
+  </section>
+</main>
+<kahbi-public-footer></kahbi-public-footer>

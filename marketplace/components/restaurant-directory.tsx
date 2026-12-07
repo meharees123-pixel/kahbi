@@ -4,6 +4,7 @@ import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import type { DataResult, PublicRestaurant } from "@/lib/marketplace-data";
 import { restaurantSlug } from "@/lib/marketplace-data";
+import { marketplacePath, sitePath } from "@/lib/site-config";
 
 function RestaurantCard({ restaurant }: { restaurant: PublicRestaurant }) {
   return (
@@ -59,7 +60,6 @@ export default function RestaurantDirectory({
       || right.ratingCount - left.ratingCount
       || left.name.localeCompare(right.name);
   });
-  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://kabhi.qa").replace(/\/+$/, "");
   const structuredData = {
     "@context": "https://schema.org",
     "@graph": [
@@ -67,14 +67,14 @@ export default function RestaurantDirectory({
         "@type": "CollectionPage",
         name: title,
         description,
-        url: `${siteUrl}${currentPath}`,
+        url: sitePath(currentPath),
         mainEntity: {
           "@type": "ItemList",
           itemListElement: matchingRestaurants.slice(0, 50).map((restaurant, index) => ({
             "@type": "ListItem",
             position: index + 1,
             name: restaurant.name,
-            url: `${siteUrl}/restaurant/${restaurantSlug(restaurant)}`,
+            url: sitePath(`/restaurant/${restaurantSlug(restaurant)}`),
           })),
         },
       },
@@ -100,14 +100,14 @@ export default function RestaurantDirectory({
         </div></section>
         <section className="section-shell directory-content">
           <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
-          <form action="/marketplace" method="get" className="directory-search">
+          <form action={marketplacePath(currentPath)} method="get" className="directory-search">
             <label htmlFor="restaurant-search">Search restaurants and dishes</label>
             <div><input id="restaurant-search" type="search" name="q" defaultValue={query || ""} maxLength={80} placeholder="Try a cuisine, dish, or craving" /><button className="button button-dark" type="submit">Search <span aria-hidden="true">⌕</span></button></div>
           </form>
           {seoContent && <article className="directory-editorial">
             <h2>{seoContent.articleTitle}</h2>
             {seoContent.articleParagraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-            {seoContent.popularDishes && <section><h2>Popular dishes to search</h2><div className="directory-dish-links">{seoContent.popularDishes.map((dish) => <Link key={dish} href={`/marketplace?q=${encodeURIComponent(dish)}`}><h3>{dish}</h3><span>Search menus <span aria-hidden="true">↗</span></span></Link>)}</div></section>}
+            {seoContent.popularDishes && <section><h2>Popular dishes to search</h2><div className="directory-dish-links">{seoContent.popularDishes.map((dish) => <Link key={dish} href={`/explore?q=${encodeURIComponent(dish)}`}><h3>{dish}</h3><span>Search menus <span aria-hidden="true">↗</span></span></Link>)}</div></section>}
           </article>}
           {!result.ok
             ? <div className="directory-empty"><h2>Restaurant listings are temporarily unavailable.</h2><p>Please try again shortly, or <Link href="/contact">contact the KABHI team</Link>.</p></div>

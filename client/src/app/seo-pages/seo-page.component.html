@@ -1,0 +1,72 @@
+<kahbi-public-header></kahbi-public-header>
+<main class="seo-page">
+  @if (notFound) {
+    <section class="seo-hero"><p class="eyebrow">KABHI MARKETPLACE</p><h1>We couldn't find that page.</h1><p>Explore the KABHI marketplace and discover food across Qatar.</p><a class="button button-brand" routerLink="/">Back to KABHI home</a></section>
+  } @else if (page) {
+    <section class="seo-hero">
+      <p class="eyebrow">KABHI · QATAR FOOD MARKETPLACE</p><h1>{{ page.title }}</h1><p>{{ page.intro }}</p>
+      <div class="hero-links"><a class="button button-brand" routerLink="/restaurants">Explore restaurants <span>↗</span></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask the KABHI guide</a></div>
+    </section>
+    @if (path === 'faq') {
+      <section class="seo-content faq-content">
+        <p class="eyebrow dark-eyebrow">HELP, WITHOUT THE HUNT</p><h2>Frequently asked questions</h2>
+        <form class="faq-search" (ngSubmit)="searchFaq()">
+          <label for="faq-search-query">Search KABHI help topics</label>
+          <div><input id="faq-search-query" name="faq-search-query" type="search" [(ngModel)]="faqQuery" minlength="2" maxlength="200" placeholder="Try “how do I partner?”"><button type="submit" class="button button-dark" [disabled]="faqSearching">{{ faqSearching ? 'Searching…' : 'Search' }}</button></div>
+          @if (faqSearchStatus) { <p class="faq-search-status" [attr.role]="faqSearching ? 'status' : 'alert'">{{ faqSearchStatus }}</p> }
+          @if (faqResults.length) { <div class="faq-search-results" aria-live="polite">@for (result of faqResults; track result.href + result.title) { <article><h3><a [routerLink]="result.href">{{ result.title }} ↗</a></h3><p>{{ result.excerpt }}</p></article> }</div> }
+        </form>
+        @for (group of faqGroups; track group.heading) {
+          <div class="faq-group"><h3>{{ group.heading }}</h3>
+            @for (item of group.items; track item[0]) { <details><summary>{{ item[0] }}<span>+</span></summary><p>{{ item[1] }}</p></details> }
+          </div>
+        }
+        <a class="text-link" routerLink="/marketplace-chat">Still curious? Ask the KABHI guide →</a>
+      </section>
+    } @else if (path === 'contact' || path === 'for-restaurants') {
+      <section class="seo-content contact-content">
+        <div><p class="eyebrow dark-eyebrow">{{ path === 'contact' ? 'GET IN TOUCH' : 'LET’S BUILD SOMETHING GOOD' }}</p><h2>{{ path === 'contact' ? 'We’d love to hear from you.' : 'Bring your restaurant to KABHI.' }}</h2><p>{{ path === 'contact' ? 'Tell us a little about what you need, and the right person on our team will follow up.' : 'Share a few details about your restaurant. Our team will get in touch about onboarding, tools, and current partnership terms.' }}</p>
+          <div class="partner-points"><span>✦ Food-first discovery</span><span>✦ Restaurant-led delivery</span><span>✦ Terms explained before onboarding</span></div>
+        </div>
+        <form class="lead-form" (ngSubmit)="submitLead()">
+          <label class="honeypot" aria-hidden="true">Website<input name="website" [(ngModel)]="lead.website" tabindex="-1" autocomplete="off"></label>
+          <label>Name<input name="name" [(ngModel)]="lead.name" required maxlength="100" autocomplete="name"></label>
+          <label>Email<input name="email" type="email" [(ngModel)]="lead.email" required maxlength="254" autocomplete="email"></label>
+          <label>Phone<input name="phone" type="tel" [(ngModel)]="lead.phone" maxlength="30" autocomplete="tel"></label>
+          <label>I'm a
+            <select name="leadType" [(ngModel)]="lead.leadType"><option>Restaurant</option><option>Customer</option><option>Other business</option></select>
+          </label>
+          @if (lead.leadType !== 'Customer') { <label>Business type<input name="businessType" [(ngModel)]="lead.businessType" maxlength="80" placeholder="Restaurant, supplier, technology…"></label> }
+          <label class="message-label">Message<textarea name="message" [(ngModel)]="lead.message" required rows="4" maxlength="2000" placeholder="How can we help?"></textarea></label>
+          <button type="submit" class="button button-brand" [disabled]="leadState === 'sending'">{{ leadState === 'sending' ? 'Sending…' : 'Send inquiry' }} <span aria-hidden="true">→</span></button>
+          @if (leadState === 'sent') { <p class="form-success" role="status">Thanks — your message has been received.</p> }
+          @if (leadState === 'error') { <p class="form-error" role="alert">We couldn't send your message. Please try again or email KABHI support.</p> }
+        </form>
+      </section>
+    } @else if (path.startsWith('cuisine/')) {
+      <section class="seo-content">
+        <div class="content-heading"><div><p class="eyebrow dark-eyebrow">A TASTE OF QATAR</p><h2>Popular dishes to explore</h2></div><p>Menu availability is supplied by each restaurant and may change.</p></div>
+        <div class="dish-chips">@for (cuisine of cuisinePages; track cuisine.slug) { @if (page.title.startsWith(cuisine.name)) { @for (dish of cuisine.dishes; track dish) { <span>{{ dish }}</span> } } }</div>
+        @for (section of page.sections; track section.heading) { <article class="content-section"><h3>{{ section.heading }}</h3><p>{{ section.text }}</p></article> }
+        @if (relatedRestaurants.length) { <div class="related-list"><h2>Restaurants to explore</h2><div class="related-grid">@for (restaurant of relatedRestaurants; track restaurant._id) { <a [routerLink]="restaurantPath(restaurant)"><b>{{ restaurant.name }}</b><span>{{ restaurant.cuisine.join(' · ') || restaurant.category }} →</span></a> }</div></div> }
+      </section>
+    } @else if (path.startsWith('location/')) {
+      <section class="seo-content">
+        @for (section of page.sections; track section.heading) { <article class="content-section"><h2>{{ section.heading }}</h2><p>{{ section.text }}</p></article> }
+        @if (relatedRestaurants.length) { <div class="related-list"><h2>Participating restaurants</h2><div class="related-grid">@for (restaurant of relatedRestaurants; track restaurant._id) { <a [routerLink]="restaurantPath(restaurant)"><b>{{ restaurant.name }}</b><span>{{ restaurant.address || restaurant.category }} →</span></a> }</div></div> }
+        <div class="related-links"><a routerLink="/restaurants">All restaurants <span>↗</span></a><a routerLink="/locations">Other locations <span>↗</span></a></div>
+      </section>
+    } @else {
+      <section class="seo-content">
+        @for (section of page.sections; track section.heading) { <article class="content-section"><h2>{{ section.heading }}</h2><p>{{ section.text }}</p></article> }
+        @if (path === 'pricing') { <div class="pricing-callout"><span>PARTNERSHIP TERMS, WITHOUT GUESSWORK</span><p>We’ll walk you through applicable fees and commercial terms before onboarding.</p><a routerLink="/contact">Talk to our team <b>↗</b></a></div> }
+        @if (path === 'restaurants-in-qatar' || path === 'restaurant-marketplace-qatar') { <a class="text-link" routerLink="/restaurants">Browse participating restaurants →</a> }
+        <div class="related-links"><a routerLink="/cuisines">Explore cuisines <span>↗</span></a><a routerLink="/locations">Browse locations <span>↗</span></a><a routerLink="/marketplace-chat">Ask the KABHI guide <span>↗</span></a></div>
+      </section>
+    }
+    @if (page.faqs.length && path !== 'faq') {
+      <section class="faq-bottom"><div><p class="eyebrow">GOOD TO KNOW</p><h2>A few useful answers.</h2></div><div>@for (faq of page.faqs; track faq[0]) { <details><summary>{{ faq[0] }}<span>+</span></summary><p>{{ faq[1] }}</p></details> }</div></section>
+    }
+  }
+</main>
+<kahbi-public-footer></kahbi-public-footer>

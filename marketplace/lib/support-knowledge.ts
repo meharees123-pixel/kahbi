@@ -27,7 +27,7 @@ export const supportKnowledge: KnowledgeEntry[] = [
   {
     id: "place-an-order",
     title: "How customers order",
-    href: "/marketplace",
+    href: "/explore",
     content: "To place an order, customers continue to the separate KABHI ordering experience, choose a restaurant and available menu items, and complete checkout there. This public marketing website and its support chatbot do not place, cancel, or change orders and cannot access customer accounts, carts, or order history.",
   },
   {
@@ -75,7 +75,7 @@ export const supportKnowledge: KnowledgeEntry[] = [
   {
     id: "offers",
     title: "Offers and promotions",
-    href: "/marketplace",
+    href: "/explore",
     content: "Offers are shown only when they are provided by participating restaurants and are active in marketplace listings. Offer eligibility, minimum order requirements, discount amounts, and expiry are subject to the restaurant's current offer details and checkout.",
   },
   {

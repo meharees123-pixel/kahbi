@@ -1,7 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
+import Link from "next/link";
 import { useState } from "react";
+import { marketplacePath } from "@/lib/site-config";
 
 type ChatSource = { title: string; href: string };
 type ChatMessage = { role: "user" | "assistant"; content: string; sources?: ChatSource[] };
@@ -20,7 +22,7 @@ export default function SupportChat() {
     setInput("");
     setSending(true);
     try {
-      const response = await fetch("/api/support-chat", {
+      const response = await fetch(marketplacePath("/api/support-chat"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: next.slice(-8).map(({ role, content: message }) => ({ role, content: message })) }),
@@ -53,7 +55,7 @@ export default function SupportChat() {
             <div className="support-message support-answer">Hi there! Ask me about KABHI, restaurant partnerships, pricing, or how the marketplace works. ✳</div>
             {messages.map((message, index) => <div className={`support-message ${message.role === "user" ? "support-user" : "support-answer"}`} key={`${index}-${message.content}`}>
               <span>{message.content}</span>
-              {message.sources && message.sources.length > 0 && <div className="support-sources"><small>Helpful pages</small>{message.sources.map((source) => <a href={source.href} key={`${source.href}-${source.title}`}>{source.title} ↗</a>)}</div>}
+              {message.sources && message.sources.length > 0 && <div className="support-sources"><small>Helpful pages</small>{message.sources.map((source) => <Link href={source.href} key={`${source.href}-${source.title}`}>{source.title} ↗</Link>)}</div>}
             </div>)}
             {sending && <div className="support-message support-answer typing">Finding the right answer<span>…</span></div>}
           </div>

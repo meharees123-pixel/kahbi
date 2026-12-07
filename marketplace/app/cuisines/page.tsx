@@ -4,11 +4,12 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import { cuisines } from "@/lib/cuisines";
+import { sitePath } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Explore Food Cuisines in Qatar",
   description: "Browse KABHI food discovery pages for Arabic, Indian, South Indian, biryani, grill, pizza, burgers, and healthy meals in Qatar.",
-  alternates: { canonical: "/cuisines" },
+  alternates: { canonical: sitePath("/cuisines") },
 };
 
 export default function CuisinesPage() {

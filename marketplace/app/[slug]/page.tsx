@@ -6,6 +6,7 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import Footer from "@/components/site-footer";
 import Header from "@/components/site-header";
 import { socialMetadata } from "@/lib/seo-metadata";
+import { MARKETPLACE_BASE_PATH, ORDERING_URL, SITE_URL, sitePath } from "@/lib/site-config";
 
 type LandingPage = {
   title: string;
@@ -424,12 +425,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!page) return {};
   const title = page.seoTitle || page.title;
   const canonicalSlug = slug === "south-indian-restaurants-qatar" ? "south-indian-food-qatar" : slug;
+  const canonical = sitePath(`/${canonicalSlug}`);
   return {
     title,
     description: page.description,
     keywords: page.keywords,
-    alternates: { canonical: `/${canonicalSlug}` },
-    ...socialMetadata(title, page.description, `/${canonicalSlug}`),
+    alternates: { canonical },
+    ...socialMetadata(title, page.description, canonical),
   };
 }
 
@@ -438,9 +440,8 @@ export default async function LandingPageRoute({ params }: { params: Promise<{ s
   const page = pages[slug];
   if (!page) notFound();
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://kabhi.qa";
   const canonicalSlug = slug === "south-indian-restaurants-qatar" ? "south-indian-food-qatar" : slug;
-  const canonical = `${siteUrl.replace(/\/$/, "")}/${canonicalSlug}`;
+  const canonical = sitePath(`/${canonicalSlug}`);
   const structuredData = {
     "@context": "https://schema.org",
     "@graph": [
@@ -451,7 +452,7 @@ export default async function LandingPageRoute({ params }: { params: Promise<{ s
         description: page.description,
         url: canonical,
         inLanguage: "en",
-        isPartOf: { "@id": `${siteUrl.replace(/\/$/, "")}/#website` },
+        isPartOf: { "@id": `${SITE_URL}/#website` },
         about: { "@type": "Thing", name: "Food marketplace in Qatar" },
       },
       ...(page.faqs?.length ? [{
@@ -464,12 +465,11 @@ export default async function LandingPageRoute({ params }: { params: Promise<{ s
       }] : []),
     ],
   };
-  const orderUrl = process.env.NEXT_PUBLIC_ORDERING_URL || "http://localhost:4200";
   const actionHref = slug === "partner-with-kabhi" || slug === "for-restaurants"
-    ? `${orderUrl.replace(/\/$/, "")}/partner/register`
+    ? `${ORDERING_URL.replace(/\/$/, "")}/partner/register`
     : slug === "contact" || slug === "pricing" || slug === "success-stories" || slug === "privacy" || slug === "terms"
-      ? "/#contact"
-      : orderUrl;
+      ? `${MARKETPLACE_BASE_PATH}/#contact`
+      : ORDERING_URL;
 
   return (
     <div className="seo-page">

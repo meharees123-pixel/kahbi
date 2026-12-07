@@ -7,6 +7,7 @@ if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  basePath: "/marketplace",
   poweredByHeader: false,
   turbopack: { root: process.cwd() },
 };

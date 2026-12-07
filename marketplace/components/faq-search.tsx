@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { marketplacePath } from "@/lib/site-config";
 
 type SearchResult = { title: string; href: string; excerpt: string };
 
@@ -17,7 +18,7 @@ export default function FAQSearch() {
     setStatus("");
     setResults([]);
     try {
-      const response = await fetch(`/api/support-chat/search?q=${encodeURIComponent(query.trim())}`);
+      const response = await fetch(marketplacePath(`/api/support-chat/search?q=${encodeURIComponent(query.trim())}`));
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "FAQ search is unavailable. Please try again.");
       setResults(payload.results as SearchResult[]);

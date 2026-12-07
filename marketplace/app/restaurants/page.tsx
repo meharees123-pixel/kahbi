@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import RestaurantDirectory from "@/components/restaurant-directory";
 import { getPublicRestaurants } from "@/lib/marketplace-data";
+import { sitePath } from "@/lib/site-config";
 
 export const metadata: Metadata = {
   title: "Restaurants in Qatar",
   description: "Discover participating restaurants across Qatar. Explore current listings and search by cuisine, dish, or craving.",
-  alternates: { canonical: "/restaurants" },
+  alternates: { canonical: sitePath("/restaurants") },
 };
 
 export const dynamic = "force-dynamic";
