@@ -9,3 +9,14 @@
 .faq-search{max-width:780px;margin:0 0 34px;padding:20px;border:1px solid #e7e3df;border-radius:12px;background:#fff}.faq-search>label{display:block;margin-bottom:10px;color:#55525a;font-size:11px;font-weight:700}.faq-search>div{display:flex;gap:9px}.faq-search input{min-width:0;flex:1;padding:12px;border:1px solid #e9e5e1;border-radius:8px;background:#fbfaf8;font:inherit;font-size:12px}.faq-search .button{cursor:pointer}.faq-search .button:disabled{opacity:.6;cursor:wait}.faq-search-status{margin:10px 0 0;color:#8a354a;font-size:11px}.faq-search-results{display:grid;gap:10px;margin-top:18px}.faq-search-results article{padding:14px;border:1px solid #eeeae6;border-radius:9px}.faq-search-results h3{margin:0 0 6px;font-size:13px}.faq-search-results a{color:#8f2948;text-decoration:none}.faq-search-results p{margin:0;color:#77747c;font-size:11px;line-height:1.6}
 @media(max-width:760px){.seo-hero{padding:65px 22px 52px}.seo-content{padding:43px 22px 55px}.contact-content{grid-template-columns:1fr;gap:28px}.faq-bottom{grid-template-columns:1fr;gap:20px;padding:42px 22px 55px}.related-grid{grid-template-columns:repeat(2,1fr)}.content-heading{align-items:flex-start;flex-direction:column;gap:0}}
 @media(max-width:480px){.lead-form{grid-template-columns:1fr;padding:16px}.lead-form .message-label{grid-column:auto}.lead-form button,.form-success,.form-error{grid-column:auto}.related-grid{grid-template-columns:1fr}}
+.visual-story{display:grid;max-width:1180px;grid-template-columns:.8fr 1.2fr;align-items:center;gap:7%;margin:0 auto;padding:44px 24px 12px}
+.visual-story .eyebrow{display:flex;align-items:center;gap:8px}
+.visual-story h2{max-width:450px;margin:0;color:#17181d;font-size:clamp(28px,3.8vw,45px);font-weight:650;letter-spacing:-.055em;line-height:1.05}
+.visual-story>div>p:last-child{max-width:420px;color:#77747c;font-size:13px;line-height:1.75}
+.visual-story kahbi-visualization{height:310px}
+.faq-group summary ng-icon,.faq-bottom summary ng-icon{color:#8A1538;font-size:17px;transition:transform .2s ease}
+.faq-group details[open] summary ng-icon,.faq-bottom details[open] summary ng-icon{transform:rotate(45deg)}
+.partner-points span{display:flex;align-items:center;gap:8px}
+.partner-points ng-icon{color:#8A1538}
+.hero-links .button ng-icon,.related-links ng-icon,.text-link ng-icon{width:14px;height:14px}
+@media(max-width:760px){.visual-story{grid-template-columns:1fr;gap:20px;padding:35px 22px 4px}.visual-story kahbi-visualization{height:240px}}

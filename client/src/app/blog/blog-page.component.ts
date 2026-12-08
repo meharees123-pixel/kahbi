@@ -1,4 +1,5 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { NgIcon } from '@ng-icons/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MarketplaceSeoService } from '../marketplace/seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from '../marketplace/public-site.components';
@@ -7,7 +8,7 @@ import { blogArticles } from '../marketplace/public-content';
 @Component({
   selector: 'kahbi-blog-page',
   standalone: true,
-  imports: [RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [NgIcon, RouterLink, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './blog-page.component.html',
   styleUrl: './blog-page.component.css'
 })

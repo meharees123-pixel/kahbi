@@ -1,4 +1,5 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { NgIcon } from '@ng-icons/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MarketplaceApiService, MarketplaceChatMessage, MarketplaceChatSource } from './marketplace-api.service';
@@ -8,7 +9,7 @@ import { PublicFooterComponent, PublicHeaderComponent } from './public-site.comp
 @Component({
   selector: 'kahbi-marketplace-chat',
   standalone: true,
-  imports: [FormsModule, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [FormsModule, NgIcon, RouterLink, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './marketplace-chat.component.html',
   styleUrl: './marketplace-chat.component.css'
 })

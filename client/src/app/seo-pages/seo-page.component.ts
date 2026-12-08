@@ -1,15 +1,17 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { NgIcon } from '@ng-icons/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MarketplaceApiService, PublicRestaurant } from '../marketplace/marketplace-api.service';
 import { PublicFooterComponent, PublicHeaderComponent } from '../marketplace/public-site.components';
 import { cuisinePages, locationPages, PublicSeoPage, publicSeoPages } from '../marketplace/public-content';
 import { MarketplaceSeoService } from '../marketplace/seo.service';
+import { KabhiVisualizationComponent } from '../shared/kabhi-visualization.component';
 
 @Component({
   selector: 'kahbi-seo-page',
   standalone: true,
-  imports: [FormsModule, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './seo-page.component.html',
   styleUrl: './seo-page.component.css'
 })

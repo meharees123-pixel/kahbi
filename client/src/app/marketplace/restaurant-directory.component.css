@@ -15,3 +15,7 @@
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 @media(max-width:850px){.taxonomy-grid,.restaurant-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:540px){.directory-hero{padding:68px 22px 40px}.directory-content{padding-top:38px;padding-bottom:60px}.taxonomy-grid,.restaurant-grid{grid-template-columns:1fr}.restaurant-art{height:170px}.directory-results-heading h2{font-size:21px}}
+.cuisine-universe{height:240px;margin:0 0 28px}
+.directory-search>ng-icon{color:#8A1538;font-size:19px}
+.directory-search button ng-icon,.taxonomy-icon ng-icon,.card-link ng-icon{width:15px;height:15px}
+.card-link{display:flex;justify-content:space-between;align-items:center}

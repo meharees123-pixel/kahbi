@@ -176,14 +176,27 @@
 
 @media (max-width: 860px) {
   .public-header {
+    flex-wrap: wrap;
     min-height: 66px;
+    padding-block: 8px;
   }
 
   .public-header nav {
+    order: 3;
+    display: flex;
+    flex: 1 0 100%;
+    gap: 16px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: none;
+  }
+
+  .public-header nav::-webkit-scrollbar {
     display: none;
   }
 
   .header-actions {
+    margin-left: auto;
     gap: 12px;
   }
 
@@ -194,11 +207,16 @@
 
 @media (max-width: 520px) {
   .public-header {
-    padding: 0 16px;
+    padding: 8px 16px 0;
   }
 
-  .order-link {
-    display: none;
+  .public-header nav {
+    gap: 13px;
+  }
+
+  .public-header nav a {
+    flex: 0 0 auto;
+    font-size: 11px;
   }
 
   .button {

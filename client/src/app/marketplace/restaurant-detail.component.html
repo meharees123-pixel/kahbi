@@ -1,14 +1,14 @@
 <kahbi-public-header></kahbi-public-header>
 <main class="restaurant-detail">
   @if (loading) {
-    <section class="detail-state"><span class="loading-mark">✦</span><p>Loading restaurant details…</p></section>
+    <section class="detail-state"><span class="loading-mark"><ng-icon name="lucideUtensils" aria-hidden="true" /></span><p>Loading restaurant details…</p></section>
   } @else if (failed || !restaurant) {
-    <section class="detail-state"><span class="loading-mark">⌕</span><h1>Restaurant details unavailable</h1><p>This listing may have changed or is temporarily unavailable.</p><button type="button" (click)="load()">Try again</button><a routerLink="/restaurants">Explore restaurants</a></section>
+    <section class="detail-state"><span class="loading-mark"><ng-icon name="lucideSearch" aria-hidden="true" /></span><h1>Restaurant details unavailable</h1><p>This listing may have changed or is temporarily unavailable.</p><button type="button" (click)="load()">Try again</button><a routerLink="/restaurants">Explore restaurants</a></section>
   } @else {
     <section class="detail-hero">
-      <a class="back-link" routerLink="/restaurants">← All restaurants</a>
+      <a class="back-link" routerLink="/restaurants"><ng-icon name="lucideArrowLeft" aria-hidden="true" /> All restaurants</a>
       <div class="detail-identity"><div class="detail-logo">{{ restaurant.name.slice(0, 1) }}</div><div><p class="eyebrow">{{ restaurant.category || 'QATAR RESTAURANT' }}</p><h1>{{ restaurant.name }}</h1><p>{{ restaurant.cuisine.length ? restaurant.cuisine.join(' · ') : 'Explore the menu' }}</p></div></div>
-      <div class="detail-summary"><span>★ {{ restaurant.ratingAverage | number:'1.1-1' }} <small>({{ restaurant.ratingCount }} ratings)</small></span><span>{{ restaurant.address || 'Qatar' }}</span><span>{{ restaurant.availability === 'OPEN' ? 'Open now' : 'Check current availability' }}</span></div>
+      <div class="detail-summary"><span><ng-icon name="lucideStar" aria-hidden="true" /> {{ restaurant.ratingAverage | number:'1.1-1' }} <small>({{ restaurant.ratingCount }} ratings)</small></span><span>{{ restaurant.address || 'Qatar' }}</span><span>{{ restaurant.availability === 'OPEN' ? 'Open now' : 'Check current availability' }}</span></div>
     </section>
     <section class="detail-content">
       <div class="detail-intro"><div><p class="eyebrow dark-eyebrow">ABOUT THIS RESTAURANT</p><h2>Good food, found<br>your way.</h2></div><p>{{ restaurant.description || 'Explore the restaurant menu and current details on KABHI.' }} Restaurant details, menu items, and availability may change; confirm current information with the restaurant.</p></div>
@@ -16,13 +16,14 @@
       @if (items.length) {
         <div class="menu-grid">
           @for (item of items; track item._id) {
-            <article class="menu-item"><div class="menu-item-art"><span>✦</span></div><div class="menu-item-copy"><div><h3>{{ item.name }}</h3><span>{{ item.price | currency:(item.currency || 'QAR'):'code':'1.2-2' }}</span></div><p>{{ item.description || item.category || 'A restaurant menu favourite.' }}</p><small>{{ item.availability === 'AVAILABLE' ? 'Available' : 'Check availability' }}</small></div></article>
+            <article class="menu-item"><div class="menu-item-art"><ng-icon name="lucideUtensils" aria-hidden="true" /></div><div class="menu-item-copy"><div><h3>{{ item.name }}</h3><span>{{ item.price | currency:(item.currency || 'QAR'):'code':'1.2-2' }}</span></div><p>{{ item.description || item.category || 'A restaurant menu favourite.' }}</p><small>{{ item.availability === 'AVAILABLE' ? 'Available' : 'Check availability' }}</small></div></article>
           }
         </div>
       } @else {
         <p class="empty-menu">No menu items are listed right now. Check back for updates from the restaurant.</p>
       }
       <p class="fulfilment-note">Restaurants prepare orders and arrange delivery directly. Check delivery coverage for your address before ordering.</p>
+      <a class="button button-brand" [routerLink]="['/']" [queryParams]="{ restaurantId: restaurant._id }">Order from {{ restaurant.name }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
     </section>
   }
 </main>

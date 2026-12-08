@@ -58,14 +58,14 @@ Legend: ✅ equivalent is present; ⚠ partial or behavior/content differs; ❌ 
 | React artifact / feature | Angular validation |
 |---|---|
 | Homepage `/` | ⚠ Angular homepage and discovery/partner sections exist. Copy/design and behavior differ; React’s rotating showcase, animated counter, full FAQ/contact sections, social links, and interactions are not all represented. |
-| `/marketplace`, `/explore`, `/restaurants` | ⚠ Angular has directory routes. `/marketplace` currently renders the directory, not the former Next base-path homepage. `/explore` does not preserve all original server-rendered search/editorial behavior. |
+| `/marketplace`, `/explore`, `/restaurants` | ⚠ `/marketplace` now serves the Marketplace homepage; `/explore` and `/marketplace/restaurants` retain directory views, while `/restaurants` is the ordering-first listing. Original editorial/search behavior is still simplified. |
 | `/restaurant/:slug`, `/dish/:slug` | ✅ Angular restaurant and dish detail components call the public Node API and build detail metadata/schema. Restaurant route currently resolves through the partner feature module. Live-data behavior still depends on the production API. |
 | `/cuisines`, `/cuisine/:slug`, `/locations`, `/location/:slug` | ⚠ Routes and taxonomy data exist. Editorial copy, popularity links, filtering/sorting, and collection schemas are simplified relative to React. |
 | Generic marketing/SEO pages | ⚠ The listed page slugs have Angular routes/content. Several pages use shorter/reworked copy; privacy and terms are especially abbreviated. |
 | `/blog`, `/blog/:slug` | ⚠ Index and all six articles exist in Angular data. Article sections/bullets are now rendered rather than reading a nonexistent `body` field; metadata/schema exists. Cover imagery/design and full page behavior differ. |
 | `/faq` and FAQ search | ✅ Categorized FAQ UI, FAQ schema, and search call to the Marketplace support endpoint exist. |
 | `/contact` and restaurant lead form | ✅ Angular form and Node `POST /api/public/marketplace-leads` integration exist. No React homepage contact form placement or analytics conversion event is preserved. |
-| Shared header/footer and breadcrumbs | ⚠ Angular equivalents and internal links exist. Mobile navigation behavior, social links, analytics preferences, and some external/ordering links differ. |
+| Shared header/footer and breadcrumbs | ⚠ Angular equivalents and internal links exist. Mobile navigation is now horizontally accessible and ordering navigation is updated; social links and analytics preferences still differ. |
 | Global floating Marketplace support chat | ⚠ Marketplace chat is isolated and works on `/marketplace-chat`, but React’s global floating chat widget has become a dedicated page. |
 | OpenAI prompt, embeddings, knowledge base, context | ✅ Node `marketplace-support` owns the Marketplace prompt/retrieval and separate OpenAI settings; Angular calls dedicated Marketplace chat/search API routes. It is separate from ordering assistant routes/configuration. |
 | Restaurant/dish/listing API data | ⚠ Required listing/detail/statistics endpoints are used. Promotions from the React listing data are not displayed in Angular; API SEO index is used by sitemap generation. |
@@ -79,15 +79,15 @@ Legend: ✅ equivalent is present; ⚠ partial or behavior/content differs; ❌ 
 | Analytics consent and tracking | ❌ No Angular equivalent found for opt-in/opt-out storage, Google Analytics, Clarity, Meta Pixel, SPA page views, lead/outbound events, or manage-preferences control. |
 | React environment configuration | ⚠ Marketplace OpenAI and SMTP settings are represented on the Node side. Analytics/social/search-verification variables are not wired/documented in Angular. |
 | SSR-compatible browser behavior | ⚠ Angular SSR builds and route HTML renders. Full hydration/browser-console and dynamic API-backed SEO checks have not been completed. |
-| Legacy `/marketplace/...` URLs | ❌ No general redirect/alias exists. A request to `/marketplace/restaurants` rendered the not-found page; Next’s old `basePath` prefixed all former routes. Redirects/canonical transition policy must be decided and implemented before removing the old app. |
+| Legacy `/marketplace/...` URLs | ⚠ Known directory/detail routes are retained, and explicit redirects cover blog, cuisine/location details, FAQ, contact, pricing, and selected SEO pages. There is no catch-all alias for every old generic SEO slug, so legacy URL parity is incomplete. |
 
 ### Requested route sample
 
 | Route | Angular result |
 |---|---|
-| `/` | ✅ |
-| `/marketplace` | ✅ directory page |
-| `/restaurants` | ✅ |
+| `/` | ✅ Ordering homepage |
+| `/marketplace` | ✅ Marketplace homepage |
+| `/restaurants` | ✅ Ordering-first restaurant listing |
 | `/restaurant/:slug` | ✅ |
 | `/cuisine/:slug` | ✅ |
 | `/food-delivery-qatar` | ✅ |
@@ -98,6 +98,13 @@ Legend: ✅ equivalent is present; ⚠ partial or behavior/content differs; ❌ 
 | `/faq` | ✅ |
 
 Other tested pages (`/explore`, `/location/doha`, `/food-delivery-qatar`, `/privacy`, `/terms`, and `/marketplace-chat`) also returned rendered Angular responses. A rendered response alone does not prove correct status codes, metadata parity, or live-data completeness.
+
+### Ordering-first routing follow-up
+
+- Customer routes now use `/`, `/search`, `/restaurants`, `/restaurant/:slug`, `/cart`, `/orders`, `/profile`, and `/chat`; the `/app/home`, `/app/search`, `/app/cart`, and `/app/orders` URLs redirect to their root equivalents.
+- The ordering homepage has food-ordering metadata and Organization, WebSite/SearchAction, and WebApplication JSON-LD. Cart, orders, profile, and chat are marked `noindex`; Marketplace pages remain separately indexable.
+- Browser smoke checks confirmed the ordering homepage, `/marketplace`, `/for-restaurants`, `/ai-food-assistant`, `/blog`, and legacy redirects. The Offers navigation updates the URL to `/search?search=Current%20offers` and the canonical to `/search`.
+- Local browser interaction was limited by the unavailable API at `127.0.0.1:3000` (requests returned HTTP 500), leaving the global loading overlay active. This prevented normal pointer-based interaction checks; route verification used direct navigation and event dispatch instead.
 
 ## 3. Build and runtime validation
 

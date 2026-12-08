@@ -1,18 +1,18 @@
 <kahbi-public-header></kahbi-public-header>
 <main class="support-page">
-  <section class="support-intro"><p class="eyebrow"><span>✦</span> A HELPFUL HUMAN-ISH GUIDE</p><h1>Curious about<br><em>KABHI?</em></h1><p>Ask us about the marketplace, restaurant partnerships, AI discovery, or how delivery works.</p><div class="safety-note"><span>◈</span><p><b>Marketplace help, kept separate.</b><br>This guide cannot access or change orders, carts, accounts, or restaurant operations.</p></div></section>
+  <section class="support-intro"><p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> A HELPFUL HUMAN-ISH GUIDE</p><h1>Curious about<br><em>KABHI?</em></h1><p>Ask us about the marketplace, restaurant partnerships, AI discovery, or how delivery works.</p><div class="safety-note"><ng-icon name="lucideCheck" aria-hidden="true" /><p><b>Marketplace help, kept separate.</b><br>This guide cannot access or change orders, carts, accounts, or restaurant operations.</p></div></section>
   <section class="chat-shell" aria-label="KABHI marketplace guide">
-    <header class="chat-header"><span class="chat-logo">✦</span><span><b>KABHI MARKETPLACE GUIDE</b><small>Questions about KABHI? Start here.</small></span><i></i></header>
+    <header class="chat-header"><span class="chat-logo"><ng-icon name="lucideMessageCircle" aria-hidden="true" /></span><span><b>KABHI MARKETPLACE GUIDE</b><small>Questions about KABHI? Start here.</small></span><i></i></header>
     <div class="chat-messages" aria-live="polite">
       @for (message of messages; track $index) {
-        <article class="chat-message" [class.user-message]="message.role === 'user'"><span class="message-avatar">{{ message.role === 'user' ? 'YOU' : '✦' }}</span><div><p>{{ message.content }}</p>@if (message.sources?.length) { <div class="chat-sources"><small>Helpful pages</small>@for (source of message.sources; track source.href + source.title) { <a [routerLink]="source.href">{{ source.title }} ↗</a> }</div> }</div></article>
+        <article class="chat-message" [class.user-message]="message.role === 'user'"><span class="message-avatar">@if (message.role === 'user') { YOU } @else { <ng-icon name="lucideSparkles" aria-hidden="true" /> }</span><div><p>{{ message.content }}</p>@if (message.sources?.length) { <div class="chat-sources"><small>Helpful pages</small>@for (source of message.sources; track source.href + source.title) { <a [routerLink]="source.href">{{ source.title }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a> }</div> }</div></article>
       }
       @if (sending) { <div class="typing"><i></i><i></i><i></i><span>KABHI is thinking…</span></div> }
     </div>
     @if (messages.length === 1) {
-      <div class="suggestions"><p>Try asking</p>@for (suggestion of suggestions; track suggestion) { <button type="button" (click)="ask(suggestion)">{{ suggestion }} <span>↗</span></button> }</div>
+      <div class="suggestions"><p>Try asking</p>@for (suggestion of suggestions; track suggestion) { <button type="button" (click)="ask(suggestion)">{{ suggestion }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></button> }</div>
     }
-    <form class="chat-input" (ngSubmit)="ask()"><label class="sr-only" for="marketplace-question">Ask the KABHI marketplace guide</label><input id="marketplace-question" name="question" [(ngModel)]="prompt" maxlength="1000" placeholder="Ask a question about KABHI…" [disabled]="sending"><button type="submit" [disabled]="sending || !prompt.trim()" aria-label="Send question">↑</button></form>
+    <form class="chat-input" (ngSubmit)="ask()"><label class="sr-only" for="marketplace-question">Ask the KABHI marketplace guide</label><input id="marketplace-question" name="question" [(ngModel)]="prompt" maxlength="1000" placeholder="Ask a question about KABHI…" [disabled]="sending"><button type="submit" [disabled]="sending || !prompt.trim()" aria-label="Send question"><ng-icon name="lucideArrowUpRight" aria-hidden="true" /></button></form>
     @if (error) { <p class="chat-error" role="alert">{{ error }}</p> }
     <p class="chat-disclaimer">General marketplace information only. For order-specific help, use the customer ordering experience.</p>
   </section>

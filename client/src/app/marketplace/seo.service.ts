@@ -10,6 +10,7 @@ export interface SeoMetadata {
   description: string;
   keywords?: string[];
   path: string;
+  robots?: string;
   schema?: unknown | unknown[];
 }
 
@@ -24,7 +25,7 @@ export class MarketplaceSeoService {
     this.title.setTitle(metadata.title);
     this.meta.updateTag({ name: 'description', content: metadata.description });
     this.meta.updateTag({ name: 'keywords', content: (metadata.keywords || []).join(', ') });
-    this.meta.updateTag({ name: 'robots', content: 'index,follow,max-image-preview:large' });
+    this.meta.updateTag({ name: 'robots', content: metadata.robots || 'index,follow,max-image-preview:large' });
     this.meta.updateTag({ property: 'og:type', content: 'website' });
     this.meta.updateTag({ property: 'og:site_name', content: 'KABHI' });
     this.meta.updateTag({ property: 'og:title', content: metadata.title });
@@ -81,7 +82,7 @@ export class MarketplaceSeoService {
       description: 'Discover restaurants, meals, and offers in Qatar with AI-powered food discovery.',
       potentialAction: {
         '@type': 'SearchAction',
-        target: `${SITE_ORIGIN}/restaurants?q={search_term_string}`,
+        target: `${SITE_ORIGIN}/search?search={search_term_string}`,
         'query-input': 'required name=search_term_string'
       }
     };

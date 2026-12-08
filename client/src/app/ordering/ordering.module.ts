@@ -1,17 +1,16 @@
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 
-const orderingComponent = () => import('../app.component').then((module) => module.OrderingAppComponent);
 const routes: Routes = [
-  { path: '', loadComponent: orderingComponent },
-  { path: 'home', loadComponent: orderingComponent },
-  { path: 'search', loadComponent: orderingComponent },
-  { path: 'restaurant/:id', loadComponent: orderingComponent },
-  { path: 'cart', loadComponent: orderingComponent },
-  { path: 'orders', loadComponent: orderingComponent },
-  { path: 'profile', loadComponent: orderingComponent },
-  { path: 'chat', loadComponent: orderingComponent },
-  { path: '**', loadComponent: orderingComponent }
+  { path: '', redirectTo: '/', pathMatch: 'full' },
+  { path: 'home', redirectTo: '/', pathMatch: 'full' },
+  { path: 'search', redirectTo: '/search', pathMatch: 'full' },
+  { path: 'restaurant/:id', redirectTo: '/restaurant/:id', pathMatch: 'full' },
+  { path: 'cart', redirectTo: '/cart', pathMatch: 'full' },
+  { path: 'orders', redirectTo: '/orders', pathMatch: 'full' },
+  { path: 'profile', redirectTo: '/profile', pathMatch: 'full' },
+  { path: 'chat', redirectTo: '/chat', pathMatch: 'full' },
+  { path: '**', redirectTo: '/' }
 ];
 
 @NgModule({

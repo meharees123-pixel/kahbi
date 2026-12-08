@@ -7,9 +7,9 @@
     @if (pageType === 'restaurants') {
       <form class="directory-search" (ngSubmit)="submitSearch()">
         <label class="sr-only" for="restaurant-search">Search restaurants and dishes</label>
-        <span aria-hidden="true">⌕</span>
+        <ng-icon name="lucideSearch" aria-hidden="true" />
         <input id="restaurant-search" name="restaurant-search" [(ngModel)]="search" placeholder="Try a cuisine, dish or craving">
-        <button type="submit">Search <span aria-hidden="true">→</span></button>
+        <button type="submit">Search <ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
       </form>
     }
   </section>
@@ -17,10 +17,11 @@
   @if (pageType === 'cuisines') {
     <section class="directory-content">
       <h2>Explore by cuisine</h2>
+      <kahbi-visualization class="cuisine-universe" kind="universe" description="Cuisine discovery nodes representing Arabic, Indian, Italian, and Asian food." />
       <div class="taxonomy-grid">
         @for (cuisine of cuisinePages; track cuisine.slug) {
           <a class="taxonomy-card" [routerLink]="['/cuisine', cuisine.slug]">
-            <span class="taxonomy-icon">✦</span><h3>{{ cuisine.name }}</h3><p>{{ cuisine.description }}</p><span class="card-link">Discover {{ cuisine.name }} <b>↗</b></span>
+            <span class="taxonomy-icon"><ng-icon name="lucideUtensils" aria-hidden="true" /></span><h3>{{ cuisine.name }}</h3><p>{{ cuisine.description }}</p><span class="card-link">Discover {{ cuisine.name }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></span>
           </a>
         }
       </div>
@@ -34,7 +35,7 @@
       <div class="taxonomy-grid">
         @for (location of locationPages; track location.slug) {
           <a class="taxonomy-card" [routerLink]="['/location', location.slug]">
-            <span class="taxonomy-icon">⌖</span><h3>{{ location.name }}</h3><p>{{ location.description }}</p><span class="card-link">Explore {{ location.name }} <b>↗</b></span>
+            <span class="taxonomy-icon"><ng-icon name="lucideMapPin" aria-hidden="true" /></span><h3>{{ location.name }}</h3><p>{{ location.description }}</p><span class="card-link">Explore {{ location.name }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></span>
           </a>
         }
       </div>
@@ -56,11 +57,11 @@
                 <span class="restaurant-initial">{{ restaurant.name.slice(0, 1) }}</span><span class="restaurant-category">{{ restaurant.category || 'Qatar restaurant' }}</span>
               </a>
               <div class="restaurant-info">
-                <div class="restaurant-name-row"><h3><a [routerLink]="restaurantPath(restaurant)">{{ restaurant.name }}</a></h3><span class="rating">★ {{ restaurant.ratingAverage | number:'1.1-1' }}</span></div>
+                <div class="restaurant-name-row"><h3><a [routerLink]="restaurantPath(restaurant)">{{ restaurant.name }}</a></h3><span class="rating"><ng-icon name="lucideStar" aria-hidden="true" /> {{ restaurant.ratingAverage | number:'1.1-1' }}</span></div>
                 <p>{{ restaurant.cuisine.length ? restaurant.cuisine.join(' · ') : 'Explore the menu' }}</p>
                 <p class="restaurant-address">{{ restaurant.address || 'Qatar' }}</p>
                 <div class="restaurant-meta"><span>{{ restaurant.availability === 'OPEN' ? 'Open now' : 'Check availability' }}</span>@if (restaurant.minOrder !== null && restaurant.minOrder !== undefined) { <span>Min. QAR {{ restaurant.minOrder }}</span> }</div>
-                <a class="card-link" [routerLink]="restaurantPath(restaurant)">View restaurant <b>↗</b></a>
+                <a class="card-link" [routerLink]="restaurantPath(restaurant)">View restaurant <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
               </div>
             </article>
           }

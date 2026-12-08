@@ -4,11 +4,13 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpContext, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { NgIcon } from '@ng-icons/core';
 import { finalize, firstValueFrom, switchMap } from 'rxjs';
 import { LoadingIndicatorService } from './loading-indicator.service';
 import { SKIP_GLOBAL_LOADING } from './loading.interceptor';
 import { FirebasePhoneAuthService } from './firebase-phone-auth.service';
 import { FoodCardComponent } from './food-card.component';
+import { MarketplaceSeoService } from './marketplace/seo.service';
 import { isOrderStatusEvent, type NotificationEvent, type OrderStatusEvent } from './notification-events.mjs';
 
 declare global {
@@ -608,7 +610,7 @@ type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 @Component({
   selector: 'kahbi-ordering-app',
   standalone: true,
-  imports: [CommonModule, FormsModule, FoodCardComponent],
+  imports: [CommonModule, FormsModule, NgIcon, FoodCardComponent],
   templateUrl: './app.component.html'
 })
 export class AppComponent implements OnInit, OnDestroy {
@@ -798,30 +800,30 @@ export class AppComponent implements OnInit, OnDestroy {
   private pendingOrderFingerprint = '';
   private pendingOrderIdempotencyKey = '';
   readonly adminWorkspaceNavigation: { label: string; section: AdminWorkspaceSection; icon: string }[] = [
-    { label: 'Dashboard', section: 'dashboard', icon: 'OV' },
-    { label: 'Restaurants', section: 'restaurants', icon: 'RS' },
-    { label: 'Customers', section: 'customers', icon: 'CU' },
-    { label: 'Orders', section: 'orders', icon: 'OR' },
-    { label: 'Marketing', section: 'marketing', icon: 'MK' },
-    { label: 'Homepage banners', section: 'banners', icon: 'BN' },
-    { label: 'AI Menu Studio', section: 'ai-menu-studio', icon: 'AI' },
-    { label: 'AI Center', section: 'ai-center', icon: 'AC' },
-    { label: 'Communications', section: 'communications', icon: 'CM' },
-    { label: 'Finance', section: 'finance', icon: 'FI' },
-    { label: 'Analytics', section: 'analytics', icon: 'AN' },
-    { label: 'Reports', section: 'reports', icon: 'RP' },
-    { label: 'Audit Center', section: 'audit', icon: 'AU' },
-    { label: 'Settings', section: 'settings', icon: 'ST' }
+    { label: 'Dashboard', section: 'dashboard', icon: 'lucideLayoutDashboard' },
+    { label: 'Restaurants', section: 'restaurants', icon: 'lucideUtensils' },
+    { label: 'Customers', section: 'customers', icon: 'lucideUsers' },
+    { label: 'Orders', section: 'orders', icon: 'lucideReceiptText' },
+    { label: 'Marketing', section: 'marketing', icon: 'lucideMegaphone' },
+    { label: 'Homepage banners', section: 'banners', icon: 'lucidePanelsTopLeft' },
+    { label: 'AI Menu Studio', section: 'ai-menu-studio', icon: 'lucideSparkles' },
+    { label: 'AI Center', section: 'ai-center', icon: 'lucideBrainCircuit' },
+    { label: 'Communications', section: 'communications', icon: 'lucideMessagesSquare' },
+    { label: 'Finance', section: 'finance', icon: 'lucideWalletCards' },
+    { label: 'Analytics', section: 'analytics', icon: 'lucideChartNoAxesCombined' },
+    { label: 'Reports', section: 'reports', icon: 'lucideFileChartColumn' },
+    { label: 'Audit Center', section: 'audit', icon: 'lucideShieldCheck' },
+    { label: 'Settings', section: 'settings', icon: 'lucideSettings' }
   ];
   readonly restaurantWorkspaceNavigation: { label: string; section: RestaurantWorkspaceSection; icon: string }[] = [
-    { label: 'Dashboard', section: 'dashboard', icon: 'OV' },
-    { label: 'Orders', section: 'orders', icon: 'OR' },
-    { label: 'Menu', section: 'menu', icon: 'MN' },
-    { label: 'AI Menu Studio', section: 'ai-menu', icon: 'AI' },
-    { label: 'AI Center', section: 'ai-center', icon: 'AC' },
-    { label: 'Analytics', section: 'analytics', icon: 'AN' },
-    { label: 'Finance', section: 'finance', icon: 'FI' },
-    { label: 'Settings', section: 'settings', icon: 'ST' }
+    { label: 'Dashboard', section: 'dashboard', icon: 'lucideLayoutDashboard' },
+    { label: 'Orders', section: 'orders', icon: 'lucideReceiptText' },
+    { label: 'Menu', section: 'menu', icon: 'lucideUtensils' },
+    { label: 'AI Menu Studio', section: 'ai-menu', icon: 'lucideSparkles' },
+    { label: 'AI Center', section: 'ai-center', icon: 'lucideBrainCircuit' },
+    { label: 'Analytics', section: 'analytics', icon: 'lucideChartNoAxesCombined' },
+    { label: 'Finance', section: 'finance', icon: 'lucideWalletCards' },
+    { label: 'Settings', section: 'settings', icon: 'lucideSettings' }
   ];
   authModalOpen = false;
   authModalView: 'login' | 'signup' = 'login';
@@ -1174,7 +1176,8 @@ export class AppComponent implements OnInit, OnDestroy {
     private readonly http: HttpClient,
     private readonly changeDetector: ChangeDetectorRef,
     readonly loadingIndicator: LoadingIndicatorService,
-    private readonly firebasePhoneAuth: FirebasePhoneAuthService
+    private readonly firebasePhoneAuth: FirebasePhoneAuthService,
+    private readonly seo: MarketplaceSeoService
   ) {}
 
   get error(): string {
@@ -2183,10 +2186,12 @@ export class AppComponent implements OnInit, OnDestroy {
   private loadRoleLanding(): void {
     this.authModalOpen = false;
     if (this.user?.role === 'CUSTOMER') {
-      if (window.location.pathname.startsWith('/app/')) {
+      const customerRoutes = ['/', '/search', '/restaurants', '/cart', '/orders', '/profile', '/chat'];
+      if (window.location.pathname.startsWith('/app/') || customerRoutes.includes(window.location.pathname)) {
         this.applyLocationRoute();
       } else {
-        window.history.replaceState(null, '', '/app/home');
+        window.history.replaceState(null, '', '/');
+        this.updateOrderingSeo('/');
         this.view = 'home';
       }
       this.loadFeedbackOrders(false);
@@ -2203,7 +2208,8 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!this.adminSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/admin/dashboard');
       this.loadAdmin();
     } else {
-      window.history.replaceState(null, '', '/app/home');
+      window.history.replaceState(null, '', '/');
+      this.updateOrderingSeo('/');
       this.view = 'home';
       this.loadRestaurants();
     }
@@ -2295,6 +2301,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.authModalOpen = false;
     if (window.location.pathname.startsWith('/login/')) {
       window.history.replaceState(null, '', '/');
+      this.updateOrderingSeo('/');
     }
   }
 
@@ -2329,7 +2336,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.authModalOpen = false;
     if (this.user) {
       if (this.user.role === 'CUSTOMER') {
-        window.history.pushState(null, '', '/app/home');
+        window.history.pushState(null, '', '/');
+        this.updateOrderingSeo('/');
         this.view = 'home';
         this.loadRestaurants();
       } else {
@@ -2340,14 +2348,39 @@ export class AppComponent implements OnInit, OnDestroy {
     this.loginPortal = 'CUSTOMER';
     this.signupRestaurant = false;
     this.view = 'home';
-    window.history.pushState(null, '', '/app/home');
+    window.history.pushState(null, '', '/');
+    this.updateOrderingSeo('/');
     this.feedbackBannerDismissed = false;
     this.loadRestaurants();
   }
 
-  focusRestaurantSearch(): void {
-    this.navigateHome();
+  navigateRestaurants(): void {
+    this.view = 'home';
+    this.search = '';
+    window.history.pushState(null, '', '/restaurants');
+    this.updateOrderingSeo('/restaurants');
+    this.loadRestaurants();
+    window.setTimeout(() => document.getElementById('restaurant-grid')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  }
+
+  navigateOffers(): void {
+    this.view = 'home';
+    this.search = 'Current offers';
+    window.history.pushState(null, '', '/search?search=Current%20offers');
+    this.updateOrderingSeo('/search');
+    this.searchRestaurants();
+  }
+
+  navigateSearch(): void {
+    this.view = 'home';
+    window.history.pushState(null, '', '/search');
+    this.updateOrderingSeo('/search');
+    this.loadRestaurants();
     window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
+  }
+
+  focusRestaurantSearch(): void {
+    this.navigateSearch();
   }
 
   private loadFeedbackOrders(redirectToOrders: boolean): void {
@@ -2404,30 +2437,85 @@ export class AppComponent implements OnInit, OnDestroy {
     this.feedbackModalOrder = null;
   }
 
+  private updateOrderingSeo(route: string): void {
+    const orderingSeo = {
+      '/': {
+        title: 'Order Food in Qatar | KABHI',
+        description: "Order food from Qatar restaurants with KABHI. Search restaurants, browse cuisines, discover offers, and get AI-powered food recommendations.",
+        keywords: ['order food Qatar', 'restaurants Qatar', 'food delivery Qatar']
+      },
+      '/search': {
+        title: 'Search Restaurants and Food in Qatar | KABHI',
+        description: 'Search Qatar restaurants, dishes, cuisines, and current offers with KABHI AI food discovery.',
+        keywords: ['restaurant search Qatar', 'food search Qatar', 'restaurant offers Qatar']
+      },
+      '/restaurants': {
+        title: 'Restaurants in Qatar | KABHI',
+        description: 'Browse participating restaurants across Qatar, explore cuisines, and find your next meal with KABHI.',
+        keywords: ['restaurants Qatar', 'Qatar restaurant listing', 'order from restaurants']
+      },
+      '/cart': { title: 'Your Cart | KABHI', description: 'Review your KABHI food order and checkout details.', keywords: [], robots: 'noindex,nofollow' },
+      '/orders': { title: 'Your Orders | KABHI', description: 'Review and track your KABHI food orders.', keywords: [], robots: 'noindex,nofollow' },
+      '/profile': { title: 'Your Profile | KABHI', description: 'Manage your KABHI customer profile and delivery addresses.', keywords: [], robots: 'noindex,nofollow' },
+      '/chat': { title: 'AI Food Assistant | KABHI', description: 'Find food and restaurants in Qatar with the KABHI AI food assistant.', keywords: ['AI food assistant Qatar', 'food recommendations Qatar'], robots: 'noindex,nofollow' }
+    }[route];
+    if (orderingSeo) {
+      this.seo.update({
+        ...orderingSeo,
+        path: route === '/' ? '' : route.slice(1),
+        schema: route === '/' ? [
+          this.seo.organizationSchema(),
+          this.seo.websiteSchema(),
+          this.seo.webApplicationSchema()
+        ] : undefined
+      });
+    }
+  }
+
   private applyLocationRoute(): void {
     const route = window.location.pathname.replace(/\/+$/, '') || '/';
     this.authModalOpen = false;
-    if (route === '/app' || route === '/app/home' || route === '/app/search') {
+    this.updateOrderingSeo(route);
+    if (route === '/' || route === '/search' || route === '/restaurants' ||
+        route === '/app' || route === '/app/home' || route === '/app/search') {
       this.view = 'home';
+      const queryParams = new URLSearchParams(window.location.search);
+      const restaurantId = queryParams.get('restaurantId') || '';
+      if (/^[a-f\d]{24}$/i.test(restaurantId)) {
+        this.openRestaurantById(restaurantId);
+        return;
+      }
+      const searchQuery = queryParams.get('search') || queryParams.get('q') || '';
+      if (searchQuery) this.search = searchQuery;
       this.loadRestaurants();
-      if (route === '/app/search') window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
+      if (searchQuery) window.setTimeout(() => this.searchRestaurants(), 0);
+      else if (route === '/search' || route === '/app/search') {
+        window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
+      } else if (route === '/restaurants') {
+        window.setTimeout(() => document.getElementById('restaurant-grid')?.scrollIntoView({ behavior: 'smooth' }), 0);
+      }
       return;
     }
-    if (route === '/app/cart') {
+    if (route === '/cart' || route === '/app/cart') {
       this.view = 'cart';
       if (this.isCustomer) this.openCart();
       return;
     }
-    if (route === '/app/orders') {
-      this.loadMyOrders();
+    if (route === '/orders' || route === '/app/orders') {
+      if (this.isCustomer) this.loadMyOrders();
+      else this.openLogin('CUSTOMER');
       return;
     }
-    if (route === '/app/profile') {
+    if (route === '/profile' || route === '/app/profile') {
+      if (!this.isCustomer) {
+        this.openLogin('CUSTOMER');
+        return;
+      }
       this.view = 'customerAddresses';
       this.loadCustomerAddresses();
       return;
     }
-    if (route === '/app/chat') {
+    if (route === '/chat' || route === '/app/chat') {
       this.view = 'home';
       this.aiAssistantOpen = true;
       return;
@@ -2435,6 +2523,11 @@ export class AppComponent implements OnInit, OnDestroy {
     const appRestaurant = route.match(/^\/app\/restaurant\/([a-f\d]{24})$/i);
     if (appRestaurant) {
       this.openRestaurantById(appRestaurant[1]);
+      return;
+    }
+    const customerRestaurant = route.match(/^\/restaurant\/(?:[^/]+-)?([a-f\d]{24})$/i);
+    if (customerRestaurant) {
+      this.openRestaurantById(customerRestaurant[1]);
       return;
     }
     const adminSection = this.adminSectionForPath(route);
@@ -2489,13 +2582,52 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  private updateRestaurantOrderingSeo(restaurant: Restaurant): void {
+    const slug = this.restaurantSlug(restaurant);
+    const path = `restaurant/${slug}`;
+    this.seo.update({
+      title: `${restaurant.name} Restaurant in Qatar | KABHI`,
+      description: `Explore ${restaurant.name} on KABHI. Browse ${restaurant.cuisine.join(', ') || 'restaurant'} food and current menu listings in Qatar.`.slice(0, 160),
+      keywords: [restaurant.name, `${restaurant.name} restaurant Qatar`, ...restaurant.cuisine.map((cuisine) => `${cuisine} food Qatar`)],
+      path,
+      schema: {
+        '@context': 'https://schema.org',
+        '@type': 'Restaurant',
+        name: restaurant.name,
+        url: this.seo.canonicalUrl(path),
+        description: restaurant.description || undefined,
+        servesCuisine: restaurant.cuisine.length ? restaurant.cuisine : undefined,
+        address: restaurant.address ? {
+          '@type': 'PostalAddress',
+          streetAddress: restaurant.address,
+          addressCountry: 'QA'
+        } : undefined,
+        hasMenu: this.menu.length ? {
+          '@type': 'Menu',
+          hasMenuItem: this.menu.slice(0, 12).map((item) => ({
+            '@type': 'MenuItem',
+            name: item.name,
+            description: item.description || undefined,
+            offers: { '@type': 'Offer', price: item.price, priceCurrency: item.currency || 'QAR' }
+          }))
+        } : undefined
+      }
+    });
+  }
+
+  private restaurantSlug(restaurant: Restaurant): string {
+    const name = restaurant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'restaurant';
+    return `${name}-${restaurant._id}`;
+  }
+
   private openRestaurantById(id: string): void {
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${encodeURIComponent(id)}/menu`).subscribe({
       next: ({ restaurant, items }) => {
         this.selectedRestaurant = this.withRestaurantImage(restaurant);
         this.menu = items;
         this.view = 'restaurant';
-        window.history.replaceState(null, '', `/app/restaurant/${id}`);
+        window.history.replaceState(null, '', `/restaurant/${this.restaurantSlug(this.selectedRestaurant)}`);
+        this.updateRestaurantOrderingSeo(this.selectedRestaurant);
         this.changeDetector.markForCheck();
       },
       error: (error) => this.showError(error)
@@ -2540,6 +2672,12 @@ export class AppComponent implements OnInit, OnDestroy {
   searchRestaurants(): void {
     if (this.aiSearchLoading) return;
     const query = this.search.trim();
+    if (query && window.location.pathname !== '/search') {
+      window.history.pushState(null, '', `/search?search=${encodeURIComponent(query)}`);
+    } else if (query && new URLSearchParams(window.location.search).get('search') !== query) {
+      window.history.replaceState(null, '', `/search?search=${encodeURIComponent(query)}`);
+    }
+    if (query) this.updateOrderingSeo('/search');
     if (this.searchSuggestionTimer) window.clearTimeout(this.searchSuggestionTimer);
     this.searchSuggestionRequest += 1;
     this.searchSuggestions = [];
@@ -2820,6 +2958,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   openFoodAssistant(): void {
     this.aiAssistantOpen = true;
+    if (window.location.pathname !== '/chat') window.history.pushState(null, '', '/chat');
+    this.updateOrderingSeo('/chat');
   }
 
   trackOrderFromAssistant(): void {
@@ -3708,7 +3848,8 @@ export class AppComponent implements OnInit, OnDestroy {
           this.persistCart();
         }
         this.view = 'restaurant';
-        window.history.pushState(null, '', `/app/restaurant/${data.restaurant._id}`);
+        window.history.pushState(null, '', `/restaurant/${this.restaurantSlug(this.selectedRestaurant)}`);
+        this.updateRestaurantOrderingSeo(this.selectedRestaurant);
         this.error = '';
         if (addMenuItemId) {
           const item = data.items.find((menuItem) => menuItem._id === addMenuItemId);
@@ -3983,7 +4124,8 @@ export class AppComponent implements OnInit, OnDestroy {
       this.firebasePhoneAuth.clearFlow('customer-login');
     }
     this.view = 'cart';
-    window.history.pushState(null, '', '/app/cart');
+    window.history.pushState(null, '', '/cart');
+    this.updateOrderingSeo('/cart');
     this.error = '';
     const prepareCart = () => {
       const methods = this.selectedRestaurant?.paymentMethods?.length
@@ -4006,6 +4148,8 @@ export class AppComponent implements OnInit, OnDestroy {
   returnToMenu(): void {
     if (this.selectedRestaurant) {
       this.view = 'restaurant';
+      window.history.pushState(null, '', `/restaurant/${this.restaurantSlug(this.selectedRestaurant)}`);
+      this.updateRestaurantOrderingSeo(this.selectedRestaurant);
       return;
     }
     this.view = 'home';
@@ -4784,12 +4928,18 @@ export class AppComponent implements OnInit, OnDestroy {
     this.firebasePhoneAuth.clearFlow('customer-login');
     this.firebasePhoneAuth.clearFlow('customer-order');
     window.history.replaceState(null, '', '/');
+    this.updateOrderingSeo('/');
     this.loadRestaurants();
     this.notice = 'You have been signed out.';
   }
 
   loadMyOrders(): void {
-    window.history.pushState(null, '', '/app/orders');
+    if (!this.isCustomer) {
+      this.openLogin('CUSTOMER');
+      return;
+    }
+    window.history.pushState(null, '', '/orders');
+    this.updateOrderingSeo('/orders');
     this.loadFeedbackOrders(true);
   }
 

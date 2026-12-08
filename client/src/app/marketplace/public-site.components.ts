@@ -1,23 +1,25 @@
 import { Component } from '@angular/core';
+import { NgIcon } from '@ng-icons/core';
 import { RouterLink } from '@angular/router';
 
 @Component({
   selector: 'kahbi-public-header',
   standalone: true,
-  imports: [RouterLink],
+  imports: [NgIcon, RouterLink],
   template: `
     <header class="public-header">
       <a class="brand-mark" routerLink="/" aria-label="KABHI home"><span>k</span><b>KABHI</b></a>
       <nav aria-label="Main navigation">
         <a routerLink="/restaurants">Restaurants</a>
-        <a routerLink="/ai-food-assistant">AI food</a>
-        <a routerLink="/for-restaurants">For restaurants</a>
-        <a routerLink="/pricing">Pricing</a>
-        <a routerLink="/blog">Journal</a>
+        <a routerLink="/search" [queryParams]="{ search: 'Current offers' }">Offers</a>
+        <a routerLink="/chat">AI Search</a>
+        <a routerLink="/marketplace">For Restaurants</a>
+        <a routerLink="/blog">Blog</a>
+        <a routerLink="/contact">Support</a>
+        <a routerLink="/login/customer">Sign In</a>
       </nav>
       <div class="header-actions">
-        <a class="order-link" routerLink="/app/home">Order food <span aria-hidden="true">↗</span></a>
-        <a class="button button-dark" routerLink="/for-restaurants">Join KABHI</a>
+        <a class="button button-brand" routerLink="/">Order Food <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
       </div>
     </header>
   `,

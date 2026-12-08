@@ -2,15 +2,17 @@ import { Component, OnInit, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { NgIcon } from '@ng-icons/core';
 import { PublicRestaurant, MarketplaceApiService } from './marketplace-api.service';
 import { MarketplaceSeoService } from './seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from './public-site.components';
 import { cuisinePages, locationPages } from './public-content';
+import { KabhiVisualizationComponent } from '../shared/kabhi-visualization.component';
 
 @Component({
   selector: 'kahbi-restaurant-directory',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [DecimalPipe, FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './restaurant-directory.component.html',
   styleUrl: './restaurant-directory.component.css'
 })

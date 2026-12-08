@@ -1,5 +1,6 @@
 import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { Component, OnInit, inject } from '@angular/core';
+import { NgIcon } from '@ng-icons/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { RestaurantDetail, MarketplaceApiService, PublicMenuItem, PublicRestaurant } from './marketplace-api.service';
 import { MarketplaceSeoService } from './seo.service';
@@ -8,7 +9,7 @@ import { PublicFooterComponent, PublicHeaderComponent } from './public-site.comp
 @Component({
   selector: 'kahbi-restaurant-detail',
   standalone: true,
-  imports: [CurrencyPipe, DecimalPipe, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [CurrencyPipe, DecimalPipe, NgIcon, RouterLink, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './restaurant-detail.component.html',
   styleUrl: './restaurant-detail.component.css'
 })

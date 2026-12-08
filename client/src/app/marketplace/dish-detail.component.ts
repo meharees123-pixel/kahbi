@@ -17,7 +17,7 @@ import { PublicFooterComponent, PublicHeaderComponent } from './public-site.comp
         <h1>{{ detail?.item?.name || 'Menu item listing' }}</h1>
         <p>{{ detail ? detail.item.description || 'Review the restaurant listing for current menu and availability details.' : 'Menu item details are temporarily unavailable.' }}</p>
         @if (detail) {
-          <a class="button button-brand" routerLink="/app/home">Continue to ordering <span aria-hidden="true">↗</span></a>
+          <a class="button button-brand" routerLink="/">Continue to ordering <span aria-hidden="true">↗</span></a>
         }
       </section>
       <section class="detail-content">
@@ -40,7 +40,7 @@ import { PublicFooterComponent, PublicHeaderComponent } from './public-site.comp
             @if (detail.item.description) { <p>{{ detail.item.description }}</p> }
             <p>Listed price: <strong>{{ detail.item.currency || 'QAR' }} {{ listedPrice() | number:'1.2-2' }}</strong>. Prices and availability are managed by the restaurant and may change.</p>
             <p>For current menu details, visit <a [routerLink]="restaurantPath()">{{ detail.restaurant.name }}</a>. Restaurants handle preparation and delivery directly.</p>
-            <a class="button button-brand" routerLink="/app/home">Continue to ordering <span aria-hidden="true">↗</span></a>
+            <a class="button button-brand" routerLink="/">Continue to ordering <span aria-hidden="true">↗</span></a>
           </article>
           <section class="dish-faq">
             <h2>Menu item FAQs</h2>
