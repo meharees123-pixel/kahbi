@@ -1,295 +1,87 @@
 :root {
-  --brand: #8A1538;
-  --brand-hover: #6E102C;
+  --k-ink: #111827;
+  --k-muted: #64748b;
+  --k-paper: #fff;
+  --k-canvas: #f8f9fb;
+  --k-plum: #511c3c;
+  --k-brand: #8a1538;
+  --k-brand-hover: #6e102c;
+  --k-gold: #e9c56b;
+  --k-gold-soft: #fbf5e4;
+  --k-line: #e5e7eb;
+  --k-glass: rgb(17 24 39 / 72%);
+  --k-gradient: linear-gradient(120deg, #f1d78f, #e9c56b 52%, #d7ad64);
+  --k-hero-gradient:
+    linear-gradient(90deg, rgb(17 24 39 / 88%) 0%, rgb(17 24 39 / 66%) 55%, rgb(17 24 39 / 36%) 100%),
+    url("/assets/banners/qatars-local-table.webp");
+  --k-font: "DM Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --k-type-display: clamp(2.5rem, 6vw, 5rem);
+  --k-type-h1: clamp(2.25rem, 5vw, 4.5rem);
+  --k-type-h2: clamp(1.75rem, 3.5vw, 3.25rem);
+  --k-radius-sm: 0.625rem;
+  --k-radius-md: 0.875rem;
+  --k-radius-lg: 1.125rem;
+  --k-radius-xl: 1.5rem;
+  --k-radius-pill: 999px;
+  --k-shadow-card: 0 12px 35px rgb(17 24 39 / 7%);
+  --k-shadow-float: 0 24px 60px rgb(17 24 39 / 15%);
+  --k-ease: cubic-bezier(.2, .75, .25, 1);
+  --k-duration-fast: 180ms;
+  --k-duration-base: 320ms;
+  --k-container: 1240px;
+
+  --brand: var(--k-brand);
+  --brand-hover: var(--k-brand-hover);
   --brand-dark: #111827;
-  --premium-dark: #111827;
-  --brand-soft: #F7EDF1;
-  --brand-border: #E7CDD6;
-  --accent-ai: linear-gradient(120deg, #8A1538 0%, #6E102C 100%);
-  --font-sans: Inter, "DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --type-display: clamp(2.75rem, 6.4vw, 5.5rem);
-  --type-h1: clamp(2.25rem, 4.5vw, 4rem);
-  --type-h2: clamp(1.75rem, 3.2vw, 2.75rem);
+  --premium-dark: var(--k-plum);
+  --brand-soft: #f7edf1;
+  --brand-border: #e7cdd6;
+  --accent-ai: var(--k-gradient);
+  --font-sans: var(--k-font);
+  --type-display: var(--k-type-display);
+  --type-h1: var(--k-type-h1);
+  --type-h2: var(--k-type-h2);
   --type-h3: clamp(1.125rem, 1.8vw, 1.5rem);
   --type-body: 1rem;
   --type-caption: .8125rem;
-  --space-1: .25rem;
-  --space-2: .5rem;
-  --space-3: .75rem;
-  --space-4: 1rem;
-  --space-6: 1.5rem;
-  --space-8: 2rem;
-  --space-12: 3rem;
-  --radius-sm: .5rem;
-  --radius-md: .75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.5rem;
-  --radius-pill: 999px;
-  --shadow-card: 0 10px 32px rgb(17 24 39 / 7%);
-  --shadow-float: 0 22px 64px rgb(17 24 39 / 14%);
-  --ease-premium: cubic-bezier(.2, .75, .25, 1);
+  --radius-sm: var(--k-radius-sm);
+  --radius-md: var(--k-radius-md);
+  --radius-lg: var(--k-radius-lg);
+  --radius-xl: var(--k-radius-xl);
+  --radius-pill: var(--k-radius-pill);
+  --shadow-card: var(--k-shadow-card);
+  --shadow-float: var(--k-shadow-float);
+  --ease-premium: var(--k-ease);
 }
 
-:root[data-theme="dark"] {
-  --brand-soft: #3D2631;
-  --brand-border: #573643;
-  --cream: #111827;
-  --paper: #1F2937;
-  --surface-raised: #273449;
-  --ink: #F9FAFB;
-  --muted: #AEB8C7;
-  --line: #374151;
-  --shadow-card: 0 10px 32px rgb(0 0 0 / 24%);
-  --shadow-float: 0 22px 64px rgb(0 0 0 / 36%);
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 92px;
 }
 
-.app-shell {
-  --accent: var(--brand);
-  --gold: #E8A6B8;
-  --lime: #E8A6B8;
+body,
+button,
+input,
+select,
+textarea {
+  font-family: var(--k-font);
 }
 
-.app-shell .button-accent {
-  color: #fff;
-  background: var(--accent-ai);
-  box-shadow: 0 10px 26px rgb(138 21 56 / 18%);
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
 }
 
-.app-shell .button-accent:hover:not(:disabled) {
-  background: var(--brand-hover);
-  box-shadow: 0 14px 34px rgb(138 21 56 / 26%);
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--k-gold);
+  outline-offset: 3px;
 }
 
-.app-shell .hero {
-  background-image:
-    radial-gradient(ellipse at 78% 24%, rgb(138 21 56 / 16%), transparent 34%),
-    radial-gradient(ellipse at 64% 92%, rgb(138 21 56 / 8%), transparent 36%),
-    linear-gradient(112deg, #fff 0%, #fffdfd 54%, #f7edf1 100%);
-}
-
-.app-shell .location-dot {
-  background: var(--brand);
-  box-shadow: 0 0 0 4px rgb(138 21 56 / 12%);
-}
-
-.app-shell .home-hero .eyebrow,
-.app-shell .marketing-slide-eyebrow {
-  border-color: rgb(232 166 184 / 60%);
-  color: #f6dce4;
-}
-
-.app-shell .home-hero h1 em {
-  color: #E8A6B8;
-}
-
-.app-shell .home-hero .location-dot {
-  background: #E8A6B8;
-}
-
-.app-shell .home-hero .location-line .text-button:hover {
-  border-color: #E8A6B8;
-  color: #f6dce4;
-}
-
-.app-shell .home-hero .search-box {
-  border-color: rgb(232 166 184 / 85%);
-}
-
-.app-shell .marketing-slide-cta {
-  border-color: rgb(232 166 184 / 65%);
-  color: #fff;
-  background: var(--accent-ai);
-}
-
-.app-shell .marketing-slide-cta:hover {
-  background: var(--brand-hover);
-}
-
-:root[data-theme="dark"] .app-shell .home-hero {
-  background-color: #111827;
-}
-
-:root[data-theme="dark"] .app-shell .hero {
-  color: var(--ink);
-  background-image:
-    radial-gradient(ellipse at 78% 24%, rgb(138 21 56 / 30%), transparent 38%),
-    linear-gradient(112deg, #111827 0%, #1f2937 100%);
-}
-
-html { scroll-behavior: smooth; }
-body { font-family: var(--font-sans); }
-button, input, textarea, select { font-family: var(--font-sans); }
-ng-icon { display: inline-flex; width: 1em; height: 1em; flex: 0 0 auto; vertical-align: -.125em; }
-ng-icon svg { display: block; width: 100%; height: 100%; }
-.star-row button.active { color: var(--brand); }
-.star-row button.active ng-icon svg { fill: currentColor; }
-
-.public-header,
-.public-footer,
-kahbi-marketplace-home,
-kahbi-seo-page,
-kahbi-blog-page,
-kahbi-restaurant-directory,
-kahbi-restaurant-detail,
-kahbi-marketplace-chat {
-  font-family: var(--font-sans);
-}
-
-.public-header .button-brand,
-.button-brand {
-  background: var(--accent-ai);
-  box-shadow: 0 10px 26px rgb(138 21 56 / 22%);
-}
-
-.public-header .button-brand:hover,
-.button-brand:hover {
-  box-shadow: 0 14px 34px rgb(138 21 56 / 30%);
-}
-
-.public-header nav a,
-.footer-main a,
-.footer-bottom a,
-.text-link,
-.read-link,
-.card-link,
-.article-related a,
-.related-links a {
-  transition: color .18s var(--ease-premium), border-color .18s var(--ease-premium), transform .18s var(--ease-premium);
-}
-
-.taxonomy-card,
-.restaurant-card,
-.article-card,
-.lead-form,
-.faq-search,
-.related-grid a {
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  transition: transform .22s var(--ease-premium), box-shadow .22s var(--ease-premium), border-color .22s var(--ease-premium);
-}
-
-.taxonomy-card:hover,
-.restaurant-card:hover,
-.article-card:hover,
-.related-grid a:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-float);
-}
-
-kahbi-marketplace-home .home-page,
-kahbi-seo-page .seo-page,
-kahbi-blog-page .journal,
-kahbi-restaurant-directory .directory,
-kahbi-restaurant-detail .restaurant-detail,
-kahbi-marketplace-chat .support-page {
-  font-family: var(--font-sans);
-}
-
-kahbi-marketplace-home .hero,
-kahbi-seo-page .seo-hero,
-kahbi-blog-page .journal-hero,
-kahbi-restaurant-directory .directory-hero {
-  background-color: var(--brand-dark);
-  background-image:
-    radial-gradient(ellipse at 78% 18%, rgb(138 21 56 / 30%), transparent 40%),
-    linear-gradient(135deg, #111827 0%, #1a1b22 70%, #251720 100%);
-}
-
-kahbi-marketplace-home .hero .eyebrow,
-kahbi-seo-page .seo-hero .eyebrow,
-kahbi-blog-page .journal-hero .eyebrow,
-kahbi-restaurant-directory .directory-hero .eyebrow {
-  color: #e8a4b7;
-}
-
-kahbi-marketplace-home .hero h1,
-kahbi-marketplace-home .section-heading h2,
-kahbi-marketplace-home .cap-heading h2,
-kahbi-marketplace-home .how-intro h2,
-kahbi-seo-page .seo-hero h1,
-kahbi-blog-page .journal-hero h1,
-kahbi-restaurant-directory .directory-hero h1 {
-  font-family: var(--font-sans);
-  letter-spacing: -.055em;
-}
-
-kahbi-marketplace-home h1 em,
-kahbi-marketplace-home h2 em,
-kahbi-blog-page .journal-hero h1 em {
-  background: linear-gradient(110deg, #f1bdca, #c96a88 58%, #8A1538);
-  background-clip: text;
-  color: transparent;
-  font-family: var(--font-sans);
-  font-style: normal;
-  font-weight: 650;
-}
-
-kahbi-marketplace-home .button,
-kahbi-seo-page .button,
-kahbi-public-header .button {
-  border-radius: var(--radius-md);
-  transition: transform .18s var(--ease-premium), box-shadow .18s var(--ease-premium), background-color .18s var(--ease-premium);
-}
-
-kahbi-marketplace-home .button:hover,
-kahbi-seo-page .button:hover,
-kahbi-public-header .button:hover {
-  transform: translateY(-2px);
-}
-
-kahbi-marketplace-home .feature-card,
-kahbi-marketplace-home .audience-card,
-kahbi-marketplace-home .cta-band {
-  border-radius: var(--radius-xl);
-}
-
-kahbi-marketplace-home .feature-card:hover {
-  border-color: rgb(138 21 56 / 45%);
-}
-
-kahbi-marketplace-home .feature-icon,
-kahbi-marketplace-home .step-icon,
-kahbi-restaurant-directory .taxonomy-icon {
-  color: var(--brand);
-  border-color: rgb(138 21 56 / 20%);
-  background: var(--brand-soft);
-}
-
-kahbi-marketplace-home .restaurant-card,
-kahbi-marketplace-home .how-section,
-kahbi-marketplace-home .capabilities,
-kahbi-marketplace-home .restaurant-card .audience-card {
-  --brand: #8A1538;
-}
-
-kahbi-seo-page .lead-form,
-kahbi-seo-page .faq-search,
-kahbi-seo-page .related-grid a,
-kahbi-blog-page .article-card,
-kahbi-restaurant-directory .taxonomy-card,
-kahbi-restaurant-directory .restaurant-card {
-  border-color: var(--brand-border);
-}
-
-kahbi-restaurant-directory .restaurant-art,
-kahbi-blog-page .article-art,
-kahbi-blog-page .article-cover {
-  background-color: var(--brand);
-  background-image:
-    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 28%), transparent 32%),
-    linear-gradient(140deg, #6E102C, #8A1538 58%, #b34c6b);
-}
-
-kahbi-restaurant-directory .restaurant-card:nth-child(3n) .restaurant-art,
-kahbi-restaurant-directory .restaurant-card:nth-child(3n + 2) .restaurant-art,
-kahbi-blog-page .article-card:nth-child(4n + 2) .article-art,
-kahbi-blog-page .article-card:nth-child(4n + 3) .article-art {
-  background-image:
-    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 22%), transparent 32%),
-    linear-gradient(140deg, #6E102C, #8A1538 58%, #b34c6b);
-}
-
-.lucide-icon,
 ng-icon {
   display: inline-flex;
   flex: 0 0 auto;
@@ -299,14 +91,14 @@ ng-icon {
 }
 
 ng-icon svg {
+  display: block;
   width: 1em;
   height: 1em;
-  stroke-width: 1.8;
 }
 
 a > ng-icon,
 button > ng-icon {
-  transition: transform .18s var(--ease-premium);
+  transition: transform var(--k-duration-fast) var(--k-ease);
 }
 
 a:hover > ng-icon,
@@ -314,73 +106,404 @@ button:hover:not(:disabled) > ng-icon {
   transform: translateX(2px);
 }
 
-kahbi-marketplace-home .hero-copy,
-kahbi-marketplace-home .hero-art,
-kahbi-seo-page .seo-hero h1,
-kahbi-blog-page .journal-hero h1,
-kahbi-restaurant-directory .directory-hero h1 {
-  animation: k-fade-up .55s var(--ease-premium) both;
+kahbi-marketplace-home,
+kahbi-seo-page,
+kahbi-blog-page,
+kahbi-restaurant-directory,
+kahbi-restaurant-detail,
+kahbi-marketplace-chat {
+  display: block;
+  color: var(--k-ink);
+  font-family: var(--k-font);
+  animation: k-page-enter 480ms var(--k-ease) both;
 }
 
-kahbi-marketplace-home .cta-orb {
-  background: radial-gradient(circle at 34% 34%, rgb(201 106 136 / 65%), rgb(138 21 56 / 48%) 35%, rgb(110 16 44 / 5%) 70%);
+kahbi-marketplace-home .home-page,
+kahbi-seo-page .seo-page,
+kahbi-blog-page .journal,
+kahbi-restaurant-directory .directory,
+kahbi-restaurant-detail .restaurant-detail,
+kahbi-marketplace-chat .support-page {
+  overflow: clip;
+  background: var(--k-canvas);
+  color: var(--k-ink);
+  font-family: var(--k-font);
 }
 
-kahbi-marketplace-home .hero .search-demo button {
-  border: 1px solid rgb(255 255 255 / 18%);
-  background: var(--brand);
+kahbi-marketplace-home .section-wrap,
+kahbi-seo-page .seo-content,
+kahbi-seo-page .visual-story,
+kahbi-blog-page .article-grid,
+kahbi-blog-page .article-detail,
+kahbi-restaurant-directory .directory-content,
+kahbi-restaurant-detail .detail-content,
+kahbi-marketplace-chat .support-page,
+kahbi-public-footer .footer-main,
+kahbi-public-footer .footer-bottom {
+  max-width: var(--k-container);
+}
+
+kahbi-public-header .public-header {
+  min-height: 76px;
+  border-color: #eef0e9;
+  background: rgb(255 255 255 / 96%);
+  color: var(--k-ink);
+  box-shadow: none;
+  font-family: var(--k-font);
+  backdrop-filter: blur(18px);
+}
+
+kahbi-public-header .kabhi-brand-link,
+kahbi-public-footer .kabhi-brand-link {
+  gap: 10px;
+  color: var(--k-ink);
+  font-size: 15px;
+  letter-spacing: .12em;
+}
+
+kahbi-public-header .kabhi-brand-symbol,
+kahbi-public-footer .kabhi-brand-symbol {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px 11px 11px 3px;
+  background: var(--k-plum);
+  box-shadow: 0 6px 18px rgb(81 28 60 / 20%);
+  color: var(--k-gold);
+  font-family: Georgia, serif;
+  font-size: 22px;
+}
+
+kahbi-public-header .public-header nav a,
+kahbi-public-header .public-header nav button,
+kahbi-public-header .order-link {
+  color: #536071;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+kahbi-public-header .public-header nav a:hover,
+kahbi-public-header .public-header nav button:hover,
+kahbi-public-header .order-link:hover {
+  color: var(--k-brand);
+}
+
+kahbi-public-header .button-brand,
+kahbi-marketplace-home .button-brand,
+kahbi-seo-page .button-brand {
+  border: 1px solid rgb(233 197 107 / 55%);
+  background: var(--k-gradient);
+  box-shadow: 0 9px 24px rgb(81 28 60 / 18%);
+  color: #251721;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+kahbi-public-header .button-brand:hover,
+kahbi-marketplace-home .button-brand:hover,
+kahbi-seo-page .button-brand:hover {
+  box-shadow: 0 14px 32px rgb(81 28 60 / 25%);
+}
+
+kahbi-marketplace-home .button-dark,
+kahbi-seo-page .button-dark {
+  background: var(--k-plum);
+  box-shadow: 0 8px 22px rgb(81 28 60 / 17%);
   color: #fff;
 }
 
-kahbi-marketplace-home .hero .search-demo button:hover { background: #6E102C; }
-kahbi-restaurant-detail .detail-summary ng-icon { width: 13px; height: 13px; fill: #d78aa1; }
-kahbi-restaurant-detail .loading-mark ng-icon { width: 22px; height: 22px; }
-kahbi-restaurant-detail .menu-item-art ng-icon { width: 25px; height: 25px; }
-kahbi-marketplace-chat .chat-logo ng-icon { width: 18px; height: 18px; }
-kahbi-marketplace-chat .chat-input button ng-icon { width: 18px; height: 18px; }
-kahbi-marketplace-chat .message-avatar ng-icon { width: 13px; height: 13px; }
-
-.k-motion-enter {
-  animation: k-fade-up .55s var(--ease-premium) both;
+kahbi-marketplace-home .button-ghost,
+kahbi-seo-page .button-ghost {
+  border-color: rgb(255 255 255 / 27%);
+  background: rgb(255 255 255 / 6%);
+  color: #fff;
+  backdrop-filter: blur(10px);
 }
 
-.k-motion-stagger > * {
-  animation: k-fade-up .48s var(--ease-premium) both;
+kahbi-public-footer .public-footer {
+  border-color: #e6e9e1;
+  background: #f4f4ed;
+  color: #879087;
+  font-family: var(--k-font);
 }
 
-.k-motion-stagger > :nth-child(2) { animation-delay: 70ms; }
-.k-motion-stagger > :nth-child(3) { animation-delay: 140ms; }
-.k-motion-stagger > :nth-child(4) { animation-delay: 210ms; }
-.k-motion-stagger > :nth-child(5) { animation-delay: 280ms; }
-.k-motion-stagger > :nth-child(6) { animation-delay: 350ms; }
-
-@keyframes k-fade-up {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
+kahbi-public-footer .footer-links a {
+  color: #65736a;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+kahbi-public-footer .footer-links a:hover {
+  color: var(--k-ink);
+}
+
+@media (min-width: 1101px) {
+  kahbi-public-header .public-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    justify-content: initial;
+    gap: clamp(18px, 2.5vw, 36px);
+  }
+
+  kahbi-public-header .public-header nav {
+    justify-content: center;
+    gap: clamp(14px, 1.6vw, 22px);
+    margin-inline: auto;
+  }
+
+  kahbi-public-header .header-actions {
+    justify-self: end;
   }
 }
 
-@media (max-width: 760px) {
-  kahbi-marketplace-home .hero,
-  kahbi-seo-page .seo-hero,
-  kahbi-blog-page .journal-hero,
-  kahbi-restaurant-directory .directory-hero {
-    background-image:
-      radial-gradient(ellipse at 78% 18%, rgb(138 21 56 / 22%), transparent 42%),
-      linear-gradient(150deg, #111827 0%, #1a1b22 100%);
-  }
+kahbi-marketplace-home .hero,
+kahbi-seo-page .seo-hero,
+kahbi-blog-page .journal-hero,
+kahbi-restaurant-directory .directory-hero,
+kahbi-restaurant-detail .detail-hero,
+kahbi-marketplace-chat .support-intro {
+  background-color: var(--k-plum);
+  background-image: var(--k-hero-gradient);
+  background-position: center;
+  background-size: cover;
+  color: #fff;
 }
 
-kahbi-visualization.hero-visualization {
+kahbi-marketplace-home .hero {
+  isolation: isolate;
+}
+
+kahbi-marketplace-home .hero .eyebrow,
+kahbi-seo-page .seo-hero .eyebrow,
+kahbi-blog-page .journal-hero .eyebrow,
+kahbi-restaurant-directory .directory-hero .eyebrow,
+kahbi-restaurant-detail .detail-hero .eyebrow,
+kahbi-marketplace-chat .support-intro .eyebrow {
+  color: var(--k-gold);
+}
+
+kahbi-marketplace-home .hero h1,
+kahbi-marketplace-home .section-heading h2,
+kahbi-marketplace-home .cap-heading h2,
+kahbi-marketplace-home .how-intro h2,
+kahbi-seo-page .seo-hero h1,
+kahbi-blog-page .journal-hero h1,
+kahbi-restaurant-directory .directory-hero h1,
+kahbi-restaurant-detail .detail-identity h1,
+kahbi-marketplace-chat .support-intro h1 {
+color: #fff;
+  font-family: var(--k-font);
+  letter-spacing: -.06em;
+}
+
+kahbi-marketplace-home h1 em,
+kahbi-marketplace-home h2 em,
+kahbi-seo-page .seo-hero h1 em,
+kahbi-blog-page .journal-hero h1 em,
+kahbi-marketplace-chat .support-intro h1 em {
+  background: var(--k-gradient);
+  background-clip: text;
+  color: transparent;
+  font-family: inherit;
+  font-style: normal;
+  font-weight: 700;
+}
+
+kahbi-marketplace-home .hero-description,
+kahbi-seo-page .seo-hero > p:not(.eyebrow),
+kahbi-blog-page .journal-hero > p:not(.eyebrow),
+kahbi-restaurant-directory .directory-hero > p:not(.eyebrow),
+kahbi-marketplace-chat .support-intro > p:not(.eyebrow) {
+  color: rgb(255 255 255 / 78%);
+}
+
+kahbi-marketplace-home .button,
+kahbi-seo-page .button,
+kahbi-public-header .button {
+  border-radius: var(--k-radius-md);
+  transition:
+    transform var(--k-duration-fast) var(--k-ease),
+    box-shadow var(--k-duration-base) var(--k-ease),
+    background-color var(--k-duration-fast) var(--k-ease);
+}
+
+kahbi-marketplace-home .button:hover,
+kahbi-seo-page .button:hover,
+kahbi-public-header .button:hover {
+  transform: translateY(-2px);
+}
+
+kahbi-marketplace-home .search-demo,
+kahbi-restaurant-directory .directory-search {
+  border-color: rgb(233 197 107 / 40%);
+  border-radius: var(--k-radius-md);
+  background: rgb(255 255 255 / 8%);
+  box-shadow: 0 18px 45px rgb(17 24 39 / 18%);
+  backdrop-filter: blur(18px);
+}
+
+kahbi-marketplace-home .search-demo button,
+kahbi-restaurant-directory .directory-search button {
+  background: var(--k-gradient);
+  color: #251721;
+}
+
+kahbi-marketplace-home .feature-card,
+kahbi-marketplace-home .audience-card,
+kahbi-marketplace-home .cta-band {
+  border-radius: var(--k-radius-xl);
+}
+
+kahbi-marketplace-home .feature-card,
+kahbi-seo-page .lead-form,
+kahbi-seo-page .faq-search,
+kahbi-blog-page .article-card,
+kahbi-restaurant-directory .taxonomy-card,
+kahbi-restaurant-directory .restaurant-card,
+kahbi-restaurant-detail .menu-item,
+kahbi-marketplace-chat .chat-shell {
+  border-color: var(--k-line);
+  border-radius: var(--k-radius-lg);
+  box-shadow: var(--k-shadow-card);
+  transition:
+    transform var(--k-duration-base) var(--k-ease),
+    box-shadow var(--k-duration-base) var(--k-ease),
+    border-color var(--k-duration-fast) var(--k-ease);
+}
+
+kahbi-blog-page .article-card:hover,
+kahbi-restaurant-directory .taxonomy-card:hover,
+kahbi-restaurant-directory .restaurant-card:hover,
+kahbi-restaurant-detail .menu-item:hover,
+kahbi-marketplace-home .feature-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--k-shadow-float);
+}
+
+kahbi-marketplace-home .feature-card:hover {
+  border-color: rgb(233 197 107 / 65%);
+}
+
+kahbi-marketplace-home .proof-strip,
+kahbi-marketplace-home .demo-window,
+kahbi-seo-page .lead-form,
+kahbi-seo-page .faq-search,
+kahbi-blog-page .article-card,
+kahbi-restaurant-directory .taxonomy-card,
+kahbi-restaurant-directory .restaurant-card,
+kahbi-restaurant-detail .menu-item,
+kahbi-marketplace-chat .chat-shell {
+  background-color: var(--k-paper);
+  color: var(--k-ink);
+}
+
+kahbi-marketplace-home .feature-icon,
+kahbi-marketplace-home .step-icon,
+kahbi-restaurant-directory .taxonomy-icon,
+kahbi-marketplace-chat .safety-note > span {
+  border-color: rgb(81 28 60 / 15%);
+  background: var(--k-gold-soft);
+  color: var(--k-plum);
+}
+
+kahbi-marketplace-home .text-link,
+kahbi-marketplace-home .spark,
+kahbi-blog-page .article-category,
+kahbi-blog-page .read-link,
+kahbi-seo-page .dark-eyebrow,
+kahbi-seo-page .related-links a,
+kahbi-seo-page .text-link,
+kahbi-restaurant-directory .card-link,
+kahbi-restaurant-directory .rating,
+kahbi-marketplace-chat .chat-logo {
+  color: var(--k-brand);
+}
+
+kahbi-blog-page .article-art,
+kahbi-blog-page .article-cover,
+kahbi-restaurant-directory .restaurant-art,
+kahbi-restaurant-detail .menu-item-art {
+  background-color: var(--k-plum);
+  background-image:
+    radial-gradient(circle at 30% 20%, rgb(233 197 107 / 62%), transparent 32%),
+    linear-gradient(140deg, #511c3c, #8a1538 58%, #c16f54);
+}
+
+kahbi-blog-page .article-card:nth-child(4n + 2) .article-art,
+kahbi-blog-page .article-card:nth-child(4n + 3) .article-art,
+kahbi-restaurant-directory .restaurant-card:nth-child(3n) .restaurant-art,
+kahbi-restaurant-directory .restaurant-card:nth-child(3n + 2) .restaurant-art {
+  background-image:
+    radial-gradient(circle at 70% 22%, rgb(233 197 107 / 48%), transparent 32%),
+    linear-gradient(140deg, #271521, #6e102c 58%, #a66a50);
+}
+
+kahbi-marketplace-chat .chat-logo {
+  background: var(--k-gradient);
+  color: var(--k-plum);
+}
+
+kahbi-marketplace-chat .chat-input button {
+  background: var(--k-plum);
+}
+
+kahbi-marketplace-chat .chat-sources a,
+kahbi-marketplace-chat .suggestions button:hover {
+  color: var(--k-brand);
+}
+
+kahbi-marketplace-chat .chat-input input:focus-visible {
+  outline-color: var(--k-gold);
+}
+
+kahbi-restaurant-detail .detail-summary ng-icon {
+  width: 13px;
+  height: 13px;
+  fill: var(--k-gold);
+}
+
+kahbi-restaurant-detail .loading-mark ng-icon {
+  width: 22px;
+  height: 22px;
+}
+
+kahbi-restaurant-detail .menu-item-art ng-icon {
+  width: 25px;
+  height: 25px;
+}
+
+kahbi-marketplace-chat .chat-logo ng-icon,
+kahbi-marketplace-chat .chat-input button ng-icon {
+  width: 18px;
+  height: 18px;
+}
+
+kahbi-ordering-app .homepage-visualization {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  min-height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: .32;
+  pointer-events: none;
+}
+
+kahbi-ordering-app .homepage-visualization .visualization-poster {
+  opacity: .45;
+}
+
+kahbi-ordering-app .homepage-visualization .poster-orbit {
+  border-color: rgb(233 197 107 / 35%);
+}
+
+kahbi-ordering-app .homepage-visualization .poster-node {
+  border-color: #511c3c;
+}
+
+kahbi-ordering-app .home-hero-copy {
+  z-index: 3;
+}
+
+kahbi-marketplace-home .hero-visualization {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -388,330 +511,530 @@ kahbi-visualization.hero-visualization {
   border: 0;
   border-radius: 0;
   background: transparent;
+  opacity: .36;
   pointer-events: none;
 }
 
-.hero-visualization .visualization-poster { opacity: .42; }
-.hero-visualization .poster-orbit { border-color: rgb(138 21 56 / 32%); }
-.hero-visualization .poster-node { border-color: #111216; background: #8A1538; }
-.hero-visualization canvas { opacity: .72; }
-kahbi-marketplace-home .hero { isolation: isolate; }
-kahbi-marketplace-home .hero-grid { z-index: 0; }
+kahbi-marketplace-home .hero-visualization canvas {
+  opacity: .72;
+}
+
 kahbi-marketplace-home .hero-copy,
-kahbi-marketplace-home .hero-art { z-index: 2; }
+kahbi-marketplace-home .hero-art {
+  z-index: 1;
+}
 
 kahbi-marketplace-home .discovery-universe {
   display: grid;
   grid-template-columns: .8fr 1.2fr;
   align-items: center;
   gap: 8%;
-  padding-top: 30px;
-  padding-bottom: 95px;
 }
 
-kahbi-marketplace-home .discovery-universe h2 {
+kahbi-marketplace-home .discovery-universe kahbi-visualization {
+  height: 330px;
+}
+
+kahbi-restaurant-directory .cuisine-universe {
+  height: 240px;
+  margin-bottom: 28px;
+}
+
+kahbi-seo-page .visual-story kahbi-visualization {
+  border-color: rgb(81 28 60 / 12%);
+  background:
+    radial-gradient(ellipse at center, rgb(233 197 107 / 22%), transparent 68%),
+    linear-gradient(145deg, #fff, #f8f9fb);
+}
+
+[kMagnetic] {
+  --k-magnet-x: 0px;
+  --k-magnet-y: 0px;
+}
+
+.button[kMagnetic],
+.marketing-slide-cta[kMagnetic] {
+  transform: translate3d(var(--k-magnet-x), var(--k-magnet-y), 0);
+  transition: transform 180ms var(--k-ease), box-shadow var(--k-duration-base) var(--k-ease);
+}
+
+.button[kMagnetic]:hover,
+.marketing-slide-cta[kMagnetic]:hover {
+  transform: translate3d(var(--k-magnet-x), calc(var(--k-magnet-y) - 2px), 0);
+}
+
+.k-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 600ms var(--k-ease),
+    transform 600ms var(--k-ease);
+}
+
+.k-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.k-reveal-stagger > * {
+  animation: k-fade-up 480ms var(--k-ease) both;
+}
+
+.k-reveal-stagger > :nth-child(2) { animation-delay: 70ms; }
+.k-reveal-stagger > :nth-child(3) { animation-delay: 140ms; }
+.k-reveal-stagger > :nth-child(4) { animation-delay: 210ms; }
+.k-reveal-stagger > :nth-child(5) { animation-delay: 280ms; }
+.k-reveal-stagger > :nth-child(6) { animation-delay: 350ms; }
+
+.k-skeleton {
+  overflow: hidden;
+  border-radius: var(--k-radius-sm);
+  background: linear-gradient(100deg, #e9edf2 20%, #f7f8fa 38%, #e9edf2 56%);
+  background-size: 220% 100%;
+  animation: k-shimmer 1.5s ease-in-out infinite;
+}
+
+.k-skeleton-line {
+  display: block;
+  width: 100%;
+  height: 12px;
+}
+
+.k-skeleton-line.short {
+  width: 58%;
+}
+
+.restaurant-skeleton-grid {
+  margin-top: 12px;
+}
+
+.skeleton-card {
+  pointer-events: none;
+}
+
+.skeleton-card .skeleton-art {
+  height: 155px;
+  border-radius: 0;
+}
+
+.skeleton-copy {
+  display: grid;
+  gap: 11px;
+  padding: 18px 16px;
+}
+
+.skeleton-copy .k-skeleton-line {
+  height: 11px;
+}
+
+@keyframes k-page-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes k-fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes k-shimmer {
+  to { background-position: -220% 0; }
+}
+
+kahbi-public-header .mobile-menu-toggle {
+  display: none;
+}
+
+@media (min-width: 1920px) {
+  :root { --k-container: 1320px; }
+}
+
+@media (max-width: 860px) {
+  kahbi-marketplace-home .discovery-universe {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 1100px) {
+  kahbi-public-header .public-header {
+    position: sticky;
+    min-height: 64px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0;
+    padding: 10px 20px;
+  }
+
+  kahbi-public-header .public-header nav {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    order: 0;
+    display: none;
+    flex: none;
+    align-items: stretch;
+    gap: 0;
+    overflow: visible;
+    padding: 8px 20px 16px;
+    border-bottom: 1px solid var(--k-line);
+    background: var(--k-canvas);
+    box-shadow: 0 18px 28px rgb(17 24 39 / 10%);
+  }
+
+  kahbi-public-header .public-header.menu-open nav {
+    display: flex;
+    flex-direction: column;
+  }
+
+  kahbi-public-header .public-header nav a,
+  kahbi-public-header .public-header nav button {
+    padding: 12px 4px;
+    border-bottom: 1px solid rgb(17 24 39 / 6%);
+    color: #536071;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  kahbi-public-header .header-actions {
+    margin-left: auto;
+    gap: 8px;
+  }
+
+  kahbi-public-header .header-actions .button {
+    min-height: 40px;
+    padding-inline: 12px;
+    font-size: 11px;
+  }
+
+  kahbi-public-header .mobile-menu-toggle {
+    display: inline-flex;
+    width: 42px;
+    height: 42px;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 5px;
+    margin-left: 8px;
+    border: 1px solid var(--k-line);
+    border-radius: var(--k-radius-sm);
+    background: var(--k-paper);
+    cursor: pointer;
+  }
+
+  kahbi-public-header .mobile-menu-toggle span {
+    width: 17px;
+    height: 2px;
+    border-radius: 99px;
+    background: var(--k-plum);
+    transition: transform var(--k-duration-fast) var(--k-ease);
+  }
+
+  kahbi-public-header .mobile-menu-toggle[aria-expanded="true"] span:first-child {
+    transform: translateY(3.5px) rotate(45deg);
+  }
+
+  kahbi-public-header .mobile-menu-toggle[aria-expanded="true"] span:last-child {
+    transform: translateY(-3.5px) rotate(-45deg);
+  }
+}
+
+@media (max-width: 430px) {
+  kahbi-public-header .public-header {
+    padding-inline: 14px;
+  }
+
+  kahbi-public-header .kabhi-brand-image,
+  kahbi-public-footer .kabhi-brand-image {
+    max-width: 118px;
+    max-height: 34px;
+  }
+
+  @media (max-width: 520px) {
+    kahbi-public-header .nav-actions .signed-user {
+      display: none;
+    }
+  }
+
+  kahbi-public-header .kabhi-brand-link,
+  kahbi-public-footer .kabhi-brand-link {
+    gap: 7px;
+    font-size: 13px;
+  }
+
+  kahbi-public-header .kabhi-brand-symbol,
+  kahbi-public-footer .kabhi-brand-symbol {
+    width: 31px;
+    height: 31px;
+  }
+
+  kahbi-public-header .header-actions .button {
+    min-height: 38px;
+    padding-inline: 9px;
+    font-size: 10px;
+  }
+
+  kahbi-public-header .mobile-menu-toggle {
+    width: 38px;
+    height: 38px;
+    margin-left: 6px;
+  }
+
+  kahbi-marketplace-home .proof-strip {
+    gap: 18px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+
+  .k-reveal {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+kahbi-marketplace-chat .help-topics {
+  grid-column: 1 / -1;
+  padding-top: 12px;
+}
+
+kahbi-marketplace-chat .help-topics-heading .eyebrow {
+  margin-bottom: 9px;
+  color: var(--k-brand);
+}
+
+kahbi-marketplace-chat .help-topics-heading h2 {
+  margin: 0 0 18px;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  letter-spacing: -.05em;
+}
+
+kahbi-marketplace-chat .help-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+kahbi-marketplace-chat .help-topic-grid a {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 145px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 42px 18px 18px;
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius-lg);
+  background: var(--k-paper);
+  box-shadow: var(--k-shadow-card);
+  color: var(--k-ink);
+  text-decoration: none;
+  transition: transform var(--k-duration-base) var(--k-ease), box-shadow var(--k-duration-base) var(--k-ease);
+}
+
+kahbi-marketplace-chat .help-topic-grid a:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--k-shadow-float);
+}
+
+kahbi-marketplace-chat .help-topic-grid a > span {
+  color: var(--k-brand);
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+kahbi-marketplace-chat .help-topic-grid a > b {
+  font-size: .875rem;
+}
+
+kahbi-marketplace-chat .help-topic-grid a > small {
+  color: var(--k-muted);
+  font-size: .75rem;
+  line-height: 1.5;
+}
+
+kahbi-marketplace-chat .help-topic-grid a > ng-icon {
+  position: absolute;
+  right: 16px;
+  bottom: 17px;
+  color: var(--k-brand);
+}
+
+@media (max-width: 760px) {
+  kahbi-marketplace-chat .help-topic-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+kahbi-marketplace-home .home-page .hero,
+kahbi-blog-page .journal .journal-hero,
+kahbi-seo-page .seo-page .seo-hero,
+kahbi-restaurant-directory .directory .directory-hero,
+kahbi-restaurant-detail .restaurant-detail .detail-hero,
+kahbi-marketplace-chat .support-page .support-intro {
+  background-color: var(--k-ink);
+  background-image: var(--k-hero-gradient);
+  background-position: center;
+  background-size: cover;
+}
+
+kahbi-blog-page .article-card.featured-article {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+}
+
+kahbi-blog-page .featured-article .article-art {
+  height: 100%;
+  min-height: 250px;
+}
+
+kahbi-blog-page .featured-article .article-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(22px, 4vw, 48px);
+}
+
+kahbi-blog-page .featured-label {
+  position: absolute;
+  bottom: 18px;
+  left: 18px;
+  color: #fff;
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+}
+
+kahbi-blog-page .article-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  color: var(--k-muted);
+  font-size: .6875rem;
+}
+
+kahbi-blog-page .article-meta span:first-child {
+  color: var(--k-brand);
+  font-weight: 750;
+}
+
+kahbi-blog-page .article-detail-meta {
+  margin: 0 0 18px;
+}
+
+kahbi-blog-page .article-summary {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 24px;
+  padding: 18px;
+  border: 1px solid rgb(233 197 107 / 55%);
+  border-radius: var(--k-radius-md);
+  background: linear-gradient(120deg, var(--k-gold-soft), var(--k-paper));
+}
+
+kahbi-blog-page .article-summary p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0;
-  font-size: clamp(34px, 4.2vw, 54px);
-  font-weight: 600;
-  letter-spacing: -.06em;
-  line-height: 1.04;
+  color: var(--k-brand);
+  font-size: .625rem;
+  font-weight: 800;
+  letter-spacing: .12em;
 }
 
-kahbi-marketplace-home .discovery-universe h2 em { font-family: inherit; font-style: normal; }
-kahbi-marketplace-home .discovery-universe > div > p:not(.eyebrow) { max-width: 400px; color: #77747c; font-size: 13px; line-height: 1.75; }
-kahbi-marketplace-home .discovery-universe kahbi-visualization { height: 330px; }
+kahbi-blog-page .article-summary span {
+  color: var(--k-ink);
+  font-size: .875rem;
+  line-height: 1.65;
+}
 
-kahbi-marketplace-home .search-spark,
-kahbi-marketplace-home .feature-icon ng-icon,
-kahbi-marketplace-home .step-icon ng-icon,
-kahbi-marketplace-home .food-thumb ng-icon,
-kahbi-marketplace-home .note-icon ng-icon,
-kahbi-marketplace-home .mini-check ng-icon,
-kahbi-marketplace-home .result-arrow,
-kahbi-marketplace-home .demo-ai ng-icon,
-kahbi-marketplace-home .demo-input ng-icon,
-kahbi-marketplace-home .phone-nav ng-icon,
-kahbi-marketplace-home .phone-food ng-icon {
+kahbi-blog-page .related-restaurants {
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--k-line);
+}
+
+kahbi-blog-page .related-restaurants h2 {
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+}
+
+kahbi-blog-page .related-restaurant-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+kahbi-blog-page .related-restaurant-grid a {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--k-line);
+  border-radius: var(--k-radius-md);
+  background: var(--k-paper);
+  color: var(--k-ink);
+  text-decoration: none;
+}
+
+kahbi-blog-page .related-restaurant-grid a > b {
+  overflow-wrap: anywhere;
+  font-size: .8125rem;
+}
+
+kahbi-blog-page .related-restaurant-grid a > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--k-muted);
+  font-size: .6875rem;
+}
+
+kahbi-blog-page .related-search-link {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 7px;
+  margin-top: 12px;
+  color: var(--k-brand);
+  font-size: .75rem;
+  font-weight: 700;
+  text-decoration: none;
 }
 
-kahbi-marketplace-home .result-arrow { margin-left: auto; color: #f69a78; }
-kahbi-marketplace-home .mini-check ng-icon { font-size: 9px; }
-kahbi-marketplace-home .phone-nav { align-items: center; }
-kahbi-marketplace-home .demo-input > b { display: grid; place-items: center; }
-kahbi-marketplace-home .feature-icon ng-icon svg,
-kahbi-marketplace-home .step-icon ng-icon svg { width: 18px; height: 18px; }
-kahbi-marketplace-home .phone-nav ng-icon svg { width: 15px; height: 15px; }
-kahbi-marketplace-home .phone-food > ng-icon { margin-bottom: auto; font-size: 24px; }
-kahbi-marketplace-home .search-demo button ng-icon,
-kahbi-marketplace-home .button ng-icon,
-kahbi-marketplace-home .text-link ng-icon,
-kahbi-marketplace-home .suggestion-chip a ng-icon { width: 15px; height: 15px; }
-kahbi-marketplace-home .discovery-universe .text-link { display: inline-flex; align-items: center; gap: 8px; }
-
-kahbi-marketplace-home .hero .pulse-dot,
-kahbi-marketplace-home .demo-live i { background: #d78aa1; box-shadow: 0 0 14px rgb(215 138 161 / 48%); }
-kahbi-marketplace-home .search-spark,
-kahbi-marketplace-home .spark,
-kahbi-marketplace-home .text-link,
-kahbi-marketplace-home .phone-search { color: #8A1538; }
-kahbi-marketplace-home .ai-symbol,
-kahbi-marketplace-home .demo-line .demo-ai { background: var(--accent-ai); }
-kahbi-marketplace-home .thumb-red,
-kahbi-marketplace-home .thumb-gold,
-kahbi-marketplace-home .phone-food { background: linear-gradient(145deg, #8A1538, #6E102C); }
-kahbi-marketplace-home .note-icon { color: #8A1538; background: rgb(138 21 56 / 12%); }
-kahbi-marketplace-home .result-arrow { color: #c96a88; }
-kahbi-marketplace-home .chart-bars i { background: linear-gradient(#c96a88, #6E102C); }
-kahbi-marketplace-home .tiny-food { background: #c96a88; }
-kahbi-marketplace-home .tiny-food.alt { background: #8A1538; }
-kahbi-marketplace-home .steps:before { background: linear-gradient(90deg, #8A1538, rgb(255 255 255 / 15%)); }
-kahbi-marketplace-home .step-icon { color: #d78aa1; border-color: rgb(138 21 56 / 42%); }
-kahbi-marketplace-home .customer-card { border: 1px solid rgb(17 24 39 / 6%); }
-kahbi-marketplace-home .restaurant-card .audience-copy .eyebrow { color: #d78aa1; }
-
-kahbi-restaurant-directory .rating { display: inline-flex; align-items: center; gap: 4px; color: #8A1538; }
-kahbi-restaurant-directory .rating ng-icon { width: 12px; height: 12px; fill: #8A1538; }
-kahbi-restaurant-directory .restaurant-art,
-kahbi-blog-page .article-art,
-kahbi-blog-page .article-cover,
-kahbi-restaurant-detail .menu-item-art {
-  background-image:
-    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 28%), transparent 32%),
-    linear-gradient(140deg, #6E102C, #8A1538 58%, #b34c6b);
-}
-kahbi-restaurant-directory .restaurant-card:nth-child(3n) .restaurant-art,
-kahbi-restaurant-directory .restaurant-card:nth-child(3n + 2) .restaurant-art,
-kahbi-blog-page .article-card:nth-child(4n + 2) .article-art,
-kahbi-blog-page .article-card:nth-child(4n + 3) .article-art,
-kahbi-restaurant-detail .menu-item:nth-child(3n + 2) .menu-item-art {
-  background-image:
-    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 22%), transparent 32%),
-    linear-gradient(140deg, #6E102C, #8A1538 58%, #b34c6b);
-}
-kahbi-marketplace-chat .chat-logo { background: var(--accent-ai); }
-kahbi-marketplace-chat .safety-note > span { color: #8A1538; background: var(--brand-soft); }
-kahbi-marketplace-chat .chat-input button { background: var(--brand); }
-kahbi-marketplace-chat .support-intro h1 em { background: linear-gradient(105deg, #c96a88, #8A1538); }
-
-kahbi-seo-page .visual-story { color: var(--ink); }
-kahbi-seo-page .visual-story .eyebrow { color: #8A1538; }
-kahbi-seo-page .visual-story .eyebrow ng-icon { color: #8A1538; }
-kahbi-seo-page .lead-form input:focus,
-kahbi-seo-page .lead-form select:focus,
-kahbi-seo-page .lead-form textarea:focus,
-kahbi-seo-page .faq-search input:focus { outline-color: #8A1538; }
-kahbi-public-header .brand-mark span { background: var(--accent-ai); }
-
-:root[data-theme="dark"] kahbi-marketplace-home .proof-strip,
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window,
-:root[data-theme="dark"] kahbi-marketplace-home .customer-card,
-:root[data-theme="dark"] kahbi-seo-page .faq-search,
-:root[data-theme="dark"] kahbi-seo-page .lead-form,
-:root[data-theme="dark"] kahbi-blog-page .article-card,
-:root[data-theme="dark"] kahbi-blog-page .article-related a,
-:root[data-theme="dark"] kahbi-restaurant-directory .taxonomy-card,
-:root[data-theme="dark"] kahbi-restaurant-directory .restaurant-card,
-:root[data-theme="dark"] kahbi-restaurant-detail .menu-item,
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-shell,
-:root[data-theme="dark"] kahbi-marketplace-chat .safety-note {
-  border-color: var(--line);
-  color: var(--ink);
-  background-color: var(--paper);
+kahbi-blog-page .related-restaurants-status {
+  margin: 0;
+  color: var(--k-muted);
+  font-size: .75rem;
 }
 
-:root[data-theme="dark"] kahbi-marketplace-home .proof-strip,
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window,
-:root[data-theme="dark"] kahbi-seo-page .seo-content,
-:root[data-theme="dark"] kahbi-blog-page .article-grid,
-:root[data-theme="dark"] kahbi-blog-page .article-detail,
-:root[data-theme="dark"] kahbi-restaurant-directory .directory-content,
-:root[data-theme="dark"] kahbi-restaurant-detail .detail-content {
-  color: var(--ink);
-  background-color: var(--cream);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window-head,
-:root[data-theme="dark"] kahbi-marketplace-home .suggestion-chip,
-:root[data-theme="dark"] kahbi-marketplace-home .user-line p,
-:root[data-theme="dark"] kahbi-seo-page .content-section,
-:root[data-theme="dark"] kahbi-seo-page .faq-group details,
-:root[data-theme="dark"] kahbi-restaurant-detail .menu-item,
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-header,
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-input {
-  border-color: var(--line);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .ai-line b,
-:root[data-theme="dark"] kahbi-seo-page .content-section h2,
-:root[data-theme="dark"] kahbi-seo-page .content-section h3,
-:root[data-theme="dark"] kahbi-seo-page .visual-story h2,
-:root[data-theme="dark"] kahbi-seo-page .faq-group summary,
-:root[data-theme="dark"] kahbi-blog-page .article-copy h2,
-:root[data-theme="dark"] kahbi-blog-page .article-detail h1,
-:root[data-theme="dark"] kahbi-blog-page .article-detail h2,
-:root[data-theme="dark"] kahbi-restaurant-directory .taxonomy-card h3,
-:root[data-theme="dark"] kahbi-restaurant-directory .restaurant-name-row h3,
-:root[data-theme="dark"] kahbi-restaurant-detail .detail-intro h2,
-:root[data-theme="dark"] kahbi-restaurant-detail .menu-heading h2 {
-  color: var(--ink);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .demo-line p,
-:root[data-theme="dark"] kahbi-marketplace-home .proof-stat span,
-:root[data-theme="dark"] kahbi-marketplace-home .seo-copy > p,
-:root[data-theme="dark"] kahbi-marketplace-home .discovery-universe > div > p:not(.eyebrow),
-:root[data-theme="dark"] kahbi-seo-page .content-section p,
-:root[data-theme="dark"] kahbi-seo-page .faq-group details p,
-:root[data-theme="dark"] kahbi-seo-page .visual-story > div > p:last-child,
-:root[data-theme="dark"] kahbi-blog-page .article-copy > p:not(.article-category),
-:root[data-theme="dark"] kahbi-blog-page .article-description,
-:root[data-theme="dark"] kahbi-blog-page .article-detail > p:not(.article-description),
-:root[data-theme="dark"] kahbi-restaurant-directory .taxonomy-card p,
-:root[data-theme="dark"] kahbi-restaurant-directory .restaurant-info > p,
-:root[data-theme="dark"] kahbi-restaurant-detail .detail-intro > p,
-:root[data-theme="dark"] kahbi-restaurant-detail .menu-item p,
-:root[data-theme="dark"] kahbi-marketplace-chat .support-intro > p:not(.eyebrow),
-:root[data-theme="dark"] kahbi-marketplace-chat .safety-note p {
-  color: var(--muted);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window,
-:root[data-theme="dark"] kahbi-marketplace-home .proof-strip,
-:root[data-theme="dark"] kahbi-seo-page .lead-form input,
-:root[data-theme="dark"] kahbi-seo-page .lead-form select,
-:root[data-theme="dark"] kahbi-seo-page .lead-form textarea,
-:root[data-theme="dark"] kahbi-seo-page .faq-search input,
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-messages,
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-message p,
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-input input {
-  border-color: var(--line);
-  color: var(--ink);
-  background: var(--surface-raised);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .customer-card { border-color: var(--line); }
-:root[data-theme="dark"] kahbi-marketplace-home .phone-frame { background: var(--paper); }
-:root[data-theme="dark"] kahbi-marketplace-home .phone-search { background: var(--surface-raised); }
-:root[data-theme="dark"] kahbi-marketplace-chat .chat-shell { box-shadow: var(--shadow-card); }
-
-@media (max-width: 760px) {
-  kahbi-marketplace-home .discovery-universe {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding-top: 0;
-    padding-bottom: 68px;
+@media (max-width: 620px) {
+  kahbi-blog-page .article-card.featured-article {
+    display: block;
   }
-  kahbi-marketplace-home .discovery-universe kahbi-visualization { height: 260px; }
-}
 
-kahbi-marketplace-home .feature-grid > *,
-kahbi-restaurant-directory .taxonomy-grid > *,
-kahbi-blog-page .article-grid > * {
-  animation: k-fade-up .48s var(--ease-premium) both;
-}
-
-kahbi-marketplace-home .feature-grid > :nth-child(2),
-kahbi-restaurant-directory .taxonomy-grid > :nth-child(2),
-kahbi-blog-page .article-grid > :nth-child(2) { animation-delay: 70ms; }
-
-kahbi-marketplace-home .feature-grid > :nth-child(3),
-kahbi-restaurant-directory .taxonomy-grid > :nth-child(3),
-kahbi-blog-page .article-grid > :nth-child(3) { animation-delay: 140ms; }
-
-kahbi-marketplace-home .feature-grid > :nth-child(4),
-kahbi-restaurant-directory .taxonomy-grid > :nth-child(4),
-kahbi-blog-page .article-grid > :nth-child(4) { animation-delay: 210ms; }
-
-kahbi-marketplace-home .feature-grid > :nth-child(5),
-kahbi-restaurant-directory .taxonomy-grid > :nth-child(5),
-kahbi-blog-page .article-grid > :nth-child(5) { animation-delay: 280ms; }
-
-kahbi-marketplace-home .feature-grid > :nth-child(6),
-kahbi-restaurant-directory .taxonomy-grid > :nth-child(6),
-kahbi-blog-page .article-grid > :nth-child(6) { animation-delay: 350ms; }
-
-:root[data-theme="dark"] kahbi-marketplace-home .home-page,
-:root[data-theme="dark"] kahbi-seo-page,
-:root[data-theme="dark"] kahbi-blog-page,
-:root[data-theme="dark"] kahbi-restaurant-directory,
-:root[data-theme="dark"] kahbi-restaurant-detail,
-:root[data-theme="dark"] kahbi-marketplace-chat {
-  color: var(--ink);
-  background: var(--cream);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .proof-strip,
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window,
-:root[data-theme="dark"] kahbi-marketplace-home .customer-card,
-:root[data-theme="dark"] kahbi-seo-page .seo-content,
-:root[data-theme="dark"] kahbi-blog-page .article-grid,
-:root[data-theme="dark"] kahbi-blog-page .article-detail,
-:root[data-theme="dark"] kahbi-restaurant-directory .directory-content,
-:root[data-theme="dark"] kahbi-restaurant-detail .detail-content {
-  color: var(--ink);
-  background-color: var(--cream);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window,
-:root[data-theme="dark"] kahbi-marketplace-home .proof-strip,
-:root[data-theme="dark"] kahbi-seo-page .lead-form,
-:root[data-theme="dark"] kahbi-seo-page .faq-search,
-:root[data-theme="dark"] kahbi-seo-page .related-grid a,
-:root[data-theme="dark"] kahbi-blog-page .article-card,
-:root[data-theme="dark"] kahbi-blog-page .article-related a,
-:root[data-theme="dark"] kahbi-restaurant-directory .taxonomy-card,
-:root[data-theme="dark"] kahbi-restaurant-directory .restaurant-card {
-  border-color: var(--line);
-  color: var(--ink);
-  background: var(--paper);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .demo-window-head,
-:root[data-theme="dark"] kahbi-marketplace-home .suggestion-chip,
-:root[data-theme="dark"] kahbi-seo-page .content-section,
-:root[data-theme="dark"] kahbi-seo-page .faq-group details,
-:root[data-theme="dark"] kahbi-blog-page .article-related a {
-  border-color: var(--line);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .demo-line p,
-:root[data-theme="dark"] kahbi-marketplace-home .seo-copy > p,
-:root[data-theme="dark"] kahbi-seo-page .content-section p,
-:root[data-theme="dark"] kahbi-seo-page .faq-group summary,
-:root[data-theme="dark"] kahbi-seo-page .faq-group details p,
-:root[data-theme="dark"] kahbi-blog-page .article-copy > p:not(.article-category),
-:root[data-theme="dark"] kahbi-blog-page .article-description,
-:root[data-theme="dark"] kahbi-blog-page .article-detail > p:not(.article-description),
-:root[data-theme="dark"] kahbi-restaurant-directory .taxonomy-card p,
-:root[data-theme="dark"] kahbi-restaurant-directory .restaurant-info > p {
-  color: var(--muted);
-}
-
-:root[data-theme="dark"] kahbi-marketplace-home .user-line p,
-:root[data-theme="dark"] kahbi-seo-page .lead-form input,
-:root[data-theme="dark"] kahbi-seo-page .lead-form select,
-:root[data-theme="dark"] kahbi-seo-page .lead-form textarea,
-:root[data-theme="dark"] kahbi-seo-page .faq-search input {
-  border-color: var(--line);
-  color: var(--ink);
-  background: var(--surface-raised);
-}
-
-:root[data-theme="dark"] kahbi-seo-page .seo-hero,
-:root[data-theme="dark"] kahbi-blog-page .journal-hero,
-:root[data-theme="dark"] kahbi-restaurant-directory .directory-hero {
-  background-color: #111827;
-}
-
-@media (max-width: 760px) {
-  kahbi-marketplace-home .discovery-universe {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding-top: 0;
-    padding-bottom: 68px;
+  kahbi-blog-page .featured-article .article-art {
+    height: 180px;
+    min-height: 0;
   }
-  kahbi-marketplace-home .discovery-universe kahbi-visualization { height: 260px; }
+
+  kahbi-blog-page .related-restaurant-grid {
+    grid-template-columns: 1fr;
+  }
 }

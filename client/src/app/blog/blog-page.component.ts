@@ -3,21 +3,27 @@ import { NgIcon } from '@ng-icons/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MarketplaceSeoService } from '../marketplace/seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from '../marketplace/public-site.components';
+import { MarketplaceApiService, PublicRestaurant } from '../marketplace/marketplace-api.service';
 import { blogArticles } from '../marketplace/public-content';
+import { ScrollRevealDirective } from '../shared/premium-motion.directive';
 
 @Component({
   selector: 'kahbi-blog-page',
   standalone: true,
-  imports: [NgIcon, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [NgIcon, RouterLink, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './blog-page.component.html',
   styleUrl: './blog-page.component.css'
 })
 export class BlogPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly seo = inject(MarketplaceSeoService);
+  private readonly api = inject(MarketplaceApiService);
 
   readonly articles = blogArticles;
   article = blogArticles[0];
+  relatedRestaurants: PublicRestaurant[] = [];
+  relatedRestaurantsLoading = false;
+  relatedRestaurantsError = false;
   isIndex = true;
   notFound = false;
 
@@ -32,6 +38,7 @@ export class BlogPageComponent implements OnInit {
         return;
       }
       this.article = article;
+      this.loadRelatedRestaurants(article.relatedRestaurantQuery);
       this.seo.update({
         title: `${article.title} | KABHI Journal`,
         description: article.description,
@@ -51,5 +58,33 @@ export class BlogPageComponent implements OnInit {
         schema: this.seo.breadcrumbSchema([{ name: 'Home', path: '/' }, { name: 'Journal', path: '/blog' }])
       });
     }
+  }
+
+  readingMinutes(article: typeof blogArticles[number]): number {
+    const text = [
+      article.intro,
+      ...article.sections.flatMap((section) => [section.heading, ...(section.paragraphs || []), ...(section.bullets || [])])
+    ].join(' ');
+    return Math.max(1, Math.ceil(text.trim().split(/\s+/).length / 200));
+  }
+
+  restaurantPath(restaurant: PublicRestaurant): string {
+    const name = restaurant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'restaurant';
+    return `/restaurant/${name}-${restaurant._id}`;
+  }
+
+  private loadRelatedRestaurants(query: string): void {
+    this.relatedRestaurantsLoading = true;
+    this.relatedRestaurantsError = false;
+    this.api.getRestaurants(query).subscribe({
+      next: (result) => {
+        this.relatedRestaurants = result.restaurants.slice(0, 3);
+        this.relatedRestaurantsLoading = false;
+      },
+      error: () => {
+        this.relatedRestaurantsError = true;
+        this.relatedRestaurantsLoading = false;
+      }
+    });
   }
 }

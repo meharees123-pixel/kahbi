@@ -41,6 +41,7 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
   private animationFrame = 0;
+  private pointerTarget: Element | null = null;
   private loading = false;
   private visible = false;
   private destroyed = false;
@@ -56,7 +57,16 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
   ngAfterViewInit(): void {
     if (!isPlatformBrowser(this.platformId)) return;
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) return;
+    const device = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: { saveData?: boolean };
+    };
+    if (
+      this.reducedMotion ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 2) ||
+      (device.deviceMemory !== undefined && device.deviceMemory <= 2) ||
+      device.connection?.saveData
+    ) return;
 
     if ('IntersectionObserver' in window) {
       this.intersectionObserver = new IntersectionObserver(([entry]) => {
@@ -70,16 +80,19 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
       void this.loadScene();
     }
 
-    this.frame.nativeElement.addEventListener('pointermove', this.onPointerMove);
-    this.frame.nativeElement.addEventListener('pointerleave', this.onPointerLeave);
+    if (window.matchMedia('(pointer: fine)').matches) {
+      this.pointerTarget = this.frame.nativeElement.closest('.hero') ?? this.frame.nativeElement;
+      this.pointerTarget.addEventListener('pointermove', this.onPointerMove);
+      this.pointerTarget.addEventListener('pointerleave', this.onPointerLeave);
+    }
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
     this.intersectionObserver?.disconnect();
     this.resizeObserver?.disconnect();
-    this.frame.nativeElement.removeEventListener('pointermove', this.onPointerMove);
-    this.frame.nativeElement.removeEventListener('pointerleave', this.onPointerLeave);
+    this.pointerTarget?.removeEventListener('pointermove', this.onPointerMove);
+    this.pointerTarget?.removeEventListener('pointerleave', this.onPointerLeave);
     this.disposeGraphics();
   }
 
@@ -101,7 +114,7 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
       const frame = this.frame.nativeElement;
       const width = Math.max(frame.clientWidth, 1);
       const height = Math.max(frame.clientHeight, 1);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 600 ? 1 : 1.5));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 600 ? 1 : 1.25));
       renderer.setSize(width, height, false);
 
       const scene = new THREE.Scene();
@@ -163,7 +176,7 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
 
     const pointGeometry = new THREE.BufferGeometry().setFromPoints(positions);
     network.add(new THREE.Points(pointGeometry, new THREE.PointsMaterial({
-      color: '#8A1538',
+      color: '#E9C56B',
       size: this.kind === 'globe' ? 0.045 : 0.055,
       transparent: true,
       opacity: 0.86,
@@ -178,7 +191,7 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
     }
     const lineGeometry = new THREE.BufferGeometry().setFromPoints(linePoints);
     network.add(new THREE.LineSegments(lineGeometry, new THREE.LineBasicMaterial({
-      color: '#6E102C',
+      color: '#511C3C',
       transparent: true,
       opacity: this.kind === 'neural' ? 0.26 : 0.34
     })));
@@ -188,7 +201,7 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
         const height = 0.3 + random() * 1.4;
         const bar = new THREE.Mesh(
           new THREE.BoxGeometry(0.16, 1, 0.16),
-          new THREE.MeshBasicMaterial({ color: index % 2 ? '#6E102C' : '#8A1538', transparent: true, opacity: 0.82 })
+          new THREE.MeshBasicMaterial({ color: index % 2 ? '#511C3C' : '#E9C56B', transparent: true, opacity: 0.82 })
         );
         bar.scale.y = this.reducedMotion ? height : 0.025;
         bar.position.set((index - 3.5) * 0.27, -0.85 + bar.scale.y / 2, 0.45);
@@ -198,7 +211,7 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
       for (let index = 0; index < 3; index += 1) {
         const dot = new THREE.Mesh(
           new THREE.SphereGeometry(0.045, 8, 8),
-          new THREE.MeshBasicMaterial({ color: '#8A1538' })
+          new THREE.MeshBasicMaterial({ color: '#E9C56B' })
         );
         dot.position.set(-1.4 + index * 1.25, -0.34, 0.62);
         scene.add(dot);
@@ -207,8 +220,10 @@ export class KabhiVisualizationComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  private readonly onPointerMove = (event: PointerEvent): void => {
+  private readonly onPointerMove: EventListener = (event): void => {
+    if (!(event instanceof PointerEvent)) return;
     const bounds = this.frame.nativeElement.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
     this.pointerX = (event.clientX - bounds.left) / bounds.width * 2 - 1;
     this.pointerY = (event.clientY - bounds.top) / bounds.height * 2 - 1;
     this.targetRotationY = this.pointerX * 0.16;

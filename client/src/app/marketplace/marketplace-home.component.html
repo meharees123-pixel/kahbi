@@ -19,8 +19,8 @@
         }
       </div>
       <div class="hero-ctas">
-        <a class="button button-brand" routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
-        <a class="button button-ghost" routerLink="/for-restaurants">Partner with KABHI</a>
+        <a class="button button-brand" routerLink="/restaurants" kMagnetic>Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
+        <a class="button button-ghost" routerLink="/for-restaurants" kMagnetic>Partner with KABHI</a>
       </div>
       <p class="hero-note">Restaurants prepare and deliver orders directly. <a routerLink="/faq">How KABHI works</a></p>
     </div>
@@ -50,15 +50,15 @@
     <div class="hero-scroll"><span></span> SCROLL TO EXPLORE</div>
   </section>
 
-  <section class="proof-strip">
+  <section class="proof-strip" kReveal>
     <p>MADE FOR THE WAY QATAR EATS</p>
-    <div class="proof-stat"><b>{{ stats ? stats.restaurantCount : '—' }}</b><span>participating restaurants</span></div>
-    <div class="proof-stat"><b>{{ stats ? stats.dishCount : '—' }}</b><span>menu items to explore</span></div>
-    <div class="proof-stat"><b>{{ stats?.averageRating !== null && stats?.averageRating !== undefined ? (stats.averageRating | number:'1.1-1') : '—' }}</b><span>average customer rating</span></div>
+    <div class="proof-stat"><b><span [kCountUp]="stats?.restaurantCount ?? null"></span></b><span>participating restaurants</span></div>
+    <div class="proof-stat"><b><span [kCountUp]="stats?.dishCount ?? null"></span></b><span>menu items to explore</span></div>
+    <div class="proof-stat"><b><span [kCountUp]="stats?.averageRating ?? null" [kCountUpDecimals]="1"></span></b><span>average customer rating</span></div>
     @if (statsUnavailable) { <span class="stats-note">Live marketplace figures are temporarily unavailable.</span> }
   </section>
 
-  <section class="ai-demo section-wrap">
+  <section class="ai-demo section-wrap" kReveal>
     <div class="section-heading">
       <p class="eyebrow dark-eyebrow"><ng-icon class="spark" name="lucideSparkles" aria-hidden="true" /> A little more human</p>
       <h2>Search like you<br>talk about food.</h2>
@@ -75,7 +75,7 @@
     </div>
   </section>
 
-  <section class="capabilities">
+  <section class="capabilities" kReveal>
     <div class="section-wrap">
       <div class="cap-heading">
         <div><p class="eyebrow"><ng-icon class="spark" name="lucideSparkles" aria-hidden="true" /> Discovery, reimagined</p><h2>A smarter way<br>to find <em>what you love.</em></h2></div>
@@ -92,12 +92,12 @@
     </div>
   </section>
 
-  <section class="discovery-universe section-wrap">
+  <section class="discovery-universe section-wrap" kReveal>
     <div><p class="eyebrow dark-eyebrow"><ng-icon class="spark" name="lucideCompass" aria-hidden="true" /> Food is a world of its own</p><h2>Follow your appetite<br>somewhere <em>new.</em></h2><p>Explore cuisines and restaurants through a connected discovery experience, then choose what feels right for you.</p><a class="text-link" routerLink="/cuisines">Explore cuisines <ng-icon name="lucideArrowRight" aria-hidden="true" /></a></div>
     <kahbi-visualization kind="globe" description="A connected globe of food discovery, restaurants, and customers." />
   </section>
 
-  <section class="audience-section section-wrap">
+  <section class="audience-section section-wrap" kReveal>
     <article class="audience-card customer-card">
       <div class="audience-copy"><p class="eyebrow dark-eyebrow">FOR THE CURIOUS EATER</p><h2>Find the food<br>that feels <em>right.</em></h2><p>Explore local restaurants, search in your own words, and discover your next favourite meal.</p><a class="button button-dark" routerLink="/restaurants">Discover food <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a></div>
       <div class="customer-visual"><div class="phone-frame"><div class="phone-notch"></div><small>KABHI DISCOVERY</small><b>What sounds good?</b><div class="phone-search"><ng-icon name="lucideSparkles" aria-hidden="true" /> Something warm & spicy</div><div class="phone-food"><ng-icon name="lucideUtensils" aria-hidden="true" /><b>Explore by craving</b><small>Let your appetite lead</small></div><div class="phone-nav"><ng-icon name="lucideCompass" aria-hidden="true" /><ng-icon name="lucideSearch" aria-hidden="true" /><ng-icon name="lucideHeart" aria-hidden="true" /><ng-icon name="lucideShoppingBag" aria-hidden="true" /></div></div></div>
@@ -108,7 +108,7 @@
     </article>
   </section>
 
-  <section class="how-section">
+  <section class="how-section" kReveal>
     <div class="section-wrap">
       <div class="how-intro"><p class="eyebrow"><ng-icon class="spark" name="lucideSparkles" aria-hidden="true" /> Easy as saying what you want</p><h2>From craving<br>to <em>your table.</em></h2></div>
       <div class="steps">
@@ -121,13 +121,13 @@
     </div>
   </section>
 
-  <section class="cta-band section-wrap">
+  <section class="cta-band section-wrap" kReveal>
     <div><p class="eyebrow">YOUR NEXT FAVOURITE IS OUT THERE</p><h2>Go on. Get a little<br><em>curious.</em></h2></div>
-    <div class="cta-actions"><a class="button button-brand" routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask KABHI a question</a><p>For customers and restaurant partners across Qatar.</p></div>
+    <div class="cta-actions"><a class="button button-brand" routerLink="/restaurants" kMagnetic>Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask KABHI a question</a><p>For customers and restaurant partners across Qatar.</p></div>
     <div class="cta-orb"></div>
   </section>
 
-  <section class="seo-copy section-wrap">
+  <section class="seo-copy section-wrap" kReveal>
     <div><p class="eyebrow dark-eyebrow">LOCAL FOOD, MADE DISCOVERABLE</p><h2>Explore the food scene<br>across Qatar.</h2></div>
     <p>KABHI brings food discovery and participating restaurant listings together in one Qatar-focused marketplace. Search for food delivery in Qatar, explore restaurants in Doha or Lusail, or discover cuisines including Arabic, Indian, and South Indian food. Restaurant menus, prices, opening hours, and delivery coverage are managed by each business and can change. Explore <a routerLink="/locations">locations</a>, browse <a routerLink="/cuisines">cuisines</a>, or learn <a routerLink="/for-restaurants">how to partner with KABHI</a>.</p>
   </section>

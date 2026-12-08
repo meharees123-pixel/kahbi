@@ -50,8 +50,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 @keyframes error-toast-enter { from { opacity: 0; transform: translateY(-7px); } to { opacity: 1; transform: translateY(0); } }
 .topbar { height: 76px; padding: 0 max(calc((100vw - 1240px) / 2), 5.5vw); background: var(--paper); display: flex; align-items: center; gap: 54px; border-bottom: 1px solid #eef0e9; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--green); font-size: 15px; letter-spacing: .2em; font-weight: 700; text-decoration: none; }
-.brand-mark { display: inline-flex; justify-content: center; align-items: center; width: 31px; height: 31px; border-radius: 11px 11px 11px 3px; background: var(--green); color: var(--lime); font-family: 'Playfair Display', serif; font-size: 20px; font-weight: 600; }
-.top-nav { display: flex; gap: 30px; align-items: center; flex: 1; }
+.top-nav { display: flex; gap: 30px; align-items: center; justify-content: center; flex: 1; }
 .mobile-partner-link { display: none; }
 .nav-link, .icon-button, .text-button, .back-link { background: none; border: 0; color: var(--ink); }
 .nav-link { color: #52615a; font-size: 13px; font-weight: 500; }
@@ -419,7 +418,7 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
 .auth-modal-close:hover { background: #f1f5ec; }
 .auth-wrap { display: grid; grid-template-columns: .9fr 1.1fr; max-width: 900px; min-height: 620px; margin: 48px auto; border-radius: 20px; overflow: hidden; background: var(--paper); box-shadow: 0 15px 55px #193b2b0c; }
 .auth-aside { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 48px; color: white; background: var(--green); }
-.auth-aside .brand-mark { color: var(--green); background: var(--lime); margin-bottom: 47px; }
+.auth-aside kahbi-brand { margin-bottom: 47px; }
 .auth-aside .eyebrow { color: #bdd28d; }
 .auth-aside h2 { font-size: 42px; line-height: 1.1; margin: 12px 0; }
 .auth-aside p { color: #cbdbd0; font-size: 12px; line-height: 1.7; }
@@ -757,8 +756,6 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
 .directory-pagination > div { display: flex; gap: 5px; }
 .footer { display: flex; justify-content: space-between; align-items: center; padding: 23px max(calc((100vw - 1180px) / 2), 5.5vw); border-top: 1px solid #e6e9e1; color: #879087; background: #f4f4ed; font-size: 10px; }
 .footer .brand { font-size: 12px; }
-.footer .brand-mark { width: 25px; height: 25px; font-size: 16px; }
-.footer .brand-icon { width: 25px; height: 25px; }
 .footer-currency { letter-spacing: .13em; font-size: 9px; }
 
 @media (max-width: 800px) {
@@ -789,8 +786,6 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
   body { min-width: 0; }
   .topbar { height: auto; min-height: 65px; flex-wrap: wrap; padding: 10px 13px 0; gap: 8px 12px; }
   .brand { gap: 6px; font-size: 12px; }
-  .brand-mark { width: 27px; height: 27px; }
-  .brand-icon { flex-basis: 27px; width: 27px; height: 27px; }
   .top-nav { order: 3; flex: 1 0 100%; justify-content: center; gap: 15px; padding-bottom: 9px; }
   .top-nav .nav-link:nth-child(2) { display: none; }
   .nav-actions { gap: 8px; }
@@ -847,7 +842,7 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
   .auth-modal-backdrop { padding: 10px; }
   .auth-modal { max-height: calc(100vh - 20px); border-radius: 14px; }
   .auth-aside { min-height: 180px; padding: 23px; }
-  .auth-aside .brand-mark { margin-bottom: 17px; }
+  .auth-aside kahbi-brand { margin-bottom: 17px; }
   .auth-aside h2 { font-size: 29px; }
   .auth-aside p { margin: 0; }
   .auth-card { padding: 26px 22px; }
@@ -899,8 +894,6 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
   .portal-heading .muted { display: none; }
 }
 
-.brand-logo { display: block; width: auto; max-width: 168px; height: auto; max-height: 43px; object-fit: contain; }
-.brand-icon { display: block; flex: 0 0 31px; width: 31px; height: 31px; object-fit: contain; }
 .partner-page { width: min(1240px, 100%); margin: 0 auto; padding: 28px 0 56px; }
 .partner-hero { position: relative; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(230px, .6fr); align-items: center; gap: 35px; min-height: 325px; overflow: hidden; padding: 48px clamp(24px, 5vw, 66px); border-radius: 20px; color: #fffefa; background: var(--green); }
 .partner-hero::after { position: absolute; right: -85px; bottom: -190px; width: 430px; height: 430px; border: 1px solid #ffffff26; border-radius: 50%; content: ""; }
@@ -1005,7 +998,6 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
 }
 
 @media (max-width: 560px) {
-  .brand-logo { max-width: 118px; max-height: 34px; }
   .partner-page { padding: 15px 0 35px; }
   .partner-hero { min-height: 0; padding: 31px 21px; border-radius: 13px; }
   .partner-hero h1 { font-size: 39px; }
@@ -1102,7 +1094,6 @@ h1, h2, .portal-heading h1, .notification-history-heading h1, .track-top h2,
 
 .brand, .nav-link, .signed-user { color: var(--ink); }
 .brand { letter-spacing: .12em; }
-.brand-mark { border-radius: 10px; color: #fff; background: var(--brand); font-family: inherit; }
 .top-nav { gap: clamp(12px, 2vw, 26px); }
 .nav-link { min-height: 40px; font-size: 13px; font-weight: 600; text-decoration: none; transition: color .18s ease; }
 .nav-link:hover, .text-button:hover, .back-link:hover { color: var(--brand); }

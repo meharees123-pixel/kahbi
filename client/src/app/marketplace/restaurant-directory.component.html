@@ -1,6 +1,6 @@
 <kahbi-public-header></kahbi-public-header>
 <main class="directory">
-  <section class="directory-hero">
+  <section class="directory-hero" kReveal>
     <p class="eyebrow">THE KABHI MARKETPLACE</p>
     <h1>{{ title }}</h1>
     <p>{{ intro }}</p>
@@ -15,7 +15,7 @@
   </section>
 
   @if (pageType === 'cuisines') {
-    <section class="directory-content">
+    <section class="directory-content" kReveal>
       <h2>Explore by cuisine</h2>
       <kahbi-visualization class="cuisine-universe" kind="universe" description="Cuisine discovery nodes representing Arabic, Indian, Italian, and Asian food." />
       <div class="taxonomy-grid">
@@ -30,7 +30,7 @@
   }
 
   @if (pageType === 'locations') {
-    <section class="directory-content">
+    <section class="directory-content" kReveal>
       <h2>Browse by location</h2>
       <div class="taxonomy-grid">
         @for (location of locationPages; track location.slug) {
@@ -44,9 +44,23 @@
   }
 
   @if (pageType === 'restaurants') {
-    <section class="directory-content">
+    <section class="directory-content" kReveal>
       <div class="directory-results-heading"><h2>{{ search ? 'Search results' : 'Restaurants to explore' }}</h2><span>{{ restaurants.length }} listed</span></div>
-      @if (loading) { <p class="state-message">Finding participating restaurants…</p> }
+      @if (loading) {
+        <div class="restaurant-grid restaurant-skeleton-grid" role="status" aria-live="polite">
+          <span class="sr-only">Finding participating restaurants…</span>
+          @for (skeleton of [1, 2, 3, 4, 5, 6]; track skeleton) {
+            <article class="restaurant-card skeleton-card" aria-hidden="true">
+              <div class="k-skeleton skeleton-art"></div>
+              <div class="skeleton-copy">
+                <span class="k-skeleton k-skeleton-line"></span>
+                <span class="k-skeleton k-skeleton-line short"></span>
+                <span class="k-skeleton k-skeleton-line"></span>
+              </div>
+            </article>
+          }
+        </div>
+      }
       @else if (failed) { <div class="state-message error-state"><p>Restaurant listings are temporarily unavailable.</p><button type="button" (click)="load()">Try again</button></div> }
       @else if (!restaurants.length) { <p class="state-message">No matching restaurants are listed right now. Try a different search or explore <a routerLink="/cuisines">cuisines</a>.</p> }
       @else {

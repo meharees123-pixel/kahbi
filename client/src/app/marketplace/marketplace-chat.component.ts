@@ -5,11 +5,12 @@ import { RouterLink } from '@angular/router';
 import { MarketplaceApiService, MarketplaceChatMessage, MarketplaceChatSource } from './marketplace-api.service';
 import { MarketplaceSeoService } from './seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from './public-site.components';
+import { ScrollRevealDirective } from '../shared/premium-motion.directive';
 
 @Component({
   selector: 'kahbi-marketplace-chat',
   standalone: true,
-  imports: [FormsModule, NgIcon, RouterLink, PublicHeaderComponent, PublicFooterComponent],
+  imports: [FormsModule, NgIcon, RouterLink, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './marketplace-chat.component.html',
   styleUrl: './marketplace-chat.component.css'
 })

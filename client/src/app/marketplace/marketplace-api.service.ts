@@ -1,9 +1,15 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Inject, Injectable, InjectionToken, inject } from '@angular/core';
-import { Observable, timeout } from 'rxjs';
+import { Inject, Injectable, InjectionToken, inject, isDevMode } from '@angular/core';
+import { Observable, shareReplay, timeout } from 'rxjs';
 
 export const MARKETPLACE_API_BASE_URL = new InjectionToken<string>('MARKETPLACE_API_BASE_URL', {
-  factory: () => '/api'
+  factory: () => {
+    if (typeof window === 'undefined' || !isDevMode()) return '/api';
+    const hostname = window.location.hostname;
+    return hostname === 'localhost' || hostname === '127.0.0.1'
+      ? `http://${hostname}:3000/api`
+      : '/api';
+  }
 });
 
 export interface PublicRestaurant {
@@ -62,6 +68,7 @@ export interface MarketplaceChatSource {
 @Injectable({ providedIn: 'root' })
 export class MarketplaceApiService {
   private readonly http = inject(HttpClient);
+  private brandLogoRequest: Observable<{ logoData: string }> | null = null;
 
   constructor(@Inject(MARKETPLACE_API_BASE_URL) private readonly apiBaseUrl: string) {}
 
@@ -76,6 +83,14 @@ export class MarketplaceApiService {
   getStats(): Observable<MarketplaceStats> {
     return this.http.get<MarketplaceStats>(`${this.apiBaseUrl}/public/marketplace/stats`)
       .pipe(timeout({ first: 5000 }));
+  }
+
+  getBrandLogo(): Observable<{ logoData: string }> {
+    if (!this.brandLogoRequest) {
+      this.brandLogoRequest = this.http.get<{ logoData: string }>(`${this.apiBaseUrl}/brand`)
+        .pipe(timeout({ first: 5000 }), shareReplay({ bufferSize: 1, refCount: false }));
+    }
+    return this.brandLogoRequest;
   }
 
   getRestaurant(id: string): Observable<RestaurantDetail> {

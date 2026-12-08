@@ -8,11 +8,12 @@ import { MarketplaceSeoService } from './seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from './public-site.components';
 import { cuisinePages, locationPages } from './public-content';
 import { KabhiVisualizationComponent } from '../shared/kabhi-visualization.component';
+import { ScrollRevealDirective } from '../shared/premium-motion.directive';
 
 @Component({
   selector: 'kahbi-restaurant-directory',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, PublicHeaderComponent, PublicFooterComponent],
+  imports: [DecimalPipe, FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './restaurant-directory.component.html',
   styleUrl: './restaurant-directory.component.css'
 })

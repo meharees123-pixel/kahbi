@@ -79,28 +79,8 @@
       </div>
     </section>
   </div>
-  <header class="topbar">
-    <a class="brand" href="/" (click)="$event.preventDefault(); navigateHome()">
-      <img *ngIf="brandLogoData; else textBrand" class="brand-logo" [src]="brandLogoData" alt="KABHI">
-      <ng-template #textBrand><img class="brand-icon" src="/assets/kabhi-logo.svg" alt=""><span>KABHI</span></ng-template>
-    </a>
-    <nav class="top-nav">
-      <ng-container *ngIf="!user || isCustomer">
-        <button class="nav-link" (click)="navigateRestaurants()">Restaurants</button>
-        <button class="nav-link" (click)="navigateOffers()">Offers</button>
-        <button class="nav-link" (click)="openFoodAssistant()">AI Search</button>
-        <a class="nav-link" href="/marketplace">For Restaurants</a>
-        <a class="nav-link" href="/blog">Blog</a>
-        <a class="nav-link" href="/contact">Support</a>
-        <button class="nav-link" *ngIf="!user" (click)="openLogin('CUSTOMER')">Sign In</button>
-        <button class="nav-link" *ngIf="isCustomer" (click)="view = 'track'; trackedOrder = null">Track order</button>
-        <button class="nav-link" *ngIf="isCustomer" (click)="loadMyOrders()">My orders</button>
-      </ng-container>
-      <button class="nav-link" *ngIf="isRestaurantUser" (click)="navigateRestaurantSection('dashboard')">Restaurant dashboard</button>
-      <button class="nav-link" *ngIf="isAdminUser" (click)="navigateAdminSection('dashboard')">Admin dashboard</button>
-    </nav>
+  <ng-template #accountActions>
     <div class="nav-actions">
-      <a class="button button-accent button-small order-food-cta" href="/" (click)="$event.preventDefault(); navigateHome()">Order Food</a>
       <button class="icon-button" *ngIf="cartCount > 0" (click)="openCart()" aria-label="View cart with {{ cartCount }} items"><ng-icon class="cart-icon" name="lucideShoppingBag" aria-hidden="true" />Cart <span class="cart-count">{{ cartCount }}</span></button>
       <div class="notification-control" *ngIf="isCustomer || isRestaurantUser">
         <button class="notification-bell" type="button" [attr.aria-expanded]="notificationPanelOpen" aria-label="Notifications" (click)="toggleNotificationPanel()">
@@ -129,8 +109,25 @@
         </section>
       </div>
       <span class="signed-user" *ngIf="user">{{ user.name }}</span>
-      <button class="button button-quiet button-small" *ngIf="user" (click)="logout()">Sign out</button>
+      <button class="button button-quiet button-small" *ngIf="user && (isRestaurantUser || isAdminUser)" (click)="logout()">Sign out</button>
     </div>
+  </ng-template>
+  <kahbi-public-header
+    *ngIf="!isRestaurantUser && !isAdminUser"
+    [logoSrc]="brandLogoData || null"
+    [signedIn]="!!user"
+    (signOut)="logout()">
+    <ng-container kahbi-header-actions>
+      <ng-container *ngTemplateOutlet="accountActions"></ng-container>
+    </ng-container>
+  </kahbi-public-header>
+  <header class="topbar" *ngIf="isRestaurantUser || isAdminUser">
+    <kahbi-brand [logoSrc]="brandLogoData || null" [destination]="isAdminUser ? '/admin' : '/partner'"></kahbi-brand>
+    <nav class="top-nav">
+      <button class="nav-link" *ngIf="isRestaurantUser" (click)="navigateRestaurantSection('dashboard')">Restaurant dashboard</button>
+      <button class="nav-link" *ngIf="isAdminUser" (click)="navigateAdminSection('dashboard')">Admin dashboard</button>
+    </nav>
+    <ng-container *ngTemplateOutlet="accountActions"></ng-container>
   </header>
 
   <div class="notification-order-backdrop" *ngIf="focusedNotificationOrder && isRestaurantUser" (click)="closeFocusedNotificationOrder()">
@@ -166,6 +163,7 @@
 
   <main>
   <section class="hero home-hero" *ngIf="view === 'home'">
+    <kahbi-visualization class="homepage-visualization" kind="neural" description="A subtle, connected food discovery visualization." />
     <div class="marketing-carousel" *ngIf="banners.length">
       <div
         class="marketing-carousel-frame"
@@ -198,6 +196,7 @@
             <a
               *ngIf="banner.ctaText && banner.ctaLink"
               class="marketing-slide-cta"
+              kMagnetic
               [href]="banner.ctaLink"
               [attr.target]="isExternalBannerLink(banner.ctaLink) ? '_blank' : null"
               [attr.rel]="isExternalBannerLink(banner.ctaLink) ? 'noopener noreferrer' : null">
@@ -233,7 +232,7 @@
           <ng-icon class="search-icon" name="lucideSearch" aria-hidden="true" />
           <input id="restaurant-search" name="restaurantSearch" [(ngModel)]="search" (ngModelChange)="onSearchInput()" (focus)="searchFocused = true" (blur)="deferSearchSuggestionClose()" (keyup.escape)="searchFocused = false" placeholder="Search restaurants, dishes, cuisines or offers" aria-label="Search restaurants, dishes, cuisines or offers" autocomplete="off">
           <button *ngIf="search" class="search-clear" type="button" aria-label="Clear search" (mousedown)="$event.preventDefault()" (click)="search = ''; searchRestaurants()"><ng-icon name="lucideX" aria-hidden="true" /></button>
-          <button class="button button-dark" type="submit" [disabled]="aiSearchLoading"><span class="search-inline-spinner" *ngIf="aiSearchLoading" aria-hidden="true"></span>{{ aiSearchLoading ? 'Searching' : 'Search' }}</button>
+          <button class="button button-dark" type="submit" kMagnetic [disabled]="aiSearchLoading"><span class="search-inline-spinner" *ngIf="aiSearchLoading" aria-hidden="true"></span>{{ aiSearchLoading ? 'Searching' : 'Search' }}</button>
         </form>
         <div class="search-suggestions" *ngIf="searchFocused">
           <ng-container *ngIf="search.trim(); else popularSearchSuggestions">
@@ -998,7 +997,7 @@
       <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title" (click)="$event.stopPropagation()">
         <button class="auth-modal-close" type="button" aria-label="Close sign in" (click)="closeLogin()"><ng-icon name="lucideX" aria-hidden="true" /></button>
         <div class="auth-wrap">
-      <div class="auth-aside"><span class="brand-mark">K</span><span class="eyebrow">{{ loginPortal === 'ADMIN' ? 'KABHI ADMIN' : loginPortal === 'RESTAURANT' ? 'RESTAURANT PORTAL' : 'WELCOME TO KABHI' }}</span><h2>{{ loginPortal === 'ADMIN' ? 'Platform oversight.' : loginPortal === 'RESTAURANT' ? 'Your kitchen, managed.' : 'Made for good moments.' }}</h2><p>{{ loginPortal === 'ADMIN' ? 'Manage restaurants, menus, and orders across KABHI.' : loginPortal === 'RESTAURANT' ? 'After signing in, open your Restaurant Dashboard and choose Import Menu to upload a menu file for review.' : 'Discover the kitchens worth knowing in Qatar.' }}</p></div>
+      <div class="auth-aside"><kahbi-brand [logoSrc]="brandLogoData || null"></kahbi-brand><span class="eyebrow">{{ loginPortal === 'ADMIN' ? 'KABHI ADMIN' : loginPortal === 'RESTAURANT' ? 'RESTAURANT PORTAL' : 'WELCOME TO KABHI' }}</span><h2>{{ loginPortal === 'ADMIN' ? 'Platform oversight.' : loginPortal === 'RESTAURANT' ? 'Your kitchen, managed.' : 'Made for good moments.' }}</h2><p>{{ loginPortal === 'ADMIN' ? 'Manage restaurants, menus, and orders across KABHI.' : loginPortal === 'RESTAURANT' ? 'After signing in, open your Restaurant Dashboard and choose Import Menu to upload a menu file for review.' : 'Discover the kitchens worth knowing in Qatar.' }}</p></div>
       <div class="auth-card">
         <span class="eyebrow">{{ authModalView === 'login' ? loginPortal + ' SIGN IN' : 'JOIN KABHI' }}</span><h1 id="auth-dialog-title">{{ authModalView === 'login' ? (loginPortal === 'CUSTOMER' ? 'Sign in with your phone.' : 'Sign in to your portal.') : (signupRestaurant ? 'List your restaurant.' : 'Create an account.') }}</h1>
         <div class="form-field" *ngIf="authModalView === 'signup'"><label>{{ signupRestaurant ? 'Owner name' : 'Full name' }}</label><input [(ngModel)]="signupName" placeholder="Your name"></div>
@@ -1606,7 +1605,7 @@
         <p class="muted">The logo is used across the customer site, partner registration, sign-in and dashboards. Clear it to use the KABHI text fallback.</p>
         <div class="partner-brand-controls">
           <img *ngIf="brandLogoDraft ?? brandLogoData; else adminBrandFallback" class="brand-admin-preview" [src]="brandLogoDraft ?? brandLogoData" alt="KABHI logo preview">
-          <ng-template #adminBrandFallback><span class="brand-mark">K</span><strong>KABHI</strong></ng-template>
+          <ng-template #adminBrandFallback><kahbi-brand [destination]="'/admin'"></kahbi-brand></ng-template>
           <label class="button button-quiet button-small image-file-button">Choose logo<input type="file" accept="image/jpeg,image/png,image/webp" (change)="chooseBrandLogo($event)"></label>
           <button class="button button-accent button-small" *ngIf="brandLogoDraft !== null" (click)="saveBrandLogo()">Save logo</button>
           <button class="button button-quiet button-small" *ngIf="brandLogoData" (click)="removeBrandLogo()">Restore text logo</button>
@@ -2034,5 +2033,6 @@
     <button type="button" *ngIf="!isCustomer" [class.active]="view === 'track'" [attr.aria-current]="view === 'track' ? 'page' : null" (click)="trackedOrder = null; view = 'track'"><ng-icon name="lucideMapPin" aria-hidden="true" />Track</button>
     <button type="button" *ngIf="isCustomer" [class.active]="view === 'customerAddresses'" [attr.aria-current]="view === 'customerAddresses' ? 'page' : null" (click)="openCustomerAddressManager()"><ng-icon name="lucideMapPin" aria-hidden="true" />Addresses</button>
   </nav>
-  <footer class="footer"><a class="brand" href="/" (click)="$event.preventDefault(); navigateHome()"><img *ngIf="brandLogoData; else footerTextBrand" class="brand-logo" [src]="brandLogoData" alt="KABHI"><ng-template #footerTextBrand><img class="brand-icon" src="/assets/kabhi-logo.svg" alt=""><span>KABHI</span></ng-template></a><span>Good food, from Qatar's own kitchens.</span><nav class="footer-links"><a href="/about" (click)="$event.preventDefault(); openLegalPage('/about')">About KABHI</a><a href="/contact" (click)="$event.preventDefault(); openLegalPage('/contact')">Contact Us</a><a href="/terms/restaurant-partner" (click)="$event.preventDefault(); openLegalPage('/terms/restaurant-partner')">Terms</a><a href="/privacy" (click)="$event.preventDefault(); openLegalPage('/privacy')">Privacy</a><a href="/policies" (click)="$event.preventDefault(); openLegalPage('/policies')">Platform policies</a></nav><span class="footer-currency">QATAR · QAR</span></footer>
+  <kahbi-public-footer *ngIf="!isRestaurantUser && !isAdminUser" [logoSrc]="brandLogoData || null"></kahbi-public-footer>
+  <footer class="footer" *ngIf="isRestaurantUser || isAdminUser"><kahbi-brand [logoSrc]="brandLogoData || null" [destination]="isAdminUser ? '/admin' : '/partner'"></kahbi-brand><span>Good food, from Qatar's own kitchens.</span><nav class="footer-links"><a href="/about" (click)="$event.preventDefault(); openLegalPage('/about')">About KABHI</a><a href="/contact" (click)="$event.preventDefault(); openLegalPage('/contact')">Contact Us</a><a href="/terms/restaurant-partner" (click)="$event.preventDefault(); openLegalPage('/terms/restaurant-partner')">Terms</a><a href="/privacy" (click)="$event.preventDefault(); openLegalPage('/privacy')">Privacy</a><a href="/policies" (click)="$event.preventDefault(); openLegalPage('/policies')">Platform policies</a></nav><span class="footer-currency">QATAR · QAR</span></footer>
 </div>

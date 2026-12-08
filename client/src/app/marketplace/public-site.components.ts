@@ -1,52 +1,142 @@
-import { Component } from '@angular/core';
-import { NgIcon } from '@ng-icons/core';
+import { AsyncPipe } from '@angular/common';
+import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { MarketplaceApiService } from './marketplace-api.service';
+import { catchError, map, of } from 'rxjs';
+
+@Component({
+  selector: 'kahbi-brand',
+  standalone: true,
+  imports: [AsyncPipe, RouterLink],
+  template: `
+    <a class="kabhi-brand-link" [routerLink]="destination" aria-label="KABHI home">
+      @if (logoSrc) {
+        <img class="kabhi-brand-image" [src]="logoSrc" alt="KABHI">
+      } @else if (sharedLogo$ | async; as sharedLogo) {
+        <img class="kabhi-brand-image" [src]="sharedLogo" alt="KABHI">
+      } @else {
+        <img class="kabhi-brand-mark" src="/assets/kabhi-logo.svg" alt=""><b>KABHI</b>
+      }
+    </a>
+  `,
+  styles: [`
+    :host { display: inline-flex; }
+    .kabhi-brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: inherit;
+      font: 700 15px var(--k-font, Inter, sans-serif);
+      letter-spacing: .2em;
+      text-decoration: none;
+    }
+    .kabhi-brand-symbol,
+    .kabhi-brand-mark,
+    .kabhi-brand-image {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      place-items: center;
+      border-radius: 11px 11px 11px 3px;
+      object-fit: cover;
+    }
+    .kabhi-brand-mark {
+      border-radius: 8px;
+    }
+    .kabhi-brand-image {
+      width: auto;
+      max-width: 168px;
+      height: auto;
+      max-height: 43px;
+      object-fit: contain;
+      border-radius: 0;
+    }
+    .kabhi-brand-symbol {
+      background: var(--k-plum, #111827);
+      box-shadow: 0 6px 18px rgb(17 24 39 / 18%);
+      color: var(--k-gold, #e9c56b);
+      font: italic 22px Georgia, serif;
+      letter-spacing: 0;
+    }
+  `]
+})
+export class KabhiBrandComponent {
+  private readonly api = inject(MarketplaceApiService);
+
+  @Input() logoSrc: string | null = null;
+  @Input() destination = '/';
+
+  readonly sharedLogo$ = this.api.getBrandLogo().pipe(
+    map(({ logoData }) => logoData || null),
+    catchError((error: unknown) => {
+      console.error('KABHI brand logo could not be loaded; using the local logo.', error);
+      return of(null);
+    })
+  );
+}
 
 @Component({
   selector: 'kahbi-public-header',
   standalone: true,
-  imports: [NgIcon, RouterLink],
+  imports: [KabhiBrandComponent, RouterLink],
   template: `
-    <header class="public-header">
-      <a class="brand-mark" routerLink="/" aria-label="KABHI home"><span>k</span><b>KABHI</b></a>
-      <nav aria-label="Main navigation">
-        <a routerLink="/restaurants">Restaurants</a>
-        <a routerLink="/search" [queryParams]="{ search: 'Current offers' }">Offers</a>
-        <a routerLink="/chat">AI Search</a>
-        <a routerLink="/marketplace">For Restaurants</a>
-        <a routerLink="/blog">Blog</a>
-        <a routerLink="/contact">Support</a>
-        <a routerLink="/login/customer">Sign In</a>
+    <header class="public-header" [class.menu-open]="menuOpen">
+      <kahbi-brand [logoSrc]="logoSrc"></kahbi-brand>
+      <nav id="public-navigation" aria-label="Main navigation">
+        <a routerLink="/restaurants" (click)="closeMenu()">Restaurants</a>
+        <a routerLink="/search" [queryParams]="{ search: 'Current offers' }" (click)="closeMenu()">Offers</a>
+        <a routerLink="/chat" (click)="closeMenu()">AI Search</a>
+        <a routerLink="/for-restaurants" (click)="closeMenu()">Partner With KABHI</a>
+        <a routerLink="/blog" (click)="closeMenu()">Blog</a>
+        <a routerLink="/marketplace-chat" (click)="closeMenu()">Support</a>
+        @if (signedIn) {
+          <button type="button" (click)="signOut.emit(); closeMenu()">Sign out</button>
+        } @else {
+          <a routerLink="/login/customer" (click)="closeMenu()">Sign in</a>
+        }
       </nav>
       <div class="header-actions">
-        <a class="button button-brand" routerLink="/">Order Food <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
+        <ng-content select="[kahbi-header-actions]"></ng-content>
+        <button class="mobile-menu-toggle" type="button" [attr.aria-expanded]="menuOpen" aria-controls="public-navigation" [attr.aria-label]="menuOpen ? 'Close navigation menu' : 'Open navigation menu'" (click)="menuOpen = !menuOpen"><span></span><span></span></button>
       </div>
     </header>
   `,
   styleUrl: './public-site.css'
 })
-export class PublicHeaderComponent {}
+export class PublicHeaderComponent {
+  @Input() logoSrc: string | null = null;
+  @Input() signedIn = false;
+  @Output() signOut = new EventEmitter<void>();
+
+  menuOpen = false;
+
+  closeMenu(): void {
+    this.menuOpen = false;
+  }
+}
 
 @Component({
   selector: 'kahbi-public-footer',
   standalone: true,
-  imports: [RouterLink],
+  imports: [KabhiBrandComponent, RouterLink],
   template: `
     <footer class="public-footer">
-      <div class="footer-main">
-        <div class="footer-brand">
-          <a class="brand-mark" routerLink="/"><span>k</span><b>KABHI</b></a>
-          <p>Food, your way.<br>AI-powered discovery for Qatar.</p>
-        </div>
-        <div><h2>Explore</h2><a routerLink="/restaurants">Restaurants</a><a routerLink="/cuisines">Cuisines</a><a routerLink="/locations">Locations</a><a routerLink="/blog">Journal</a></div>
-        <div><h2>For partners</h2><a routerLink="/for-restaurants">Join KABHI</a><a routerLink="/pricing">Pricing</a><a routerLink="/partner">Restaurant login</a><a routerLink="/contact">Book a conversation</a></div>
-        <div><h2>Help</h2><a routerLink="/marketplace-chat">KABHI guide</a><a routerLink="/faq">FAQs</a><a routerLink="/contact">Contact</a></div>
-      </div>
-      <div class="footer-bottom"><span>© {{ year }} KABHI. Made for Qatar.</span><span><a routerLink="/privacy">Privacy</a><a routerLink="/terms">Terms</a></span></div>
+      <kahbi-brand [logoSrc]="logoSrc"></kahbi-brand>
+      <span class="footer-description">Good food, from Qatar's own kitchens.</span>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a routerLink="/about">About KABHI</a>
+        <a routerLink="/contact">Contact Us</a>
+        <a routerLink="/terms/restaurant-partner">Terms</a>
+        <a routerLink="/privacy">Privacy</a>
+        <a routerLink="/policies">Platform policies</a>
+      </nav>
+      <span class="footer-currency">QATAR · QAR</span>
     </footer>
   `,
   styleUrl: './public-site.css'
 })
 export class PublicFooterComponent {
+  @Input() logoSrc: string | null = null;
   readonly year = new Date().getFullYear();
 }

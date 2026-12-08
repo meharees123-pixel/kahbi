@@ -1,14 +1,14 @@
 <kahbi-public-header></kahbi-public-header>
 <main class="seo-page">
   @if (notFound) {
-    <section class="seo-hero"><p class="eyebrow">KABHI MARKETPLACE</p><h1>We couldn't find that page.</h1><p>Explore the KABHI marketplace and discover food across Qatar.</p><a class="button button-brand" routerLink="/">Back to KABHI home</a></section>
+    <section class="seo-hero" kReveal><p class="eyebrow">KABHI MARKETPLACE</p><h1>We couldn't find that page.</h1><p>Explore the KABHI marketplace and discover food across Qatar.</p><a class="button button-brand" routerLink="/" kMagnetic>Back to KABHI home</a></section>
   } @else if (page) {
-    <section class="seo-hero">
+    <section class="seo-hero" kReveal>
       <p class="eyebrow">KABHI · QATAR FOOD MARKETPLACE</p><h1>{{ page.title }}</h1><p>{{ page.intro }}</p>
-      <div class="hero-links"><a class="button button-brand" routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask the KABHI guide</a></div>
+      <div class="hero-links"><a class="button button-brand" routerLink="/restaurants" kMagnetic>Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask the KABHI guide</a></div>
     </section>
     @if (path === 'ai-food-assistant' || path === 'for-restaurants') {
-      <section class="visual-story">
+      <section class="visual-story" kReveal>
         <div><p class="eyebrow dark-eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> {{ path === 'ai-food-assistant' ? 'A BETTER WAY TO DISCOVER' : 'BUILT FOR RESTAURANT GROWTH' }}</p>
           <h2>{{ path === 'ai-food-assistant' ? 'From your craving to a thoughtful shortlist.' : 'Make your menu easier to discover.' }}</h2>
           <p>{{ path === 'ai-food-assistant' ? 'KABHI connects what customers ask for with participating restaurant information, helping people explore and choose.' : 'See how discovery, customer interest, and restaurant insights can connect in one marketplace.' }}</p>
@@ -17,7 +17,7 @@
       </section>
     }
     @if (path === 'faq') {
-      <section class="seo-content faq-content">
+      <section class="seo-content faq-content" kReveal>
         <p class="eyebrow dark-eyebrow">HELP, WITHOUT THE HUNT</p><h2>Frequently asked questions</h2>
         <form class="faq-search" (ngSubmit)="searchFaq()">
           <label for="faq-search-query">Search KABHI help topics</label>
@@ -33,7 +33,7 @@
         <a class="text-link" routerLink="/marketplace-chat">Still curious? Ask the KABHI guide <ng-icon name="lucideArrowRight" aria-hidden="true" /></a>
       </section>
     } @else if (path === 'contact' || path === 'for-restaurants') {
-      <section class="seo-content contact-content">
+      <section class="seo-content contact-content" kReveal>
         <div><p class="eyebrow dark-eyebrow">{{ path === 'contact' ? 'GET IN TOUCH' : 'LET’S BUILD SOMETHING GOOD' }}</p><h2>{{ path === 'contact' ? 'We’d love to hear from you.' : 'Bring your restaurant to KABHI.' }}</h2><p>{{ path === 'contact' ? 'Tell us a little about what you need, and the right person on our team will follow up.' : 'Share a few details about your restaurant. Our team will get in touch about onboarding, tools, and current partnership terms.' }}</p>
           <div class="partner-points"><span><ng-icon name="lucideCheck" aria-hidden="true" /> Food-first discovery</span><span><ng-icon name="lucideCheck" aria-hidden="true" /> Restaurant-led delivery</span><span><ng-icon name="lucideCheck" aria-hidden="true" /> Terms explained before onboarding</span></div>
         </div>
@@ -53,20 +53,20 @@
         </form>
       </section>
     } @else if (path.startsWith('cuisine/')) {
-      <section class="seo-content">
+      <section class="seo-content" kReveal>
         <div class="content-heading"><div><p class="eyebrow dark-eyebrow">A TASTE OF QATAR</p><h2>Popular dishes to explore</h2></div><p>Menu availability is supplied by each restaurant and may change.</p></div>
         <div class="dish-chips">@for (cuisine of cuisinePages; track cuisine.slug) { @if (page.title.startsWith(cuisine.name)) { @for (dish of cuisine.dishes; track dish) { <span>{{ dish }}</span> } } }</div>
         @for (section of page.sections; track section.heading) { <article class="content-section"><h3>{{ section.heading }}</h3><p>{{ section.text }}</p></article> }
         @if (relatedRestaurants.length) { <div class="related-list"><h2>Restaurants to explore</h2><div class="related-grid">@for (restaurant of relatedRestaurants; track restaurant._id) { <a [routerLink]="restaurantPath(restaurant)"><b>{{ restaurant.name }}</b><span>{{ restaurant.cuisine.join(' · ') || restaurant.category }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></span></a> }</div></div> }
       </section>
     } @else if (path.startsWith('location/')) {
-      <section class="seo-content">
+      <section class="seo-content" kReveal>
         @for (section of page.sections; track section.heading) { <article class="content-section"><h2>{{ section.heading }}</h2><p>{{ section.text }}</p></article> }
         @if (relatedRestaurants.length) { <div class="related-list"><h2>Participating restaurants</h2><div class="related-grid">@for (restaurant of relatedRestaurants; track restaurant._id) { <a [routerLink]="restaurantPath(restaurant)"><b>{{ restaurant.name }}</b><span>{{ restaurant.address || restaurant.category }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></span></a> }</div></div> }
         <div class="related-links"><a routerLink="/restaurants">All restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a routerLink="/locations">Other locations <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a></div>
       </section>
     } @else {
-      <section class="seo-content">
+      <section class="seo-content" kReveal>
         @for (section of page.sections; track section.heading) { <article class="content-section"><h2>{{ section.heading }}</h2><p>{{ section.text }}</p></article> }
         @if (path === 'pricing') { <div class="pricing-callout"><span>PARTNERSHIP TERMS, WITHOUT GUESSWORK</span><p>We’ll walk you through applicable fees and commercial terms before onboarding.</p><a routerLink="/contact">Talk to our team <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a></div> }
         @if (path === 'restaurants-in-qatar' || path === 'restaurant-marketplace-qatar') { <a class="text-link" routerLink="/restaurants">Browse participating restaurants <ng-icon name="lucideArrowRight" aria-hidden="true" /></a> }
@@ -74,7 +74,7 @@
       </section>
     }
     @if (page.faqs.length && path !== 'faq') {
-      <section class="faq-bottom"><div><p class="eyebrow">GOOD TO KNOW</p><h2>A few useful answers.</h2></div><div>@for (faq of page.faqs; track faq[0]) { <details><summary>{{ faq[0] }}<ng-icon name="lucidePlus" aria-hidden="true" /></summary><p>{{ faq[1] }}</p></details> }</div></section>
+      <section class="faq-bottom" kReveal><div><p class="eyebrow">GOOD TO KNOW</p><h2>A few useful answers.</h2></div><div>@for (faq of page.faqs; track faq[0]) { <details><summary>{{ faq[0] }}<ng-icon name="lucidePlus" aria-hidden="true" /></summary><p>{{ faq[1] }}</p></details> }</div></section>
     }
   }
 </main>

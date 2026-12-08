@@ -7,11 +7,12 @@ import { PublicFooterComponent, PublicHeaderComponent } from '../marketplace/pub
 import { cuisinePages, locationPages, PublicSeoPage, publicSeoPages } from '../marketplace/public-content';
 import { MarketplaceSeoService } from '../marketplace/seo.service';
 import { KabhiVisualizationComponent } from '../shared/kabhi-visualization.component';
+import { MagneticCtaDirective, ScrollRevealDirective } from '../shared/premium-motion.directive';
 
 @Component({
   selector: 'kahbi-seo-page',
   standalone: true,
-  imports: [FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, PublicHeaderComponent, PublicFooterComponent],
+  imports: [FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, MagneticCtaDirective, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './seo-page.component.html',
   styleUrl: './seo-page.component.css'
 })

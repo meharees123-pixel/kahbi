@@ -2,7 +2,7 @@
 
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpContext, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
-import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NgIcon } from '@ng-icons/core';
 import { finalize, firstValueFrom, switchMap } from 'rxjs';
@@ -11,6 +11,10 @@ import { SKIP_GLOBAL_LOADING } from './loading.interceptor';
 import { FirebasePhoneAuthService } from './firebase-phone-auth.service';
 import { FoodCardComponent } from './food-card.component';
 import { MarketplaceSeoService } from './marketplace/seo.service';
+import { MARKETPLACE_API_BASE_URL } from './marketplace/marketplace-api.service';
+import { KabhiBrandComponent, PublicFooterComponent, PublicHeaderComponent } from './marketplace/public-site.components';
+import { KabhiVisualizationComponent } from './shared/kabhi-visualization.component';
+import { MagneticCtaDirective } from './shared/premium-motion.directive';
 import { isOrderStatusEvent, type NotificationEvent, type OrderStatusEvent } from './notification-events.mjs';
 
 declare global {
@@ -610,7 +614,7 @@ type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 @Component({
   selector: 'kahbi-ordering-app',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgIcon, FoodCardComponent],
+  imports: [CommonModule, FormsModule, NgIcon, FoodCardComponent, KabhiBrandComponent, PublicFooterComponent, PublicHeaderComponent, KabhiVisualizationComponent, MagneticCtaDirective],
   templateUrl: './app.component.html'
 })
 export class AppComponent implements OnInit, OnDestroy {
@@ -716,9 +720,7 @@ export class AppComponent implements OnInit, OnDestroy {
   ];
   private readonly maxMenuImportFiles = 10;
   private readonly maxMenuPhotoBatchBytes = 20 * 1024 * 1024;
- private readonly api = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  ? 'http://localhost:3000/api'
-  : '/api';
+  private readonly api = inject(MARKETPLACE_API_BASE_URL);
   private readonly tokenKey = 'kahbi.session';
   private readonly cartStorageKey = 'kahbi.guest-cart';
   private readonly deliveryLocationKeys = {

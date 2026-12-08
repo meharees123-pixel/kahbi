@@ -1,4 +1,3 @@
-import { DecimalPipe } from '@angular/common';
 import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -7,11 +6,12 @@ import { MarketplaceApiService, MarketplaceStats } from './marketplace-api.servi
 import { MarketplaceSeoService } from './seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from './public-site.components';
 import { KabhiVisualizationComponent } from '../shared/kabhi-visualization.component';
+import { CountUpDirective, MagneticCtaDirective, ScrollRevealDirective } from '../shared/premium-motion.directive';
 
 @Component({
   selector: 'kahbi-marketplace-home',
   standalone: true,
-  imports: [DecimalPipe, FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, PublicHeaderComponent, PublicFooterComponent],
+  imports: [FormsModule, NgIcon, RouterLink, KabhiVisualizationComponent, CountUpDirective, MagneticCtaDirective, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './marketplace-home.component.html',
   styleUrl: './marketplace-home.component.css'
 })
