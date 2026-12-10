@@ -103,6 +103,53 @@ function booleanValue(value, field, fallback = false) {
   return value;
 }
 
+function policyAudienceFilter(restaurantId, restaurantCreatedAt) {
+  const futureRestaurant = restaurantCreatedAt ? {
+    applyToFutureRestaurants: true,
+    publishedAt: { $lt: restaurantCreatedAt }
+  } : null;
+  return {
+    $or: [
+      { targetScope: { $exists: false } },
+      { targetScope: "GLOBAL" },
+      { targetScope: "SELECTED", targetRestaurantIds: restaurantId },
+      ...(futureRestaurant ? [futureRestaurant] : [])
+    ]
+  };
+}
+
+function pagination(query, defaultLimit = 25) {
+  const parsedPage = Number.parseInt(query.page, 10);
+  const parsedLimit = Number.parseInt(query.limit, 10);
+  const page = Number.isInteger(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 100000) : 1;
+  const limit = Number.isInteger(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : defaultLimit;
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+async function policyAudience(req, Restaurant, fallback = {}) {
+  const targetScope = req.body.targetScope ?? fallback.targetScope ?? "GLOBAL";
+  if (!["GLOBAL", "SELECTED"].includes(targetScope)) fail(400, "Select a valid policy audience.");
+  const applyToFutureRestaurants = booleanValue(
+    req.body.applyToFutureRestaurants,
+    "Future restaurant targeting",
+    fallback.applyToFutureRestaurants || false
+  );
+  if (targetScope === "GLOBAL") {
+    return { targetScope, targetRestaurantIds: [], applyToFutureRestaurants: false };
+  }
+  const rawIds = req.body.targetRestaurantIds ?? fallback.targetRestaurantIds;
+  if (!Array.isArray(rawIds) || rawIds.length === 0 || rawIds.length > 500) {
+    fail(400, "Select at least one restaurant for this policy.");
+  }
+  if (rawIds.some((restaurantId) => !mongoose.isValidObjectId(restaurantId))) {
+    fail(400, "A selected restaurant identifier is invalid.");
+  }
+  const targetRestaurantIds = [...new Set(rawIds.map(String))];
+  const found = await Restaurant.countDocuments({ _id: { $in: targetRestaurantIds } });
+  if (found !== targetRestaurantIds.length) fail(400, "One or more selected restaurants do not exist.");
+  return { targetScope, targetRestaurantIds, applyToFutureRestaurants };
+}
+
 function validateAttachment(file) {
   const type = file.mimetype;
   const bytes = file.buffer;
@@ -236,12 +283,64 @@ function registerAdminOperations(app, {
     return ticket;
   }
 
+  async function restaurantPolicyAudience(user) {
+    const restaurant = await Restaurant.findById(user.restaurantId).select("createdAt").lean();
+    if (!restaurant) fail(403, "Your restaurant account is unavailable.");
+    return policyAudienceFilter(user.restaurantId, restaurant.createdAt);
+  }
+
+  async function restaurantPolicyFilter(policyId, user) {
+    return {
+      _id: policyId,
+      status: "Published",
+      ...(await restaurantPolicyAudience(user))
+    };
+  }
+
   async function ticketPayload(ticket, admin) {
     return {
       ...ticket,
       id: String(ticket._id),
       messages: await ticketMessages(ticket._id, admin)
     };
+  }
+
+  async function ticketPayloads(tickets, admin) {
+    if (!tickets.length) return [];
+    const ticketIds = tickets.map((ticket) => ticket._id);
+    const messageFilter = { ticketId: { $in: ticketIds } };
+    if (!admin) messageFilter.isInternal = false;
+    const [messages, attachments] = await Promise.all([
+      SupportMessage.find(messageFilter).sort({ createdAt: 1 }).lean(),
+      SupportAttachment.find({ ticketId: { $in: ticketIds } })
+        .select("_id ticketId messageId filename mimeType size createdAt").lean()
+    ]);
+    const attachmentsByMessage = new Map();
+    for (const attachment of attachments) {
+      const key = String(attachment.messageId);
+      if (!attachmentsByMessage.has(key)) attachmentsByMessage.set(key, []);
+      attachmentsByMessage.get(key).push({
+        id: String(attachment._id),
+        filename: attachment.filename,
+        mimeType: attachment.mimeType,
+        size: attachment.size
+      });
+    }
+    const messagesByTicket = new Map();
+    for (const message of messages) {
+      const key = String(message.ticketId);
+      if (!messagesByTicket.has(key)) messagesByTicket.set(key, []);
+      messagesByTicket.get(key).push({
+        ...message,
+        id: String(message._id),
+        attachments: attachmentsByMessage.get(String(message._id)) || []
+      });
+    }
+    return tickets.map((ticket) => ({
+      ...ticket,
+      id: String(ticket._id),
+      messages: messagesByTicket.get(String(ticket._id)) || []
+    }));
   }
 
   async function appendTicketMessage({ req, ticket, content, internal = false, files = [] }) {
@@ -377,11 +476,17 @@ function registerAdminOperations(app, {
     res.json({ policies, categories: POLICY_CATEGORIES });
   }));
 
+  app.get("/api/admin/policy-targets", auth(), roles(...ADMIN_ROLES), route(async (_req, res) => {
+    const restaurants = await Restaurant.find().select("_id name status").sort({ name: 1 }).lean();
+    res.json({ restaurants });
+  }));
+
   app.post("/api/admin/policies", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
     if (!POLICY_CATEGORIES.includes(req.body.category)) fail(400, "Select a valid policy category.");
     const effectiveDate = validDate(req.body.effectiveDate, "Effective date");
     const expiresAt = validDate(req.body.expiresAt, "Expiration date");
     if (effectiveDate && expiresAt && expiresAt <= effectiveDate) fail(400, "Expiration date must be after the effective date.");
+    const audience = await policyAudience(req, Restaurant);
     const policy = await Policy.create({
       title: text(req.body.title, "Title", 180, true),
       description: text(req.body.description || "", "Description", 1000),
@@ -393,7 +498,8 @@ function registerAdminOperations(app, {
       effectiveDate,
       expiresAt,
       mandatory: booleanValue(req.body.mandatory, "Mandatory"),
-      requiresAcceptance: booleanValue(req.body.requiresAcceptance, "Acceptance requirement")
+      requiresAcceptance: booleanValue(req.body.requiresAcceptance, "Acceptance requirement"),
+      ...audience
     });
     policy.versionGroupId = policy._id;
     await policy.save();
@@ -406,7 +512,8 @@ function registerAdminOperations(app, {
     if (!current) fail(404, "Policy not found.");
     if (current.status === "Archived") fail(409, "Archived policies cannot be edited.");
     if (Object.hasOwn(req.body, "status")) fail(400, "Use the publish or archive action to change policy status.");
-    const contentFields = ["title", "description", "content", "category", "effectiveDate", "expiresAt", "mandatory", "requiresAcceptance"];
+    const audienceFields = ["targetScope", "targetRestaurantIds", "applyToFutureRestaurants"];
+    const contentFields = ["title", "description", "content", "category", "effectiveDate", "expiresAt", "mandatory", "requiresAcceptance", ...audienceFields];
     const changesContent = contentFields.some((field) => Object.hasOwn(req.body, field));
     if (current.status === "Published" && changesContent) {
       const copy = current.toObject();
@@ -416,6 +523,7 @@ function registerAdminOperations(app, {
       delete copy.__v;
       Object.assign(copy, {
         status: "Draft",
+        publishedAt: null,
         version: nextPolicyVersion(current.version),
         versionGroupId: current.versionGroupId || current._id,
         supersedesPolicyId: current._id,
@@ -429,6 +537,9 @@ function registerAdminOperations(app, {
         ...(Object.hasOwn(req.body, "mandatory") ? { mandatory: booleanValue(req.body.mandatory, "Mandatory") } : {}),
         ...(Object.hasOwn(req.body, "requiresAcceptance") ? { requiresAcceptance: booleanValue(req.body.requiresAcceptance, "Acceptance requirement") } : {})
       });
+      if (audienceFields.some((field) => Object.hasOwn(req.body, field))) {
+        Object.assign(copy, await policyAudience(req, Restaurant, current));
+      }
       if (copy.effectiveDate && copy.expiresAt && copy.expiresAt <= copy.effectiveDate) fail(400, "Expiration date must be after the effective date.");
       if (!POLICY_CATEGORIES.includes(copy.category)) fail(400, "Select a valid policy category.");
       const policy = await Policy.create(copy);
@@ -446,6 +557,9 @@ function registerAdminOperations(app, {
     if (Object.hasOwn(req.body, "expiresAt")) current.expiresAt = validDate(req.body.expiresAt, "Expiration date");
     if (Object.hasOwn(req.body, "mandatory")) current.mandatory = booleanValue(req.body.mandatory, "Mandatory");
     if (Object.hasOwn(req.body, "requiresAcceptance")) current.requiresAcceptance = booleanValue(req.body.requiresAcceptance, "Acceptance requirement");
+    if (audienceFields.some((field) => Object.hasOwn(req.body, field))) {
+      Object.assign(current, await policyAudience(req, Restaurant, current));
+    }
     if (current.effectiveDate && current.expiresAt && current.expiresAt <= current.effectiveDate) fail(400, "Expiration date must be after the effective date.");
     await current.save();
     await writeAudit({ user: req.user, action: "POLICY_UPDATED", entity: "Policy", entityId: current._id, details: { fields: contentFields.filter((field) => Object.hasOwn(req.body, field)) } });
@@ -468,12 +582,22 @@ function registerAdminOperations(app, {
     const groupId = policy.versionGroupId || policy._id;
     await Policy.updateMany({ $or: [{ versionGroupId: groupId }, { _id: groupId }], _id: { $ne: policy._id }, status: "Published" }, { $set: { status: "Archived" } });
     policy.status = "Published";
+    policy.publishedAt = new Date();
     await policy.save();
     await writeAudit({ user: req.user, action: "POLICY_PUBLISHED", entity: "Policy", entityId: policy._id, details: { version: policy.version } });
     const isUpdated = Boolean(policy.supersedesPolicyId);
     await notifyAdmins(`policy-published:${policy._id}`, isUpdated ? "Policy updated" : "Policy published",
       `${policy.title} (${policy.version}) is now published.`, "POLICY", policy._id);
-    const restaurants = await Restaurant.find({ status: "APPROVED" }).select("_id email name").lean();
+    const restaurantFilter = policy.targetScope === "SELECTED"
+      ? {
+          status: "APPROVED",
+          $or: [
+            { _id: { $in: policy.targetRestaurantIds || [] } },
+            ...(policy.applyToFutureRestaurants ? [{ createdAt: { $gt: policy.publishedAt } }] : [])
+          ]
+        }
+      : { status: "APPROVED" };
+    const restaurants = await Restaurant.find(restaurantFilter).select("_id email name").lean();
     for (const restaurant of restaurants) {
       await notifyRestaurant(restaurant._id, `policy-published:${policy._id}`, isUpdated ? "Policy updated" : "New policy published",
         `${policy.title} (${policy.version}) is available.`, "POLICY", policy._id);
@@ -497,12 +621,24 @@ function registerAdminOperations(app, {
   }));
 
   app.get("/api/admin/policies/:id/acceptances", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
-    const policy = await Policy.findById(id(req.params.id, "policy")).select("versionGroupId _id");
+    const policy = await Policy.findById(id(req.params.id, "policy"))
+      .select("versionGroupId _id targetScope targetRestaurantIds applyToFutureRestaurants publishedAt");
     if (!policy) fail(404, "Policy not found.");
     const acceptances = await PolicyAcceptance.find({ policyId: policy._id })
       .populate("restaurantId", "name").populate("acceptedBy", "name role")
       .sort({ createdAt: -1 }).limit(500).lean();
-    const restaurants = await Restaurant.find({ status: "APPROVED" }).select("_id name").lean();
+    const restaurantFilter = policy.targetScope === "SELECTED"
+      ? {
+          status: "APPROVED",
+          $or: [
+            { _id: { $in: policy.targetRestaurantIds || [] } },
+            ...(policy.applyToFutureRestaurants && policy.publishedAt
+              ? [{ createdAt: { $gt: policy.publishedAt } }]
+              : [])
+          ]
+        }
+      : { status: "APPROVED" };
+    const restaurants = await Restaurant.find(restaurantFilter).select("_id name").lean();
     const latestByRestaurant = new Map();
     for (const acceptance of acceptances) {
       const restaurantId = String(acceptance.restaurantId?._id || acceptance.restaurantId);
@@ -518,7 +654,7 @@ function registerAdminOperations(app, {
   }));
 
   app.get("/api/restaurant/policies", auth(), roles(...RESTAURANT_ROLES), route(async (req, res) => {
-    const filter = { status: "Published" };
+    const filter = { status: "Published", ...(await restaurantPolicyAudience(req.user)) };
     if (req.query.category && POLICY_CATEGORIES.includes(req.query.category)) filter.category = req.query.category;
     if (req.query.q) {
       const query = text(req.query.q, "Search", 120);
@@ -546,7 +682,7 @@ function registerAdminOperations(app, {
   }));
 
   app.get("/api/restaurant/policies/:id", auth(), roles(...RESTAURANT_ROLES), route(async (req, res) => {
-    const policy = await Policy.findOne({ _id: id(req.params.id, "policy"), status: "Published" }).lean();
+    const policy = await Policy.findOne(await restaurantPolicyFilter(id(req.params.id, "policy"), req.user)).lean();
     if (!policy) fail(404, "Published policy not found.");
     await PolicyView.create({ policyId: policy._id, restaurantId: req.user.restaurantId, userId: req.user._id });
     const acceptance = await PolicyAcceptance.findOne({
@@ -557,7 +693,7 @@ function registerAdminOperations(app, {
   }));
 
   app.get("/api/restaurant/policies/:id/download", auth(), roles(...RESTAURANT_ROLES), route(async (req, res) => {
-    const policy = await Policy.findOne({ _id: id(req.params.id, "policy"), status: "Published" }).lean();
+    const policy = await Policy.findOne(await restaurantPolicyFilter(id(req.params.id, "policy"), req.user)).lean();
     if (!policy) fail(404, "Published policy not found.");
     const body = `${policy.title}\n${policy.category} · Version ${policy.version}\nEffective: ${policy.effectiveDate ? new Date(policy.effectiveDate).toISOString().slice(0, 10) : "Upon publication"}\n\n${policy.content}`;
     res.set({
@@ -570,7 +706,7 @@ function registerAdminOperations(app, {
   }));
 
   app.post("/api/restaurant/policies/:id/acceptance", auth(), roles(...RESTAURANT_ROLES), route(async (req, res) => {
-    const policy = await Policy.findOne({ _id: id(req.params.id, "policy"), status: "Published" });
+    const policy = await Policy.findOne(await restaurantPolicyFilter(id(req.params.id, "policy"), req.user));
     if (!policy) fail(404, "Published policy not found.");
     if (!policy.requiresAcceptance) fail(409, "This policy does not require acceptance.");
     if (policy.effectiveDate && policy.effectiveDate > new Date()) fail(409, "This policy is not yet effective.");
@@ -619,9 +755,31 @@ function registerAdminOperations(app, {
   }));
 
   app.get("/api/restaurant/tickets", auth(), roles(...RESTAURANT_ROLES), route(async (req, res) => {
-    const tickets = await SupportTicket.find({ restaurantId: req.user.restaurantId })
-      .sort({ updatedAt: -1 }).limit(100).lean();
-    res.json({ tickets: await Promise.all(tickets.map((ticket) => ticketPayload(ticket, false))) });
+    const filter = { restaurantId: req.user.restaurantId };
+    for (const [field, values] of [["status", TICKET_STATUSES], ["priority", TICKET_PRIORITIES], ["category", TICKET_CATEGORIES]]) {
+      if (req.query[field]) {
+        if (!values.includes(req.query[field])) fail(400, `Select a valid ticket ${field}.`);
+        filter[field] = req.query[field];
+      }
+    }
+    if (req.query.q) {
+      const query = text(req.query.q, "Search", 120);
+      filter.$or = ["ticketNumber", "subject", "description"].map((field) => ({
+        [field]: { $regex: regex(query), $options: "i" }
+      }));
+    }
+    const { page, limit, skip } = pagination(req.query);
+    const [total, tickets] = await Promise.all([
+      SupportTicket.countDocuments(filter),
+      SupportTicket.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).lean()
+    ]);
+    res.json({
+      tickets: await ticketPayloads(tickets, false),
+      page,
+      pageSize: limit,
+      total,
+      totalPages: Math.ceil(total / limit)
+    });
   }));
 
   app.post("/api/restaurant/tickets", auth(), roles(...RESTAURANT_ROLES), attachmentUpload.array("attachments", 5), route(async (req, res) => {
@@ -728,7 +886,10 @@ function registerAdminOperations(app, {
   app.get("/api/admin/support/tickets", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
     const filter = {};
     for (const [field, values] of [["status", TICKET_STATUSES], ["priority", TICKET_PRIORITIES], ["category", TICKET_CATEGORIES]]) {
-      if (req.query[field] && values.includes(req.query[field])) filter[field] = req.query[field];
+      if (req.query[field]) {
+        if (!values.includes(req.query[field])) fail(400, `Select a valid ticket ${field}.`);
+        filter[field] = req.query[field];
+      }
     }
     if (req.query.restaurantId) filter.restaurantId = id(req.query.restaurantId, "restaurant");
     if (req.query.q) {
@@ -737,9 +898,20 @@ function registerAdminOperations(app, {
         [field]: { $regex: regex(query), $options: "i" }
       }));
     }
-    const tickets = await SupportTicket.find(filter).sort({ updatedAt: -1 }).limit(250).lean();
-    const assigned = await User.find({ role: { $in: ADMIN_ROLES }, status: "ACTIVE" }).select("_id name role").lean();
-    res.json({ tickets: await Promise.all(tickets.map((ticket) => ticketPayload(ticket, true))), assignedAdmins: assigned });
+    const { page, limit, skip } = pagination(req.query);
+    const [total, tickets, assigned] = await Promise.all([
+      SupportTicket.countDocuments(filter),
+      SupportTicket.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).lean(),
+      User.find({ role: { $in: ADMIN_ROLES }, status: "ACTIVE" }).select("_id name role").lean()
+    ]);
+    res.json({
+      tickets: await ticketPayloads(tickets, true),
+      assignedAdmins: assigned,
+      page,
+      pageSize: limit,
+      total,
+      totalPages: Math.ceil(total / limit)
+    });
   }));
 
   app.get("/api/admin/support/tickets/:id", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
@@ -888,6 +1060,9 @@ module.exports = {
   TICKET_CATEGORIES,
   TICKET_PRIORITIES,
   TICKET_STATUSES,
+  pagination,
+  policyAudience,
+  policyAudienceFilter,
   nextPolicyVersion,
   noteSearchTerms,
   registerAdminOperations,

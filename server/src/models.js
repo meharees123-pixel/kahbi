@@ -550,7 +550,11 @@ const PolicySchema = new Schema({
   version: { type: String, required: true, default: "1.0", maxlength: 20 },
   versionGroupId: { type: Schema.Types.ObjectId, default: null, index: true },
   supersedesPolicyId: { type: Schema.Types.ObjectId, ref: "Policy", default: null },
+  targetScope: { type: String, enum: ["GLOBAL", "SELECTED"], default: "GLOBAL", index: true },
+  targetRestaurantIds: { type: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }], default: [] },
+  applyToFutureRestaurants: { type: Boolean, default: false },
   status: { type: String, enum: ["Draft", "Published", "Archived"], default: "Draft", index: true },
+  publishedAt: { type: Date, default: null },
   createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
   effectiveDate: { type: Date, default: null },
   expiresAt: { type: Date, default: null },
@@ -558,6 +562,7 @@ const PolicySchema = new Schema({
   requiresAcceptance: { type: Boolean, default: false }
 }, { timestamps: true });
 PolicySchema.index({ status: 1, category: 1, updatedAt: -1 });
+PolicySchema.index({ status: 1, targetScope: 1, targetRestaurantIds: 1, publishedAt: -1 });
 PolicySchema.index({ title: "text", description: "text", content: "text" });
 
 const PolicyAcceptanceSchema = new Schema({

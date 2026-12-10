@@ -37,7 +37,16 @@ interface Policy {
   expiresAt: string | null;
   mandatory: boolean;
   requiresAcceptance: boolean;
+  targetScope?: 'GLOBAL' | 'SELECTED';
+  targetRestaurantIds?: string[];
+  applyToFutureRestaurants?: boolean;
   acceptanceStatus?: 'Accepted' | 'Pending' | 'Updated' | 'Expired';
+}
+
+interface PolicyTargetRestaurant {
+  _id: string;
+  name: string;
+  status: string;
 }
 
 interface PolicyAcceptanceRecord {
@@ -213,12 +222,23 @@ interface SupportMetrics {
             <div class="feature-row"><h3>{{ editingPolicyId ? 'Edit policy' : 'Create policy' }}</h3><button *ngIf="editingPolicyId" type="button" class="feature-link" (click)="resetPolicy()">Cancel</button></div>
             <label>Title<input [(ngModel)]="policyDraft.title" maxlength="180" required></label>
             <label>Type / category<select [(ngModel)]="policyDraft.category"><option *ngFor="let category of policyCategories" [value]="category">{{ category }}</option></select></label>
+            <label>Audience<select [(ngModel)]="policyDraft.targetScope"><option value="GLOBAL">All restaurants</option><option value="SELECTED">Selected restaurants</option></select></label>
+            <fieldset class="policy-targets" *ngIf="policyDraft.targetScope === 'SELECTED'">
+              <legend>Select restaurants</legend>
+              <label class="feature-check" *ngFor="let restaurant of policyRestaurants">
+                <input type="checkbox" [checked]="policyDraft.targetRestaurantIds.includes(restaurant._id)" (change)="togglePolicyRestaurant(restaurant._id, $event)">
+                <span>{{ restaurant.name }} · {{ restaurant.status }}</span>
+              </label>
+              <p class="feature-muted" *ngIf="!policyRestaurantsLoaded">Loading restaurants…</p>
+              <p class="feature-error" *ngIf="policyRestaurantsLoaded && !policyRestaurants.length">No restaurants are available to assign.</p>
+            </fieldset>
+            <label class="feature-check" *ngIf="policyDraft.targetScope === 'SELECTED'"><input [(ngModel)]="policyDraft.applyToFutureRestaurants" type="checkbox"> Include future restaurants too</label>
             <label>Summary<input [(ngModel)]="policyDraft.description" maxlength="1000"></label>
             <label>Document<textarea [(ngModel)]="policyDraft.content" rows="9" maxlength="100000" required></textarea></label>
             <div class="date-fields"><label>Effective date<input [(ngModel)]="policyDraft.effectiveDate" type="date"></label><label>Expires (optional)<input [(ngModel)]="policyDraft.expiresAt" type="date"></label></div>
             <label class="feature-check"><input [(ngModel)]="policyDraft.mandatory" type="checkbox"> Mandatory for restaurants</label>
             <label class="feature-check"><input [(ngModel)]="policyDraft.requiresAcceptance" type="checkbox"> Requires acceptance</label>
-            <button type="button" class="feature-button" (click)="savePolicy()" [disabled]="saving || !policyDraft.title.trim() || !policyDraft.content.trim()">{{ saving ? 'Saving…' : editingPolicyId ? 'Save policy version' : 'Save draft' }}</button>
+            <button type="button" class="feature-button" (click)="savePolicy()" [disabled]="saving || !policyDraft.title.trim() || !policyDraft.content.trim() || (policyDraft.targetScope === 'SELECTED' && !policyDraft.targetRestaurantIds.length)">{{ saving ? 'Saving…' : editingPolicyId ? 'Save policy version' : 'Save draft' }}</button>
           </section>
           <div class="policy-results">
             <section class="feature-card">
@@ -226,7 +246,7 @@ interface SupportMetrics {
               <p *ngIf="loading" class="feature-muted" role="status">Loading policies…</p>
               <article class="policy-row" *ngFor="let policy of policies">
                 <button type="button" class="policy-select" (click)="previewPolicy(policy)">
-                  <strong>{{ policy.title }}</strong><small>{{ policy.category }} · v{{ policy.version }}</small>
+                  <strong>{{ policy.title }}</strong><small>{{ policy.category }} · v{{ policy.version }} · {{ policy.targetScope === 'SELECTED' ? (policy.targetRestaurantIds?.length || 0) + ' selected' : 'All restaurants' }}</small>
                   <span class="policy-status" [attr.data-status]="policy.status">{{ policy.status }}</span>
                 </button>
                 <div class="feature-actions">
@@ -298,12 +318,12 @@ interface SupportMetrics {
           <article><span>Avg. response</span><strong>{{ duration(supportMetrics.averageResponseMs) }}</strong></article>
           <article><span>Avg. resolution</span><strong>{{ duration(supportMetrics.averageResolutionMs) }}</strong></article>
         </div>
-        <div class="feature-toolbar" *ngIf="section === 'admin-support'">
-          <input [(ngModel)]="ticketQuery" placeholder="Search ticket, restaurant, or subject" aria-label="Search tickets" (keyup.enter)="loadTickets()">
-          <select [(ngModel)]="ticketStatus" aria-label="Filter by status" (ngModelChange)="loadTickets()"><option value="">All statuses</option><option *ngFor="let value of ticketStatuses">{{ value }}</option></select>
-          <select [(ngModel)]="ticketPriority" aria-label="Filter by priority" (ngModelChange)="loadTickets()"><option value="">All priorities</option><option *ngFor="let value of ticketPriorities">{{ value }}</option></select>
-          <select [(ngModel)]="ticketCategory" aria-label="Filter by category" (ngModelChange)="loadTickets()"><option value="">All categories</option><option *ngFor="let value of ticketCategories">{{ value }}</option></select>
-          <button type="button" class="feature-button" (click)="loadTickets()">Search</button>
+        <div class="feature-toolbar" *ngIf="section === 'admin-support' || section === 'restaurant-support'">
+          <input [(ngModel)]="ticketQuery" placeholder="Search ticket or subject" aria-label="Search tickets" (keyup.enter)="loadTickets(1)">
+          <select [(ngModel)]="ticketStatus" aria-label="Filter by status" (ngModelChange)="loadTickets(1)"><option value="">All statuses</option><option *ngFor="let value of ticketStatuses">{{ value }}</option></select>
+          <select [(ngModel)]="ticketPriority" aria-label="Filter by priority" (ngModelChange)="loadTickets(1)"><option value="">All priorities</option><option *ngFor="let value of ticketPriorities">{{ value }}</option></select>
+          <select [(ngModel)]="ticketCategory" aria-label="Filter by category" (ngModelChange)="loadTickets(1)"><option value="">All categories</option><option *ngFor="let value of ticketCategories">{{ value }}</option></select>
+          <button type="button" class="feature-button" (click)="loadTickets(1)">Search</button>
         </div>
         <div class="feature-grid support-grid">
           <section class="feature-card ticket-create" *ngIf="section === 'restaurant-support' && !selectedTicket">
@@ -318,7 +338,8 @@ interface SupportMetrics {
             <button type="button" class="feature-link" *ngIf="editingTicketId" (click)="resetTicketDraft()">Cancel edit</button>
           </section>
           <section class="feature-card ticket-list">
-            <div class="feature-row"><h3>{{ isAdmin ? 'All restaurant tickets' : 'Your tickets' }}</h3><button *ngIf="selectedTicket" type="button" class="feature-link" (click)="selectedTicket = null">Back to tickets</button></div>
+            <div class="feature-row"><h3>{{ isAdmin ? 'All restaurant tickets' : 'Your tickets' }} <span class="feature-count">{{ ticketTotal }}</span></h3><button *ngIf="selectedTicket" type="button" class="feature-link" (click)="selectedTicket = null">Back to tickets</button></div>
+            <label class="ticket-page-size">Rows per page<select [(ngModel)]="ticketPageSize" aria-label="Tickets per page" (ngModelChange)="loadTickets(1)"><option [ngValue]="10">10</option><option [ngValue]="25">25</option><option [ngValue]="50">50</option><option [ngValue]="100">100</option></select></label>
             <p *ngIf="loading" class="feature-muted" role="status">Loading tickets…</p>
             <article class="ticket-row" *ngFor="let ticket of tickets">
               <button class="ticket-select" type="button" (click)="openTicket(ticket)">
@@ -334,6 +355,11 @@ interface SupportMetrics {
               <button type="button" class="feature-link" *ngIf="!isAdmin && ticket.status === 'Open'" (click)="editTicket(ticket)">Edit</button>
             </article>
             <p *ngIf="!loading && !tickets.length" class="feature-empty">No tickets found.</p>
+            <div class="pagination-controls" *ngIf="ticketTotalPages > 1">
+              <button type="button" class="feature-button secondary" [disabled]="ticketPage <= 1 || loading" (click)="loadTickets(ticketPage - 1)">Previous</button>
+              <span>Page {{ ticketPage }} of {{ ticketTotalPages }} · {{ ticketTotal }} tickets</span>
+              <button type="button" class="feature-button secondary" [disabled]="ticketPage >= ticketTotalPages || loading" (click)="loadTickets(ticketPage + 1)">Next</button>
+            </div>
           </section>
           <section class="feature-card ticket-thread" *ngIf="selectedTicket">
             <div class="feature-row">
@@ -389,6 +415,8 @@ interface SupportMetrics {
     .feature-toolbar input { flex:1 1 220px; }
     .feature-toolbar input,.feature-toolbar select,.feature-card input:not([type=checkbox]):not([type=file]),.feature-card select,.feature-card textarea { width:100%; min-width:0; min-height:40px; padding:9px 11px; border:1px solid #ddd7dc; border-radius:9px; background:#fff; color:#25232a; font:inherit; }
     .feature-toolbar select { flex:0 1 185px; }
+    .policy-targets { max-height:220px; overflow:auto; margin:4px 0 12px; padding:10px 12px; border:1px solid #e8e1e5; border-radius:10px; }
+    .policy-targets legend { padding:0 5px; color:#4e4650; font-size:12px; font-weight:650; }
     .feature-card label { display:grid; gap:6px; margin:11px 0; color:#4e4650; font-size:12px; font-weight:650; }
     .feature-card textarea { resize:vertical; line-height:1.55; }
     .feature-grid { display:grid; grid-template-columns:minmax(260px,.78fr) minmax(0,1.22fr); align-items:start; gap:16px; }
@@ -433,6 +461,8 @@ interface SupportMetrics {
     .support-grid { grid-template-columns:minmax(260px,.8fr) minmax(0,1.2fr); }
     .ticket-create { position:sticky; top:15px; }
     .ticket-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 0; border-top:1px solid #f0edef; }
+    .ticket-page-size { display:flex; align-items:center; gap:8px; margin:10px 0; color:#716a72; font-size:12px; }
+    .ticket-page-size select { width:auto; min-height:34px; padding:4px 8px; border:1px solid #e5dfe3; border-radius:8px; background:#fff; }
     .ticket-select { gap:5px; }
     .ticket-thread { grid-column:1/-1; }
     .ticket-description { margin-top:14px; padding:12px; border-radius:10px; background:#fbf4f6; color:#51464c; }
@@ -448,6 +478,7 @@ interface SupportMetrics {
     .analytics-summary span { color:#746b72; font-size:11px; }
     .analytics-summary strong { color:#71162f; font-size:18px; }
     .feature-empty { padding:18px 0; color:#77717a; font-size:13px; }
+    .pagination-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:14px; color:#716a72; font-size:12px; }
     .feature-error,.feature-success { margin:0; padding:12px 14px; border-radius:10px; font-size:13px; }
     .feature-error { background:#fff0f0; color:#9e2438; }
     .feature-success { background:#ecf8ef; color:#216139; }
@@ -498,10 +529,13 @@ export class PortalFeaturesComponent implements OnChanges {
   policyQuery = '';
   policyCategory = '';
   policyStatus = '';
+  policyRestaurants: PolicyTargetRestaurant[] = [];
+  private policyRestaurantsLoaded = false;
   editingPolicyId = '';
   policyDraft = {
     title: '', description: '', category: 'Restaurant Agreement', content: '',
-    effectiveDate: '', expiresAt: '', mandatory: false, requiresAcceptance: false
+    effectiveDate: '', expiresAt: '', mandatory: false, requiresAcceptance: false,
+    targetScope: 'GLOBAL' as 'GLOBAL' | 'SELECTED', targetRestaurantIds: [] as string[], applyToFutureRestaurants: false
   };
   selectedPolicy: Policy | null = null;
   policyHistory: (Policy & { updatedAt: string })[] = [];
@@ -519,6 +553,10 @@ export class PortalFeaturesComponent implements OnChanges {
   ticketStatus = '';
   ticketPriority = '';
   ticketCategory = '';
+  ticketPage = 1;
+  ticketPageSize = 25;
+  ticketTotal = 0;
+  ticketTotalPages = 0;
   ticketDraft = { subject: '', category: 'General Inquiry', priority: 'Medium', description: '' };
   editingTicketId = '';
   replyText = '';
@@ -573,10 +611,11 @@ export class PortalFeaturesComponent implements OnChanges {
     if (this.section === 'admin-notes' || this.section === 'admin-dashboard-notes') this.loadNotes();
     else if (this.section === 'admin-policies' || this.section === 'restaurant-policies') {
       this.loadPolicies();
+      if (this.isAdmin) this.loadPolicyTargets();
       if (this.isAdmin) this.loadOperationsAnalytics();
     }
     else if (this.section === 'admin-support' || this.section === 'restaurant-support') {
-      this.loadTickets();
+      this.loadTickets(1);
       if (this.section === 'admin-support') this.loadSupportMetrics();
     }
     if (this.section !== 'admin-dashboard-notes') this.loadNotifications();
@@ -702,6 +741,25 @@ export class PortalFeaturesComponent implements OnChanges {
       });
   }
 
+  private loadPolicyTargets(): void {
+    if (this.policyRestaurantsLoaded) return;
+    this.http.get<{ restaurants: PolicyTargetRestaurant[] }>(`${this.api}/admin/policy-targets`, { headers: this.headers() }).subscribe({
+      next: ({ restaurants }) => {
+        this.policyRestaurants = restaurants;
+        this.policyRestaurantsLoaded = true;
+      },
+      error: (error) => this.handleError(error)
+    });
+  }
+
+  togglePolicyRestaurant(restaurantId: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const selected = new Set(this.policyDraft.targetRestaurantIds);
+    if (checked) selected.add(restaurantId);
+    else selected.delete(restaurantId);
+    this.policyDraft.targetRestaurantIds = [...selected];
+  }
+
   savePolicy(): void {
     const payload = {
       ...this.policyDraft,
@@ -727,7 +785,10 @@ export class PortalFeaturesComponent implements OnChanges {
     this.policyDraft = {
       title: policy.title, description: policy.description, category: policy.category, content: policy.content,
       effectiveDate: policy.effectiveDate?.slice(0, 10) || '', expiresAt: policy.expiresAt?.slice(0, 10) || '',
-      mandatory: policy.mandatory, requiresAcceptance: policy.requiresAcceptance
+      mandatory: policy.mandatory, requiresAcceptance: policy.requiresAcceptance,
+      targetScope: policy.targetScope || 'GLOBAL',
+      targetRestaurantIds: (policy.targetRestaurantIds || []).map(String),
+      applyToFutureRestaurants: Boolean(policy.applyToFutureRestaurants)
     };
   }
 
@@ -735,7 +796,8 @@ export class PortalFeaturesComponent implements OnChanges {
     this.editingPolicyId = '';
     this.policyDraft = {
       title: '', description: '', category: 'Restaurant Agreement', content: '',
-      effectiveDate: '', expiresAt: '', mandatory: false, requiresAcceptance: false
+      effectiveDate: '', expiresAt: '', mandatory: false, requiresAcceptance: false,
+      targetScope: 'GLOBAL', targetRestaurantIds: [], applyToFutureRestaurants: false
     };
   }
 
@@ -817,18 +879,32 @@ export class PortalFeaturesComponent implements OnChanges {
     });
   }
 
-  private loadTickets(): void {
+  private loadTickets(page = this.ticketPage): void {
     this.loading = true;
     const params = new URLSearchParams();
+    params.set('page', String(page));
+    params.set('limit', String(this.ticketPageSize));
     if (this.ticketQuery.trim()) params.set('q', this.ticketQuery.trim());
     if (this.ticketStatus) params.set('status', this.ticketStatus);
     if (this.ticketPriority) params.set('priority', this.ticketPriority);
     if (this.ticketCategory) params.set('category', this.ticketCategory);
     const endpoint = this.isAdmin ? '/admin/support/tickets' : '/restaurant/tickets';
-    this.http.get<{ tickets: SupportTicket[]; assignedAdmins?: { _id: string; name: string }[] }>(`${this.api}${endpoint}?${params}`, { headers: this.headers() })
+    this.http.get<{
+      tickets: SupportTicket[];
+      assignedAdmins?: { _id: string; name: string }[];
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    }>(`${this.api}${endpoint}?${params}`, { headers: this.headers() })
       .pipe(finalize(() => this.loading = false)).subscribe({
-        next: ({ tickets, assignedAdmins }) => {
+        next: (result) => {
+          const { tickets, assignedAdmins } = result;
           this.tickets = tickets;
+          this.ticketPage = result.page;
+          this.ticketPageSize = result.pageSize;
+          this.ticketTotal = result.total;
+          this.ticketTotalPages = result.totalPages;
           if (assignedAdmins) this.admins = assignedAdmins;
           if (this.selectedTicket) this.selectedTicket = tickets.find((ticket) => ticket.id === this.selectedTicket?.id) || this.selectedTicket;
         },
@@ -874,7 +950,7 @@ export class PortalFeaturesComponent implements OnChanges {
           this.analytics.trackEvent('support_ticket_created', { category: ticket.category, priority: ticket.priority });
           this.resetTicketDraft();
           this.ticketFiles = [];
-          this.loadTickets();
+          this.loadTickets(1);
         },
         error: (error) => this.handleError(error)
       });

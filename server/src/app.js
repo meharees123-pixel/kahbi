@@ -106,6 +106,11 @@ const {
 } = require("./whatsapp-cloud");
 
 const app = express();
+app.use((_req, res, next) => {
+  res.locals.requestId = crypto.randomUUID();
+  res.setHeader("X-Request-ID", res.locals.requestId);
+  next();
+});
 const searchRestaurantsTool = createRestaurantSearchTool({
   RestaurantModel: Restaurant,
   MenuItemModel: MenuItem
@@ -186,7 +191,7 @@ function validateMenuSearchMetadata(body) {
 }
 
 app.use(helmet());
-app.use(cors());
+app.use(cors({ exposedHeaders: ["X-Request-ID"] }));
 app.use(express.json({ limit: "4mb" }));
 app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 const customerPhoneAuthRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
@@ -6034,7 +6039,7 @@ registerAdminOperations(app, {
 });
 
 app.use((_req, res) => res.status(404).json({ error: "The requested resource was not found." }));
-app.use((error, _req, res, _next) => {
+app.use((error, req, res, _next) => {
   if (error instanceof multer.MulterError) {
     const message = error.code === "LIMIT_FILE_SIZE"
       ? "The uploaded file exceeds the allowed size limit."
@@ -6047,7 +6052,18 @@ app.use((error, _req, res, _next) => {
   if (error.code === 11000) return res.status(409).json({ error: "This request was already processed." });
   if (error.name === "ValidationError") return res.status(400).json({ error: "Some submitted information is invalid." });
   const status = Number(error.status) || 500;
-  if (status >= 500) console.error("API request failed:", error.message);
+  if (status >= 500) {
+    console.error(JSON.stringify({
+      level: "error",
+      event: "api_request_failed",
+      requestId: res.locals.requestId,
+      category: error.category || error.code || error.name || "INTERNAL",
+      method: req.method,
+      path: req.path,
+      status,
+      message: error.message
+    }));
+  }
   res.status(status).json({ error: status >= 500 && !error.expose ? "Something went wrong. Please try again." : error.message });
 });
 

@@ -14,6 +14,7 @@ test("CORS accepts requests and preflight from any origin", async (t) => {
   const response = await fetch(url, { headers: { Origin: origin } });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.match(response.headers.get("x-request-id"), /^[0-9a-f-]{36}$/i);
 
   const preflight = await fetch(url, {
     method: "OPTIONS",
