@@ -508,6 +508,20 @@ const MarketplaceLeadSchema = new Schema({
 }, { timestamps: true });
 MarketplaceLeadSchema.index({ status: 1, createdAt: -1 });
 
+const AnalyticsEventSchema = new Schema({
+  eventType: { type: String, required: true, maxlength: 80, index: true },
+  userId: { type: String, default: null, maxlength: 64 },
+  sessionId: { type: String, required: true, maxlength: 36, index: true },
+  timestamp: { type: Date, default: Date.now },
+  deviceType: { type: String, default: "desktop", maxlength: 20 },
+  browser: { type: String, default: "Other", maxlength: 30 },
+  os: { type: String, default: "Other", maxlength: 30 },
+  page: { type: String, default: "/", maxlength: 200 },
+  metadata: { type: Schema.Types.Mixed, default: {} }
+}, { versionKey: false });
+AnalyticsEventSchema.index({ timestamp: -1, eventType: 1 });
+AnalyticsEventSchema.index({ timestamp: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
+
 module.exports = {
   CustomerAddress: mongoose.model("CustomerAddress", CustomerAddressSchema),
   User: mongoose.model("User", UserSchema),
@@ -532,5 +546,6 @@ module.exports = {
   PhoneAuthChallenge: mongoose.model("PhoneAuthChallenge", PhoneAuthChallengeSchema),
   RestaurantRegistration: mongoose.model("RestaurantRegistration", RestaurantRegistrationSchema),
   PlatformSetting: mongoose.model("PlatformSetting", PlatformSettingSchema),
-  MarketplaceLead: mongoose.model("MarketplaceLead", MarketplaceLeadSchema)
+  MarketplaceLead: mongoose.model("MarketplaceLead", MarketplaceLeadSchema),
+  AnalyticsEvent: mongoose.model("AnalyticsEvent", AnalyticsEventSchema)
 };

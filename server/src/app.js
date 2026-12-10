@@ -15,8 +15,9 @@ const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
   Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog, AiSearchEvent,
-  AiConversation, MarketplaceLead
+  AiConversation, MarketplaceLead, AnalyticsEvent
 } = require("./models");
+const { normalizeAnalyticsEvent, hashAnalyticsUserId, classifyDevice } = require("./analytics");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
 const { validateFeedbackSubmission, buildFeedbackSummary, attachFeedbackToOrders } = require("./feedback");
@@ -198,6 +199,7 @@ const aiSearchSuggestionRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit:
 const aiContentRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false });
 const marketplaceChatRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const marketplaceLeadRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
+const analyticsEventRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
 const extractMenu = createMenuExtractor();
 const aiService = createAiService();
 const marketplaceSupport = createMarketplaceSupport();
@@ -528,6 +530,7 @@ function aiUsageSummaryPipeline(match) {
         inputTokens: { $sum: { $ifNull: ["$inputTokens", 0] } },
         outputTokens: { $sum: { $ifNull: ["$outputTokens", 0] } },
         estimatedCostUsd: { $sum: { $ifNull: ["$estimatedCostUsd", 0] } },
+        averageResponseTimeMs: { $avg: "$durationMs" },
         pricedRequests: { $sum: { $cond: [{ $ne: ["$estimatedCostUsd", null] }, 1, 0] } }
       }
     }
@@ -1016,9 +1019,46 @@ app.get("/api/config", (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({
     googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || "",
-    customerOtpEnabled: customerOtpConfiguration().otpEnabled
+    customerOtpEnabled: customerOtpConfiguration().otpEnabled,
+    gaMeasurementId: process.env.GA_MEASUREMENT_ID || "",
+    clarityProjectId: process.env.CLARITY_PROJECT_ID || ""
   });
 });
+
+app.post(
+  "/api/analytics/events",
+  analyticsEventRateLimit,
+  express.text({ type: "text/plain", limit: "64kb" }),
+  (req, res, next) => {
+    if (typeof req.body !== "string") return next();
+    try {
+      req.body = JSON.parse(req.body);
+      next();
+    } catch {
+      return res.status(400).json({ error: "Analytics payload must be valid JSON." });
+    }
+  },
+  auth(false),
+  asyncRoute(async (req, res) => {
+  const events = Array.isArray(req.body?.events) ? req.body.events : [];
+  if (!events.length || events.length > 20) {
+    return res.status(400).json({ error: "Provide up to 20 valid analytics events." });
+  }
+  const normalized = events.map(normalizeAnalyticsEvent);
+  if (normalized.some((event) => !event)) {
+    return res.status(400).json({ error: "Provide up to 20 valid analytics events." });
+  }
+  const device = classifyDevice(req.get("user-agent"));
+  const userId = hashAnalyticsUserId(req.user?._id);
+  await AnalyticsEvent.insertMany(normalized.map((event) => ({
+    ...event,
+    userId,
+    ...device,
+    timestamp: new Date()
+  })), { ordered: false });
+  res.status(202).json({ accepted: normalized.length });
+  })
+);
 
 app.get("/api/customer-terms", auth(false), asyncRoute(async (req, res) => {
   const terms = await currentCustomerTerms();
@@ -3149,6 +3189,7 @@ async function getAiUsageSnapshot(match) {
     inputTokens: 0,
     outputTokens: 0,
     estimatedCostUsd: 0,
+    averageResponseTimeMs: null,
     pricedRequests: 0
   };
   return {
@@ -3163,6 +3204,7 @@ async function getAiUsageSnapshot(match) {
       estimatedCostUsd: summary.pricedRequests === summary.requests && summary.requests
         ? summary.estimatedCostUsd
         : null,
+      averageResponseTimeMs: Number.isFinite(summary.averageResponseTimeMs) ? summary.averageResponseTimeMs : null,
       costConfigured: summary.requests > 0 && summary.pricedRequests === summary.requests
     },
     logs
@@ -3277,6 +3319,182 @@ app.get("/api/admin/ai/search-analytics", auth(), roles("ADMIN", "SUPER_ADMIN"),
 
 app.get("/api/restaurant/ai/search-analytics", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"), asyncRoute(async (req, res) => {
   res.json(await getAiSearchAnalytics({ restaurantIds: req.user.restaurantId }));
+}));
+
+app.get("/api/admin/analytics/overview", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const activeSince = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const [eventSummary, orders, revenue, aiSearch, aiUsage, failedSearches, orderTrend, revenueTrend, marketplaceLeads, restaurantOrderStats, menuItemOrderStats, searchAppearances] = await Promise.all([
+    AnalyticsEvent.aggregate([
+      { $match: { timestamp: { $gte: since } } },
+      {
+        $facet: {
+          events: [{ $group: { _id: "$eventType", count: { $sum: 1 } } }, { $sort: { count: -1 } }],
+          traffic: [
+            { $match: { eventType: "page_view" } },
+            { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$timestamp", timezone: "Asia/Qatar" } }, sessions: { $addToSet: "$sessionId" } } },
+            { $project: { date: "$_id", visitors: { $size: "$sessions" }, _id: 0 } },
+            { $sort: { date: 1 } }
+          ],
+          devices: [{ $group: { _id: "$deviceType", events: { $sum: 1 } } }, { $sort: { events: -1 } }],
+          browsers: [{ $group: { _id: "$browser", events: { $sum: 1 } } }, { $sort: { events: -1 } }],
+          sessions: [{ $group: { _id: "$sessionId", users: { $addToSet: "$userId" } } }, { $count: "count" }],
+          activeSessions: [
+            { $match: { timestamp: { $gte: activeSince } } },
+            { $group: { _id: "$sessionId" } },
+            { $count: "count" }
+          ],
+          returningUsers: [
+            { $match: { userId: { $ne: null } } },
+            { $group: { _id: "$userId", sessions: { $addToSet: "$sessionId" } } },
+            { $match: { $expr: { $gt: [{ $size: "$sessions" }, 1] } } },
+            { $count: "count" }
+          ],
+          restaurants: [
+            { $match: { eventType: { $in: ["restaurant_view", "restaurant_menu_open", "order_completed"] }, "metadata.restaurantId": { $type: "string" } } },
+            { $group: {
+              _id: { restaurantId: "$metadata.restaurantId", sessionId: "$sessionId" },
+              views: { $sum: { $cond: [{ $eq: ["$eventType", "restaurant_view"] }, 1, 0] } },
+              menuOpens: { $sum: { $cond: [{ $eq: ["$eventType", "restaurant_menu_open"] }, 1, 0] } },
+              orderCompletions: { $sum: { $cond: [{ $eq: ["$eventType", "order_completed"] }, 1, 0] } }
+            } },
+            { $group: {
+              _id: "$_id.restaurantId",
+              views: { $sum: "$views" },
+              menuOpens: { $sum: "$menuOpens" },
+              viewingSessions: { $sum: { $cond: [{ $gt: ["$views", 0] }, 1, 0] } },
+              convertingSessions: { $sum: { $cond: [{ $gt: ["$orderCompletions", 0] }, 1, 0] } }
+            } },
+            { $sort: { views: -1 } },
+            { $limit: 8 }
+          ],
+          menuItems: [
+            { $match: { eventType: { $in: ["menu_item_view", "menu_item_add_to_cart", "menu_item_ordered"] }, "metadata.menuItemId": { $type: "string" } } },
+            { $group: {
+              _id: "$metadata.menuItemId",
+              views: { $sum: { $cond: [{ $eq: ["$eventType", "menu_item_view"] }, 1, 0] } },
+              cartAdds: { $sum: { $cond: [{ $eq: ["$eventType", "menu_item_add_to_cart"] }, 1, 0] } },
+              orders: { $sum: { $cond: [{ $eq: ["$eventType", "menu_item_ordered"] }, 1, 0] } }
+            } },
+            { $sort: { orders: -1, cartAdds: -1, views: -1 } },
+            { $limit: 8 }
+          ]
+        }
+      }
+    ]),
+    Order.countDocuments({ createdAt: { $gte: since } }),
+    BillingTransaction.aggregate([
+      { $match: { createdAt: { $gte: since }, status: "RECORDED" } },
+      { $group: { _id: null, total: { $sum: "$grossAmount" } } }
+    ]),
+    getAiSearchAnalytics(),
+    getAiUsageSnapshot({}),
+    AiSearchEvent.aggregate([
+      { $match: { createdAt: { $gte: since }, qualitySignal: "NO_RESULTS" } },
+      { $group: { _id: "$queryKey", searches: { $sum: 1 } } },
+      { $sort: { searches: -1, _id: 1 } },
+      { $limit: 8 }
+    ]),
+    Order.aggregate([
+      { $match: { createdAt: { $gte: since } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "Asia/Qatar" } }, orders: { $sum: 1 } } },
+      { $sort: { _id: 1 } }
+    ]),
+    BillingTransaction.aggregate([
+      { $match: { createdAt: { $gte: since }, status: "RECORDED" } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "Asia/Qatar" } }, revenue: { $sum: "$grossAmount" } } },
+      { $sort: { _id: 1 } }
+    ]),
+    MarketplaceLead.countDocuments({ createdAt: { $gte: since } }),
+    BillingTransaction.aggregate([
+      { $match: { createdAt: { $gte: since }, status: "RECORDED" } },
+      { $group: { _id: "$restaurantId", orders: { $sum: 1 }, revenue: { $sum: "$grossAmount" } } }
+    ]),
+    Order.aggregate([
+      { $match: { createdAt: { $gte: since }, status: "CLOSED" } },
+      { $unwind: "$items" },
+      { $group: { _id: "$items.menuItemId", orders: { $sum: "$items.quantity" }, revenue: { $sum: "$items.lineTotal" } } }
+    ]),
+    AiSearchEvent.aggregate([
+      { $match: { createdAt: { $gte: since } } },
+      { $unwind: "$restaurantIds" },
+      { $group: { _id: { $toString: "$restaurantIds" }, searches: { $sum: 1 } } }
+    ])
+  ]);
+  const summary = eventSummary[0] || {};
+  const restaurantIds = [
+    ...(summary.restaurants || []).map((entry) => entry._id),
+    ...restaurantOrderStats.map((entry) => String(entry._id)),
+    ...searchAppearances.map((entry) => entry._id)
+  ].filter((id, index, ids) => ids.indexOf(id) === index).filter(mongoose.isValidObjectId);
+  const menuItemIds = [
+    ...(summary.menuItems || []).map((entry) => entry._id),
+    ...menuItemOrderStats.map((entry) => String(entry._id))
+  ].filter((id, index, ids) => ids.indexOf(id) === index).filter(mongoose.isValidObjectId);
+  const [restaurants, menuItems] = await Promise.all([
+    Restaurant.find({ _id: { $in: restaurantIds } }).select("name").lean(),
+    MenuItem.find({ _id: { $in: menuItemIds } }).select("name").lean()
+  ]);
+  const restaurantNames = new Map(restaurants.map((entry) => [String(entry._id), entry.name]));
+  const menuItemNames = new Map(menuItems.map((entry) => [String(entry._id), entry.name]));
+  const restaurantOrdersById = new Map(restaurantOrderStats.map((entry) => [String(entry._id), entry]));
+  const menuItemOrdersById = new Map(menuItemOrderStats.map((entry) => [String(entry._id), entry]));
+  const searchAppearancesById = new Map(searchAppearances.map((entry) => [entry._id, entry.searches]));
+  const count = (rows) => rows?.[0]?.count || 0;
+  const events = Object.fromEntries((summary.events || []).map((entry) => [entry._id, entry.count]));
+  res.json({
+    periodDays: 30,
+    summary: {
+      visitors: (summary.sessions || []).reduce((total, entry) => total + entry.count, 0),
+      activeUsers: count(summary.activeSessions),
+      returningUsers: count(summary.returningUsers),
+      orders,
+      revenue: revenue[0]?.total || 0,
+      marketplaceLeads
+    },
+    traffic: summary.traffic || [],
+    orderTrend: orderTrend.map((entry) => ({ date: entry._id, count: entry.orders })),
+    revenueTrend: revenueTrend.map((entry) => ({ date: entry._id, revenue: entry.revenue })),
+    events,
+    devices: summary.devices || [],
+    browsers: summary.browsers || [],
+    restaurants: [...new Set([
+      ...(summary.restaurants || []).map((entry) => entry._id),
+      ...restaurantOrderStats.map((entry) => String(entry._id))
+    ])].map((id) => {
+      const eventMetrics = (summary.restaurants || []).find((entry) => entry._id === id) || { views: 0, menuOpens: 0 };
+      const orderMetrics = restaurantOrdersById.get(id);
+      return {
+        _id: id,
+        name: restaurantNames.get(id) || "Restaurant",
+        views: eventMetrics.views,
+        menuOpens: eventMetrics.menuOpens,
+        searchAppearances: searchAppearancesById.get(id) || 0,
+        orders: orderMetrics?.orders || 0,
+        revenue: orderMetrics?.revenue || 0,
+        conversionRate: eventMetrics.viewingSessions ? eventMetrics.convertingSessions / eventMetrics.viewingSessions : null
+      };
+    }).sort((a, b) => b.views - a.views).slice(0, 8),
+    menuItems: [...new Set([
+      ...(summary.menuItems || []).map((entry) => entry._id),
+      ...menuItemOrderStats.map((entry) => String(entry._id))
+    ])].map((id) => {
+      const eventMetrics = (summary.menuItems || []).find((entry) => entry._id === id) || { views: 0, cartAdds: 0 };
+      const orderMetrics = menuItemOrdersById.get(id);
+      return {
+        _id: id,
+        name: menuItemNames.get(id) || "Menu item",
+        views: eventMetrics.views,
+        cartAdds: eventMetrics.cartAdds,
+        orders: orderMetrics?.orders || 0,
+        revenueGenerated: orderMetrics?.revenue || 0
+      };
+    }).sort((a, b) => b.revenueGenerated - a.revenueGenerated || b.orders - a.orders || b.views - a.views).slice(0, 8),
+    aiSearch,
+    aiUsage,
+    failedSearches: failedSearches.map((entry) => ({ term: entry._id || "Unspecified search", searches: entry.searches }))
+  });
 }));
 
 app.get("/api/restaurants/:id/image", asyncRoute(async (req, res) => {

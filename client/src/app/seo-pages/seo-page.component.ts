@@ -8,6 +8,7 @@ import { cuisinePages, locationPages, PublicSeoPage, publicSeoPages } from '../m
 import { MarketplaceSeoService } from '../marketplace/seo.service';
 import { KabhiVisualizationComponent } from '../shared/kabhi-visualization.component';
 import { MagneticCtaDirective, ScrollRevealDirective } from '../shared/premium-motion.directive';
+import { AnalyticsService } from '../analytics.service';
 
 @Component({
   selector: 'kahbi-seo-page',
@@ -20,6 +21,7 @@ export class SeoPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly seo = inject(MarketplaceSeoService);
   private readonly api = inject(MarketplaceApiService);
+  private readonly analytics = inject(AnalyticsService);
 
   page: PublicSeoPage | null = null;
   path = '';
@@ -187,7 +189,10 @@ export class SeoPageComponent implements OnInit {
   submitLead(): void {
     this.leadState = 'sending';
     this.api.submitLead(this.lead).subscribe({
-      next: () => this.leadState = 'sent',
+      next: () => {
+        this.leadState = 'sent';
+        this.analytics.trackEvent('contact_sales_clicked', { source: this.path });
+      },
       error: () => this.leadState = 'error'
     });
   }

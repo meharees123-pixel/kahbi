@@ -7,6 +7,7 @@ import { FormsModule } from '@angular/forms';
 import { NgIcon } from '@ng-icons/core';
 import { finalize, firstValueFrom, switchMap } from 'rxjs';
 import { LoadingIndicatorService } from './loading-indicator.service';
+import { AnalyticsService } from './analytics.service';
 import { SKIP_GLOBAL_LOADING } from './loading.interceptor';
 import { FirebasePhoneAuthService } from './firebase-phone-auth.service';
 import { FoodCardComponent } from './food-card.component';
@@ -140,6 +141,7 @@ interface PendingCartAddition {
   searchId?: string;
   restaurant: Restaurant;
   availableMenu: MenuItem[];
+  source?: 'menu' | 'ai_chat';
   repeatOrderItems?: { item: MenuItem; quantity: number }[];
 }
 
@@ -262,6 +264,22 @@ interface AiSearchAnalytics {
   intentBreakdown: { intent: string; searches: number; averageConfidence: number | null }[];
 }
 
+interface PlatformAnalyticsOverview {
+  periodDays: number;
+  summary: { visitors: number; activeUsers: number; returningUsers: number; orders: number; revenue: number; marketplaceLeads: number };
+  traffic: { date: string; visitors: number }[];
+  orderTrend: { date: string; count: number }[];
+  revenueTrend: { date: string; revenue: number }[];
+  events: Record<string, number>;
+  devices: { _id: string; events: number }[];
+  browsers: { _id: string; events: number }[];
+  restaurants: { _id: string; name: string; views: number; menuOpens: number; searchAppearances: number; orders: number; revenue: number; conversionRate: number | null }[];
+  menuItems: { _id: string; name: string; views: number; cartAdds: number; orders: number; revenueGenerated: number }[];
+  aiSearch: AiSearchAnalytics;
+  aiUsage: AiUsageSnapshot;
+  failedSearches: { term: string; searches: number }[];
+}
+
 interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -283,6 +301,7 @@ interface AiUsageSnapshot {
     inputTokens: number;
     outputTokens: number;
     estimatedCostUsd: number | null;
+    averageResponseTimeMs: number | null;
     costConfigured: boolean;
   };
   logs: {
@@ -721,6 +740,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly maxMenuImportFiles = 10;
   private readonly maxMenuPhotoBatchBytes = 20 * 1024 * 1024;
   private readonly api = inject(MARKETPLACE_API_BASE_URL);
+  private readonly analytics = inject(AnalyticsService);
   private readonly tokenKey = 'kahbi.session';
   private readonly cartStorageKey = 'kahbi.guest-cart';
   private readonly deliveryLocationKeys = {
@@ -758,6 +778,9 @@ export class AppComponent implements OnInit, OnDestroy {
   aiUsageLoading = false;
   aiSearchAnalytics: AiSearchAnalytics | null = null;
   aiSearchAnalyticsLoading = false;
+  platformAnalytics: PlatformAnalyticsOverview | null = null;
+  platformAnalyticsLoading = false;
+  platformAnalyticsError = '';
   aiContentLoading = false;
   aiGeneratedContent: AiGeneratedContent | null = null;
   aiContentItemName = '';
@@ -1988,6 +2011,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const endpoint = this.partnerRegistration
       ? `${this.api}/partner-registrations/${this.partnerRegistration.registrationId}`
       : `${this.api}/partner-registrations`;
+    const newRegistration = !this.partnerRegistration;
     const request = this.partnerRegistration
       ? this.http.patch<{ registration: PartnerRegistration }>(endpoint, { ...this.partnerApplication, termsVersion: this.partnerTermsVersion }, { headers })
       : this.http.post<{ registration: PartnerRegistration }>(endpoint, { ...this.partnerApplication, termsVersion: this.partnerTermsVersion }, { headers });
@@ -1998,6 +2022,7 @@ export class AppComponent implements OnInit, OnDestroy {
     })).subscribe({
       next: ({ registration }) => {
         this.partnerRegistration = registration;
+        if (newRegistration) this.analytics.trackEvent('restaurant_registration_completed');
         sessionStorage.setItem(`${this.partnerAccessPrefix}${registration.registrationId}`, this.partnerRegistrationAccessToken);
         sessionStorage.setItem(`${this.partnerAccessPrefix}last-id`, registration.registrationId);
         sessionStorage.removeItem(`${this.partnerAccessPrefix}pending-token`);
@@ -2209,6 +2234,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.adminWorkspaceSection = this.adminSectionForPath(window.location.pathname) || 'dashboard';
       if (!this.adminSectionForPath(window.location.pathname)) window.history.replaceState(null, '', '/admin/dashboard');
       this.loadAdmin();
+      if (this.adminWorkspaceSection === 'analytics') this.loadPlatformAnalytics();
     } else {
       window.history.replaceState(null, '', '/');
       this.updateOrderingSeo('/');
@@ -2271,9 +2297,43 @@ export class AppComponent implements OnInit, OnDestroy {
     this.view = 'adminPortal';
     this.mobilePortalNavOpen = false;
     window.history.pushState(null, '', `/admin/${section}`);
+    this.analytics.trackPageView(`/admin/${section}`);
     if ((section === 'restaurants' || section === 'ai-menu-studio') && !this.adminRestaurants.length) this.loadAdminRestaurants();
     if (section === 'ai-center') this.loadAiUsage();
+    if (section === 'analytics') this.loadPlatformAnalytics();
     this.changeDetector.markForCheck();
+  }
+
+  loadPlatformAnalytics(): void {
+    if (!this.isAdminUser) return;
+    this.platformAnalyticsLoading = true;
+    this.platformAnalyticsError = '';
+    this.http.get<PlatformAnalyticsOverview>(`${this.api}/admin/analytics/overview`, { headers: this.headers() }).pipe(finalize(() => {
+      this.platformAnalyticsLoading = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: (analytics) => (this.platformAnalytics = analytics),
+      error: (error) => {
+        this.platformAnalyticsError = error?.error?.error || 'Analytics are temporarily unavailable.';
+      }
+    });
+  }
+
+  private analyticsBarHeight(value: number, values: number[]): number {
+    const maximum = Math.max(1, ...values);
+    return Math.max(4, Math.round((value / maximum) * 100));
+  }
+
+  trafficBarHeight(value: number): number {
+    return this.analyticsBarHeight(value, this.platformAnalytics?.traffic.map((entry) => entry.visitors) || []);
+  }
+
+  orderBarHeight(value: number): number {
+    return this.analyticsBarHeight(value, this.platformAnalytics?.orderTrend.map((entry) => entry.count) || []);
+  }
+
+  revenueBarHeight(value: number): number {
+    return this.analyticsBarHeight(value, this.platformAnalytics?.revenueTrend.map((entry) => entry.revenue) || []);
   }
 
   navigateRestaurantSection(section: RestaurantWorkspaceSection): void {
@@ -2324,6 +2384,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.view = 'partnerRegistration';
     this.error = '';
     window.history.pushState(null, '', '/partner/register');
+    this.analytics.trackPageView('/partner/register');
     const registrationId = sessionStorage.getItem(`${this.partnerAccessPrefix}last-id`) || '';
     if (registrationId) {
       this.partnerRegistrationAccessToken = sessionStorage.getItem(`${this.partnerAccessPrefix}${registrationId}`) || '';
@@ -2440,6 +2501,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private updateOrderingSeo(route: string): void {
+    this.analytics.trackPageView(route);
     const orderingSeo = {
       '/': {
         title: 'Order Food in Qatar | KABHI',
@@ -2476,6 +2538,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private applyLocationRoute(): void {
     const route = window.location.pathname.replace(/\/+$/, '') || '/';
+    this.analytics.trackPageView(route);
     this.authModalOpen = false;
     this.updateOrderingSeo(route);
     if (route === '/' || route === '/search' || route === '/restaurants' ||
@@ -2501,6 +2564,10 @@ export class AppComponent implements OnInit, OnDestroy {
     if (route === '/cart' || route === '/app/cart') {
       this.view = 'cart';
       if (this.isCustomer) this.openCart();
+      else {
+        this.analytics.trackEvent('cart_opened');
+        if (this.cartCount > 0) this.analytics.trackEvent('checkout_started');
+      }
       return;
     }
     if (route === '/orders' || route === '/app/orders') {
@@ -2535,7 +2602,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const adminSection = this.adminSectionForPath(route);
     if (adminSection) {
       this.adminWorkspaceSection = adminSection;
-      if (this.isAdminUser) this.view = 'adminPortal';
+      if (this.isAdminUser) {
+        this.view = 'adminPortal';
+        if (adminSection === 'analytics') this.loadPlatformAnalytics();
+      }
       else if (this.user) this.view = 'home';
       else this.openLogin('ADMIN');
       return;
@@ -2587,6 +2657,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private updateRestaurantOrderingSeo(restaurant: Restaurant): void {
     const slug = this.restaurantSlug(restaurant);
     const path = `restaurant/${slug}`;
+    this.analytics.trackPageView(`/${path}`);
     this.seo.update({
       title: `${restaurant.name} Restaurant in Qatar | KABHI`,
       description: `Explore ${restaurant.name} on KABHI. Browse ${restaurant.cuisine.join(', ') || 'restaurant'} food and current menu listings in Qatar.`.slice(0, 160),
@@ -2626,6 +2697,11 @@ export class AppComponent implements OnInit, OnDestroy {
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${encodeURIComponent(id)}/menu`).subscribe({
       next: ({ restaurant, items }) => {
         this.selectedRestaurant = this.withRestaurantImage(restaurant);
+        this.analytics.trackEvent('restaurant_view', { restaurantId: restaurant._id });
+        this.analytics.trackEvent('restaurant_menu_open', { restaurantId: restaurant._id });
+        for (const item of items) {
+          this.analytics.trackEvent('menu_item_view', { restaurantId: restaurant._id, menuItemId: item._id });
+        }
         this.menu = items;
         this.view = 'restaurant';
         window.history.replaceState(null, '', `/restaurant/${this.restaurantSlug(this.selectedRestaurant)}`);
@@ -2707,6 +2783,12 @@ export class AppComponent implements OnInit, OnDestroy {
     })).subscribe({
       next: (result) => {
         if (requestId !== this.aiSearchRequest) return;
+        const searchResultsCount = result.restaurants.length + result.recommendations.length;
+        this.analytics.trackEvent('ai_search', {
+          resultsCount: searchResultsCount,
+          successful: searchResultsCount > 0
+        });
+        if (!searchResultsCount) this.analytics.trackEvent('search_no_result', { resultsCount: 0 });
         this.aiSearchResult = {
           ...result,
           restaurants: result.restaurants.map((restaurant) => this.withRestaurantImage(restaurant)),
@@ -2851,6 +2933,7 @@ export class AppComponent implements OnInit, OnDestroy {
   askFoodAssistant(prompt?: string, selectedPrompt = false): void {
     const query = prompt?.trim() || this.aiAssistantInput.trim();
     if (!query || this.aiAssistantLoading) return;
+    this.analytics.trackEvent('ai_chat_message_sent');
     this.aiAssistantInput = '';
     const isGreeting = /^(?:hi|hello|hey)(?:\s+there)?[!. ,]*$|^good\s+(?:morning|afternoon|evening)[!. ,]*$/i.test(query);
     const isContextualCartAction = /\b(?:add|buy|order)\b.{0,20}\b(?:first|it|that|one|item)\b/i.test(query) &&
@@ -2893,6 +2976,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     this.aiAssistantStatus = this.assistantStatusForQuery(query);
     this.aiAssistantLoading = true;
+    const assistantStartedAt = Date.now();
     this.scrollFoodAssistantToLatest();
     const requestId = ++this.aiAssistantRequest;
     const restaurantContextId = this.assistantSelectedRestaurant && !requestsGlobalRestaurants
@@ -2920,6 +3004,10 @@ export class AppComponent implements OnInit, OnDestroy {
     })).subscribe({
       next: (result) => {
         if (requestId !== this.aiAssistantRequest) return;
+        this.analytics.trackEvent('ai_chat_recommendation_generated', {
+          recommendationCount: result.recommendations.length,
+          responseTimeMs: Date.now() - assistantStartedAt
+        });
         if (result.conversationId) {
           sessionStorage.setItem(this.aiConversationStorageKey(), result.conversationId);
         }
@@ -2959,6 +3047,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   openFoodAssistant(): void {
+    this.analytics.trackEvent('ai_chat_opened');
     this.aiAssistantOpen = true;
     if (window.location.pathname !== '/chat') window.history.pushState(null, '', '/chat');
     this.updateOrderingSeo('/chat');
@@ -2996,6 +3085,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.cart = {};
       this.cartMenu = pending.availableMenu;
       this.selectedRestaurant = pending.restaurant;
+      sessionStorage.removeItem('kahbi.cartAiAssisted');
       sessionStorage.setItem('kahbi.cartRestaurant', pending.restaurant._id);
       sessionStorage.removeItem('kahbi.cartSearchId');
       pending.repeatOrderItems.forEach(({ item, quantity }) => {
@@ -3013,7 +3103,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.cartMenu = [];
     sessionStorage.removeItem('kahbi.cartRestaurant');
     sessionStorage.removeItem('kahbi.cartSearchId');
-    this.addToCart(pending.item, pending.searchId, pending.restaurant, pending.availableMenu);
+    sessionStorage.removeItem('kahbi.cartAiAssisted');
+    this.addToCart(pending.item, pending.searchId, pending.restaurant, pending.availableMenu, pending.source);
   }
 
   private showCartToast(message: string): void {
@@ -3113,6 +3204,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private loadAssistantRestaurantMenu(restaurant: Restaurant, searchId?: string): void {
+    this.analytics.trackEvent('ai_chat_menu_clicked', { restaurantId: restaurant._id });
     this.aiAssistantLoading = true;
     this.aiAssistantStatus = `Loading ${restaurant.name}'s menu…`;
     this.scrollFoodAssistantToLatest();
@@ -3209,7 +3301,7 @@ export class AppComponent implements OnInit, OnDestroy {
       bestSeller: false,
       chefRecommended: false
     };
-    return this.addToCart(item, searchId, recommendation.restaurant, [item]);
+    return this.addToCart(item, searchId, recommendation.restaurant, [item], 'ai_chat');
   }
 
   addAssistantSuggestion(recommendation: FoodAssistantSuggestion, searchId?: string): void {
@@ -3239,12 +3331,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
   openAssistantRestaurant(recommendation: FoodAssistantSuggestion, searchId?: string): void {
     if (this.aiAssistantLoading) return;
+    this.analytics.trackEvent('ai_chat_restaurant_clicked', { restaurantId: recommendation.restaurant._id });
     this.rememberAssistantRestaurant(recommendation.restaurant);
     this.assistantRestaurantOpeningId = recommendation.restaurant._id;
     this.aiAssistantLoading = true;
     this.aiAssistantStatus = `Opening ${recommendation.restaurant.name}…`;
     this.scrollFoodAssistantToLatest();
-    this.openRestaurant(recommendation.restaurant, undefined, searchId, recommendation.item._id);
+    this.openRestaurant(recommendation.restaurant, undefined, searchId, recommendation.item._id, 'ai_chat');
   }
 
   openAiRecommendation(recommendation: FoodAssistantSuggestion, addToCart = false): void {
@@ -3277,6 +3370,7 @@ export class AppComponent implements OnInit, OnDestroy {
   openSearchRestaurant(restaurant: Restaurant): void {
     if (this.aiSearchLoading || this.searchOpeningRestaurantId) return;
     this.searchOpeningRestaurantId = restaurant._id;
+    this.analytics.trackEvent('ai_chat_restaurant_clicked', { restaurantId: restaurant._id, source: 'search' });
     this.trackAiSearchClick(restaurant);
     this.rememberAssistantRestaurant(restaurant);
     this.openRestaurant(restaurant);
@@ -3828,7 +3922,13 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  openRestaurant(restaurant: Restaurant, addMenuItemId?: string, searchId?: string, focusMenuItemId?: string): void {
+  openRestaurant(
+    restaurant: Restaurant,
+    addMenuItemId?: string,
+    searchId?: string,
+    focusMenuItemId?: string,
+    source: 'menu' | 'ai_chat' = 'menu'
+  ): void {
     this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(`${this.api}/restaurants/${restaurant._id}/menu`).subscribe({
       next: (data) => {
         if (this.searchOpeningRestaurantId === restaurant._id) this.searchOpeningRestaurantId = '';
@@ -3850,15 +3950,27 @@ export class AppComponent implements OnInit, OnDestroy {
           this.persistCart();
         }
         this.view = 'restaurant';
+        this.analytics.trackEvent('restaurant_view', { restaurantId: data.restaurant._id });
+        this.analytics.trackEvent('restaurant_menu_open', { restaurantId: data.restaurant._id });
+        for (const item of data.items) {
+          this.analytics.trackEvent('menu_item_view', { restaurantId: data.restaurant._id, menuItemId: item._id });
+        }
         window.history.pushState(null, '', `/restaurant/${this.restaurantSlug(this.selectedRestaurant)}`);
         this.updateRestaurantOrderingSeo(this.selectedRestaurant);
         this.error = '';
         if (addMenuItemId) {
           const item = data.items.find((menuItem) => menuItem._id === addMenuItemId);
-          if (item) this.addToCart(item, searchId);
+          if (item) {
+            this.analytics.trackEvent('ai_chat_menu_clicked', { restaurantId: data.restaurant._id, menuItemId: item._id });
+            this.analytics.trackEvent('menu_item_view', { restaurantId: data.restaurant._id, menuItemId: item._id });
+            this.addToCart(item, searchId, this.selectedRestaurant, data.items, source);
+          }
           else this.notice = 'That menu item is no longer available. Review the current menu instead.';
         }
-        if (focusMenuItemId) this.highlightAssistantMenuItem(focusMenuItemId);
+        if (focusMenuItemId) {
+          this.analytics.trackEvent('menu_item_view', { restaurantId: data.restaurant._id, menuItemId: focusMenuItemId });
+          this.highlightAssistantMenuItem(focusMenuItemId);
+        }
         this.changeDetector.markForCheck();
       },
       error: (error) => {
@@ -3889,13 +4001,14 @@ export class AppComponent implements OnInit, OnDestroy {
     item: MenuItem,
     searchId?: string,
     restaurant: Restaurant | null = this.selectedRestaurant,
-    availableMenu: MenuItem[] = this.menu
+    availableMenu: MenuItem[] = this.menu,
+    source: 'menu' | 'ai_chat' = 'menu'
   ): boolean {
     if (!restaurant || restaurant.availability !== 'OPEN' || item.availability !== 'AVAILABLE') return false;
     if ((this.cart[item._id] || 0) >= 20) return false;
     const cartRestaurantId = sessionStorage.getItem('kahbi.cartRestaurant');
     if (cartRestaurantId && cartRestaurantId !== restaurant._id) {
-      this.pendingCartAddition = { item, searchId, restaurant, availableMenu };
+      this.pendingCartAddition = { item, searchId, restaurant, availableMenu, source };
       this.changeDetector.markForCheck();
       return false;
     }
@@ -3910,6 +4023,12 @@ export class AppComponent implements OnInit, OnDestroy {
       this.cartMenu = [...menuItemsById.values()];
     }
     this.cart[item._id] = (this.cart[item._id] || 0) + 1;
+    this.analytics.trackEvent('menu_item_add_to_cart', { restaurantId: restaurant._id, menuItemId: item._id });
+    this.analytics.trackEvent('cart_item_added', { restaurantId: restaurant._id, menuItemId: item._id });
+    if (source === 'ai_chat') {
+      sessionStorage.setItem('kahbi.cartAiAssisted', 'true');
+      this.analytics.trackEvent('ai_chat_add_to_cart', { restaurantId: restaurant._id, menuItemId: item._id });
+    }
     this.persistCart();
     this.error = '';
     this.showCartToast(`Added ${item.name}`);
@@ -3918,12 +4037,23 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   setQuantity(itemId: string, quantity: number): void {
+    const previousQuantity = this.cart[itemId] || 0;
+    const restaurantId = sessionStorage.getItem('kahbi.cartRestaurant') || this.selectedRestaurant?._id;
+    const metadata = { ...(restaurantId ? { restaurantId } : {}), menuItemId: itemId };
+    if (quantity < previousQuantity) {
+      this.analytics.trackEvent(quantity < 1 ? 'menu_item_remove_from_cart' : 'menu_item_quantity_decrease', metadata);
+      if (quantity < 1) this.analytics.trackEvent('cart_item_removed', metadata);
+    } else if (quantity > previousQuantity) {
+      this.analytics.trackEvent('menu_item_quantity_increase', metadata);
+      this.analytics.trackEvent('cart_item_added', metadata);
+    }
     if (quantity < 1) delete this.cart[itemId];
     else this.cart[itemId] = Math.min(20, quantity);
     if (!this.cartCount) {
       this.cartMenu = [];
       sessionStorage.removeItem('kahbi.cartRestaurant');
       sessionStorage.removeItem('kahbi.cartSearchId');
+      sessionStorage.removeItem('kahbi.cartAiAssisted');
     }
     this.persistCart();
     this.syncCustomerCart();
@@ -4126,6 +4256,8 @@ export class AppComponent implements OnInit, OnDestroy {
       this.firebasePhoneAuth.clearFlow('customer-login');
     }
     this.view = 'cart';
+    this.analytics.trackEvent('cart_opened');
+    if (this.cartCount > 0) this.analytics.trackEvent('checkout_started');
     window.history.pushState(null, '', '/cart');
     this.updateOrderingSeo('/cart');
     this.error = '';
@@ -4472,6 +4604,17 @@ export class AppComponent implements OnInit, OnDestroy {
           return;
         }
         const { order } = response;
+        this.analytics.trackEvent('checkout_completed', { restaurantId: order.restaurantId });
+        this.analytics.trackEvent('order_completed', { restaurantId: order.restaurantId });
+        if (sessionStorage.getItem('kahbi.cartAiAssisted') === 'true') {
+          this.analytics.trackEvent('ai_chat_order_completed', { restaurantId: order.restaurantId });
+        }
+        for (const { item } of this.cartItems) {
+          this.analytics.trackEvent('menu_item_ordered', {
+            restaurantId: order.restaurantId,
+            menuItemId: item._id
+          });
+        }
         this.cart = {};
         this.cartMenu = [];
         this.orderQuote = null;
@@ -4484,6 +4627,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.pendingOrderIdempotencyKey = '';
         sessionStorage.removeItem('kahbi.cartRestaurant');
         sessionStorage.removeItem('kahbi.cartSearchId');
+        sessionStorage.removeItem('kahbi.cartAiAssisted');
         this.persistCart();
         this.trackedOrder = order;
         this.trackReference = order.reference;

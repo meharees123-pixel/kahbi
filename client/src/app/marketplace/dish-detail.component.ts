@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MarketplaceApiService, PublicDishDetail } from './marketplace-api.service';
 import { MarketplaceSeoService } from './seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from './public-site.components';
+import { AnalyticsService } from '../analytics.service';
 
 @Component({
   selector: 'kahbi-dish-detail',
@@ -79,6 +80,7 @@ export class DishDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
+  private readonly analytics = inject(AnalyticsService);
 
   detail: PublicDishDetail | null = null;
   loading = true;
@@ -99,6 +101,9 @@ export class DishDetailComponent implements OnInit {
       next: (detail) => {
         this.detail = detail;
         this.loading = false;
+        this.analytics.trackEvent('restaurant_view', { restaurantId: detail.restaurant._id });
+        this.analytics.trackEvent('restaurant_menu_open', { restaurantId: detail.restaurant._id });
+        this.analytics.trackEvent('menu_item_view', { restaurantId: detail.restaurant._id, menuItemId: detail.item._id });
         this.updateSeo(detail);
       },
       error: () => {

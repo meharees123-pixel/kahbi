@@ -79,7 +79,7 @@
         <div><p class="eyebrow dark-eyebrow">{{ path === 'contact' ? 'GET IN TOUCH' : 'LET’S BUILD SOMETHING GOOD' }}</p><h2>{{ path === 'contact' ? 'We’d love to hear from you.' : 'Bring your restaurant to KABHI.' }}</h2><p>{{ path === 'contact' ? 'Tell us a little about what you need, and the right person on our team will follow up.' : 'Share a few details about your restaurant. Our team will get in touch about onboarding, tools, and current partnership terms.' }}</p>
           <div class="partner-points"><span><ng-icon name="lucideCheck" aria-hidden="true" /> Food-first discovery</span><span><ng-icon name="lucideCheck" aria-hidden="true" /> Restaurant-led delivery</span><span><ng-icon name="lucideCheck" aria-hidden="true" /> Terms explained before onboarding</span></div>
         </div>
-        <form class="lead-form" [id]="path === 'for-restaurants' ? 'partner-inquiry' : null" (ngSubmit)="submitLead()">
+        <form class="lead-form clarity-mask" [id]="path === 'for-restaurants' ? 'partner-inquiry' : null" (ngSubmit)="submitLead()">
           <label class="honeypot" aria-hidden="true">Website<input name="website" [(ngModel)]="lead.website" tabindex="-1" autocomplete="off"></label>
           <label>Name<input name="name" [(ngModel)]="lead.name" required maxlength="100" autocomplete="name"></label>
           <label>Email<input name="email" type="email" [(ngModel)]="lead.email" required maxlength="254" autocomplete="email"></label>

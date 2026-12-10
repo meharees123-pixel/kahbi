@@ -6,6 +6,7 @@ import { MarketplaceApiService, MarketplaceChatMessage, MarketplaceChatSource } 
 import { MarketplaceSeoService } from './seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from './public-site.components';
 import { ScrollRevealDirective } from '../shared/premium-motion.directive';
+import { AnalyticsService } from '../analytics.service';
 
 @Component({
   selector: 'kahbi-marketplace-chat',
@@ -17,6 +18,7 @@ import { ScrollRevealDirective } from '../shared/premium-motion.directive';
 export class MarketplaceChatComponent implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
+  private readonly analytics = inject(AnalyticsService);
 
   messages: (MarketplaceChatMessage & { sources?: MarketplaceChatSource[] })[] = [
     { role: 'assistant', content: 'Hi, I’m your KABHI marketplace guide. Ask me about how KABHI works, restaurant onboarding, AI discovery, or delivery.' }
@@ -27,6 +29,7 @@ export class MarketplaceChatComponent implements OnInit {
   readonly suggestions = ['How can my restaurant join?', 'Who handles delivery?', 'What can KABHI AI do?'];
 
   ngOnInit(): void {
+    this.analytics.trackEvent('ai_chat_opened', { responseType: 'marketplace_support' });
     this.seo.update({
       title: 'Ask the KABHI Marketplace Guide',
       description: 'Get answers about KABHI, restaurant onboarding, partnership terms, AI discovery, and the marketplace.',
@@ -39,13 +42,20 @@ export class MarketplaceChatComponent implements OnInit {
   ask(question = this.prompt): void {
     const text = question.trim();
     if (!text || this.sending) return;
+    this.analytics.trackEvent('ai_chat_message_sent', { responseType: 'marketplace_support' });
     this.prompt = '';
     this.error = '';
     this.messages = [...this.messages, { role: 'user', content: text }];
     const context = this.messages.slice(1).slice(-8).map(({ role, content }) => ({ role, content }));
     this.sending = true;
+    const startedAt = Date.now();
     this.api.sendMarketplaceChat(context).subscribe({
       next: (response) => {
+        this.analytics.trackEvent('ai_chat_recommendation_generated', {
+          responseType: 'marketplace_support',
+          recommendationCount: response.sources.length,
+          responseTimeMs: Date.now() - startedAt
+        });
         const sources = response.sources.filter((source) => source.href.startsWith('/') && !source.href.startsWith('//'));
         this.messages = [...this.messages, { role: 'assistant', content: response.reply, sources }];
         this.sending = false;

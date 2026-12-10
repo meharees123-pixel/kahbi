@@ -3,7 +3,7 @@
   <section class="support-intro" kReveal><p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> KABHI SUPPORT · AI FIRST</p><h1>How can we<br><em>help you?</em></h1><p>Search the help center or ask KABHI about the marketplace, restaurant partnerships, AI discovery, or delivery.</p><div class="safety-note"><ng-icon name="lucideCheck" aria-hidden="true" /><p><b>Helpful answers, safely scoped.</b><br>This guide cannot access or change orders, carts, accounts, or restaurant operations.</p></div></section>
   <section class="chat-shell" aria-label="KABHI marketplace guide" kReveal>
     <header class="chat-header"><span class="chat-logo"><ng-icon name="lucideSparkles" aria-hidden="true" /></span><span><b>KABHI AI HELP CENTER</b><small>Ask a question or choose a quick topic.</small></span><i></i></header>
-    <div class="chat-messages" aria-live="polite">
+    <div class="chat-messages clarity-mask" aria-live="polite">
       @for (message of messages; track $index) {
         <article class="chat-message" [class.user-message]="message.role === 'user'"><span class="message-avatar">@if (message.role === 'user') { YOU } @else { <ng-icon name="lucideSparkles" aria-hidden="true" /> }</span><div><p>{{ message.content }}</p>@if (message.sources?.length) { <div class="chat-sources"><small>Helpful pages</small>@for (source of message.sources; track source.href + source.title) { <a [routerLink]="source.href">{{ source.title }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a> }</div> }</div></article>
       }
@@ -12,7 +12,7 @@
     @if (messages.length === 1) {
       <div class="suggestions"><p>Try asking</p>@for (suggestion of suggestions; track suggestion) { <button type="button" (click)="ask(suggestion)">{{ suggestion }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></button> }</div>
     }
-    <form class="chat-input" (ngSubmit)="ask()"><label class="sr-only" for="marketplace-question">Search or ask the KABHI help center</label><input id="marketplace-question" name="question" [(ngModel)]="prompt" maxlength="1000" placeholder="Search or ask a question…" [disabled]="sending"><button type="submit" [disabled]="sending || !prompt.trim()" aria-label="Send question"><ng-icon name="lucideArrowUpRight" aria-hidden="true" /></button></form>
+    <form class="chat-input" (ngSubmit)="ask()"><label class="sr-only" for="marketplace-question">Search or ask the KABHI help center</label><input class="clarity-mask" id="marketplace-question" name="question" [(ngModel)]="prompt" maxlength="1000" placeholder="Search or ask a question…" [disabled]="sending"><button type="submit" [disabled]="sending || !prompt.trim()" aria-label="Send question"><ng-icon name="lucideArrowUpRight" aria-hidden="true" /></button></form>
     @if (error) { <p class="chat-error" role="alert">{{ error }}</p> }
     <p class="chat-disclaimer">General marketplace information only. For order-specific help, use the customer ordering experience.</p>
   </section>

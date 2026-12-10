@@ -440,7 +440,7 @@
       </div>
     </section>
 
-    <section class="content-section narrow-section" *ngIf="view === 'customerAddresses'">
+    <section class="content-section narrow-section clarity-mask" *ngIf="view === 'customerAddresses'">
       <div class="auth-card">
         <span class="eyebrow">MY ADDRESSES</span>
         <h1>Manage your delivery addresses</h1>
@@ -794,7 +794,7 @@
       </div>
     </section>
 
-    <section class="content-section checkout-page" [class.checkout-has-customer-nav]="isCustomer" *ngIf="view === 'cart'">
+    <section class="content-section checkout-page clarity-mask" [class.checkout-has-customer-nav]="isCustomer" *ngIf="view === 'cart'">
       <button type="button" class="back-link" (click)="returnToMenu()"><ng-icon name="lucideArrowLeft" aria-hidden="true" /> {{ selectedRestaurant ? 'Back to menu' : 'Browse restaurants' }}</button>
       <div class="checkout-grid">
         <div><span class="eyebrow">ALMOST THERE</span><h1>Your order.</h1><p class="muted">{{ selectedRestaurant?.name }} · Direct from the restaurant</p>
@@ -920,7 +920,7 @@
       </div>
     </section>
 
-    <section class="content-section narrow-section" *ngIf="view === 'track' || view === 'confirmation'">
+    <section class="content-section narrow-section clarity-mask" *ngIf="view === 'track' || view === 'confirmation'">
       <ng-container *ngIf="view === 'confirmation'; else trackOrderHeading"><span class="eyebrow">ORDER CONFIRMATION</span><h1>Your order is placed.</h1><p class="muted">Your order is confirmed by KABHI and is awaiting the restaurant's response.</p></ng-container>
       <ng-template #trackOrderHeading><span class="eyebrow">YOUR FOOD, ON ITS WAY</span><h1>Track an order.</h1></ng-template>
       <div class="track-form" *ngIf="view === 'track'"><div class="form-field"><label>Order reference</label><input [(ngModel)]="trackReference" placeholder="KAB-20261008-ABC123"></div><div class="form-field" *ngIf="!isCustomer"><label>Checkout phone number</label><input [(ngModel)]="trackPhone" placeholder="+974 5XXX XXXX"></div><div class="form-field signed-track-note" *ngIf="isCustomer"><label>Secure account lookup</label><span>We'll find orders linked to your signed-in account.</span></div><button class="button button-dark" (click)="trackOrder()">Find order</button></div>
@@ -949,7 +949,7 @@
       </article>
     </section>
 
-    <section class="content-section narrow-section" *ngIf="view === 'orders'">
+    <section class="content-section narrow-section clarity-mask" *ngIf="view === 'orders'">
       <span class="eyebrow">YOUR KABHI HISTORY</span><h1>Past orders.</h1>
       <article class="order-history-card" *ngFor="let order of orders">
         <div class="track-top"><div><span class="eyebrow">{{ order.reference }}</span><h2>{{ order.restaurantName }}</h2><p>{{ order.createdAt | date:'medium' }}</p></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span></div>
@@ -1127,7 +1127,7 @@
       </section>
     </div>
 
-    <section class="content-section portal restaurant-workspace" *ngIf="view === 'restaurantPortal'">
+    <section class="content-section portal restaurant-workspace clarity-mask" *ngIf="view === 'restaurantPortal'">
       <div class="portal-workspace-layout" [class.sidebar-collapsed]="portalSidebarCollapsed" [class.drawer-open]="mobilePortalNavOpen">
         <button type="button" class="portal-drawer-backdrop" *ngIf="mobilePortalNavOpen" aria-label="Close navigation" (click)="mobilePortalNavOpen = false"></button>
         <aside class="portal-sidebar" aria-label="Restaurant workspace navigation">
@@ -1507,7 +1507,7 @@
       </aside>
     </ng-template>
 
-    <section class="content-section portal admin-portal" *ngIf="view === 'adminPortal'">
+    <section class="content-section portal admin-portal clarity-mask" *ngIf="view === 'adminPortal'">
       <div class="portal-workspace-layout" [class.sidebar-collapsed]="portalSidebarCollapsed" [class.drawer-open]="mobilePortalNavOpen">
         <ng-container *ngTemplateOutlet="adminWorkspaceSidebar"></ng-container>
         <div class="portal-workspace-content">
@@ -1714,6 +1714,107 @@
         <div class="admin-order-row admin-order-manage" *ngFor="let order of allOrders"><div><strong>{{ order.reference }}</strong><small>{{ order.restaurantName }} · {{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</small></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span><strong>{{ money(order.total, order.currency) }}</strong><div class="order-actions"><button class="button button-accent button-small" *ngFor="let action of adminOrderActions(order)" [class.button-outline-danger]="action.status === 'REJECTED'" (click)="adminOrderAction(order, action.status)">{{ action.label }}</button></div></div>
       </div>
       <div class="portal-panel wide-panel" id="admin-audit" [class.workspace-hidden]="adminWorkspaceSection !== 'audit'"><div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Recent audit activity</h2></div></div><div class="log-row" *ngFor="let log of auditLogs"><span>{{ log.action }} · {{ log.entity }}</span><small>{{ log.createdAt | date:'short' }}</small></div></div>
+      <section class="platform-analytics" *ngIf="adminWorkspaceSection === 'analytics'">
+        <div class="platform-analytics-heading">
+          <div><span class="eyebrow">PLATFORM INTELLIGENCE · 30 DAYS</span><h2>Analytics overview</h2><p>Privacy-conscious product usage, search quality, and conversion signals.</p></div>
+          <button type="button" class="button button-quiet button-small" [disabled]="platformAnalyticsLoading" (click)="loadPlatformAnalytics()">{{ platformAnalyticsLoading ? 'Refreshing…' : 'Refresh ↻' }}</button>
+        </div>
+        <p class="platform-analytics-error" *ngIf="platformAnalyticsError" role="alert">{{ platformAnalyticsError }}</p>
+        <p class="muted" *ngIf="platformAnalyticsLoading && !platformAnalytics">Loading analytics…</p>
+        <ng-container *ngIf="platformAnalytics as analytics">
+          <div class="platform-kpis">
+            <article><span>Visitor sessions</span><strong>{{ analytics.summary.visitors | number }}</strong><small>30-day first-party page views</small></article>
+            <article><span>Active sessions</span><strong>{{ analytics.summary.activeUsers | number }}</strong><small>Last 24 hours</small></article>
+            <article><span>Returning customers</span><strong>{{ analytics.summary.returningUsers | number }}</strong><small>Signed-in users with multiple sessions</small></article>
+            <article><span>Orders</span><strong>{{ analytics.summary.orders | number }}</strong><small>Placed in the last 30 days</small></article>
+            <article><span>Recorded revenue</span><strong>{{ money(analytics.summary.revenue) }}</strong><small>Closed-order billing records</small></article>
+            <article><span>Restaurant leads</span><strong>{{ analytics.summary.marketplaceLeads | number }}</strong><small>Marketplace inquiries</small></article>
+          </div>
+
+          <div class="platform-chart-grid">
+            <article class="platform-analytics-card">
+              <h3>Daily traffic</h3><p>Unique sessions with a page view · Qatar time</p>
+              <div class="platform-bar-chart" role="img" aria-label="Daily visitor sessions">
+                <div class="platform-bar-column" *ngFor="let day of analytics.traffic" [title]="day.date + ': ' + day.visitors + ' sessions'">
+                  <strong>{{ day.visitors }}</strong><span [style.height.%]="trafficBarHeight(day.visitors)"></span><small>{{ day.date.slice(5) }}</small>
+                </div>
+                <p class="muted" *ngIf="!analytics.traffic.length">Traffic will appear after page views are recorded.</p>
+              </div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Order trend</h3><p>New orders by day · last 30 days</p>
+              <div class="platform-bar-chart" role="img" aria-label="Daily orders">
+                <div class="platform-bar-column order-bar" *ngFor="let day of analytics.orderTrend" [title]="day.date + ': ' + day.count + ' orders'">
+                  <strong>{{ day.count }}</strong><span [style.height.%]="orderBarHeight(day.count)"></span><small>{{ day.date.slice(5) }}</small>
+                </div>
+                <p class="muted" *ngIf="!analytics.orderTrend.length">No orders in this period.</p>
+              </div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Recorded revenue trend</h3><p>Closed-order billing by day · QAR</p>
+              <div class="platform-bar-chart" role="img" aria-label="Daily revenue">
+                <div class="platform-bar-column revenue-bar" *ngFor="let day of analytics.revenueTrend" [title]="day.date + ': ' + money(day.revenue)">
+                  <strong>{{ day.revenue | number:'1.0-0' }}</strong><span [style.height.%]="revenueBarHeight(day.revenue)"></span><small>{{ day.date.slice(5) }}</small>
+                </div>
+                <p class="muted" *ngIf="!analytics.revenueTrend.length">No closed orders in this period.</p>
+              </div>
+            </article>
+          </div>
+
+          <div class="platform-analytics-grid">
+            <article class="platform-analytics-card">
+              <h3>AI search quality</h3><p>Aggregated facets only; customer prompts are not stored here.</p>
+              <div class="platform-stat-list">
+                <div><span>Searches</span><strong>{{ analytics.aiSearch.summary.searches | number }}</strong></div>
+                <div><span>No-result searches</span><strong>{{ analytics.aiSearch.summary.noResultSearches | number }}</strong></div>
+                <div><span>Result click-through</span><strong>{{ analytics.aiSearch.summary.clickThroughRate === null ? '—' : (analytics.aiSearch.summary.clickThroughRate | percent:'1.0-1') }}</strong></div>
+                <div><span>Order conversion</span><strong>{{ analytics.aiSearch.summary.orderConversionRate === null ? '—' : (analytics.aiSearch.summary.orderConversionRate | percent:'1.0-1') }}</strong></div>
+              </div>
+              <h4>Popular searches</h4>
+              <div class="platform-term-list"><span *ngFor="let query of analytics.aiSearch.popularQueries">{{ query.term }} <b>{{ query.searches }}</b></span><small *ngIf="!analytics.aiSearch.popularQueries.length">No search terms yet.</small></div>
+              <h4>Failed searches</h4>
+              <div class="platform-term-list failed-searches"><span *ngFor="let query of analytics.failedSearches">{{ query.term }} <b>{{ query.searches }}</b></span><small *ngIf="!analytics.failedSearches.length">No failed searches recorded.</small></div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>AI usage</h3><p>Existing provider usage records · last 30 days</p>
+              <div class="platform-stat-list">
+                <div><span>Assistant requests</span><strong>{{ analytics.aiUsage.summary.requests | number }}</strong></div>
+                <div><span>Input / output tokens</span><strong>{{ analytics.aiUsage.summary.inputTokens | number }} / {{ analytics.aiUsage.summary.outputTokens | number }}</strong></div>
+                <div><span>Average response time</span><strong>{{ analytics.aiUsage.summary.averageResponseTimeMs === null ? '—' : (analytics.aiUsage.summary.averageResponseTimeMs | number:'1.0-0') + ' ms' }}</strong></div>
+                <div><span>Estimated OpenAI cost</span><strong>{{ analytics.aiUsage.summary.estimatedCostUsd === null ? 'Not configured' : ('$' + (analytics.aiUsage.summary.estimatedCostUsd | number:'1.4-4')) }}</strong></div>
+              </div>
+              <h4>Popular cuisines</h4>
+              <div class="platform-term-list"><span *ngFor="let cuisine of analytics.aiSearch.topCuisines">{{ cuisine.term }} <b>{{ cuisine.searches }}</b></span><small *ngIf="!analytics.aiSearch.topCuisines.length">No cuisine signals yet.</small></div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Restaurant discovery</h3><p>Views, search appearances, orders, and recorded revenue</p>
+              <div class="platform-ranking-list"><div *ngFor="let restaurant of analytics.restaurants"><span>{{ restaurant.name }}</span><b>{{ restaurant.views }} views</b><small>{{ restaurant.searchAppearances }} searches · {{ restaurant.menuOpens }} menu opens · {{ restaurant.orders }} closed orders · {{ money(restaurant.revenue) }} · {{ restaurant.conversionRate === null ? '—' : (restaurant.conversionRate | percent:'1.0-1') }} view-to-order</small></div><p class="muted" *ngIf="!analytics.restaurants.length">Restaurant views will appear as events arrive.</p></div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Menu performance</h3><p>Views and cart activity for explicitly opened items</p>
+              <div class="platform-ranking-list"><div *ngFor="let item of analytics.menuItems"><span>{{ item.name }}</span><b>{{ item.orders }} units · {{ money(item.revenueGenerated) }}</b><small>{{ item.views }} views · {{ item.cartAdds }} cart adds</small></div><p class="muted" *ngIf="!analytics.menuItems.length">Menu item interactions will appear as events arrive.</p></div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Devices</h3><div class="platform-ranking-list"><div *ngFor="let device of analytics.devices"><span>{{ device._id | titlecase }}</span><b>{{ device.events }} events</b></div><p class="muted" *ngIf="!analytics.devices.length">No device data yet.</p></div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Browsers</h3><div class="platform-ranking-list"><div *ngFor="let browser of analytics.browsers"><span>{{ browser._id }}</span><b>{{ browser.events }} events</b></div><p class="muted" *ngIf="!analytics.browsers.length">No browser data yet.</p></div>
+            </article>
+            <article class="platform-analytics-card">
+              <h3>Restaurant acquisition</h3><p>Marketplace discovery and partner onboarding funnel</p>
+              <div class="platform-stat-list">
+                <div><span>Marketplace visits</span><strong>{{ analytics.events['marketplace_visited'] || 0 }}</strong></div>
+                <div><span>For restaurants visits</span><strong>{{ analytics.events['for_restaurants_visited'] || 0 }}</strong></div>
+                <div><span>Partner registrations started</span><strong>{{ analytics.events['restaurant_registration_started'] || 0 }}</strong></div>
+                <div><span>Partner registrations completed</span><strong>{{ analytics.events['restaurant_registration_completed'] || 0 }}</strong></div>
+                <div><span>Contact inquiries</span><strong>{{ analytics.summary.marketplaceLeads }}</strong></div>
+                <div><span>Contact actions</span><strong>{{ analytics.events['contact_sales_clicked'] || 0 }}</strong></div>
+              </div>
+            </article>
+          </div>
+          <p class="platform-analytics-privacy">Analytics are pseudonymous and retained for 180 days. No IP addresses, precise locations, names, contact details, payment data, raw chatbot prompts, or message content are collected by this event pipeline. Visitor counts are sessions, not deduplicated anonymous people.</p>
+        </ng-container>
+      </section>
       <div class="portal-panel wide-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'analytics'"><div class="panel-heading"><div><span class="eyebrow">FEEDBACK</span><h2>Customer experience</h2></div></div><div class="metrics-grid"><div class="metric-card"><span>Total feedback</span><strong>{{ feedbackSummary.totalFeedback }}</strong></div><div class="metric-card"><span>Avg overall</span><strong>{{ feedbackSummary.averageOverallRating ? (feedbackSummary.averageOverallRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg food</span><strong>{{ feedbackSummary.averageFoodRating ? (feedbackSummary.averageFoodRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg delivery</span><strong>{{ feedbackSummary.averageDeliveryRating ? (feedbackSummary.averageDeliveryRating | number:'1.1-1') : '—' }}</strong></div></div><div class="log-row" *ngFor="let entry of feedbackEntries.slice(0, 12)"><span>{{ entry.overallRating }} <ng-icon name="lucideStar" aria-hidden="true" /> · {{ entry.customerContact || 'Verified customer' }}</span><small>{{ entry.comment || 'No comment left' }} · {{ entry.submittedAt | date:'short' }}</small></div><p class="muted" *ngIf="!feedbackEntries.length">No customer feedback has been submitted yet.</p></div>
       <div class="portal-panel wide-panel" id="admin-billing" [class.workspace-hidden]="adminWorkspaceSection !== 'finance'"><div class="panel-heading"><div><span class="eyebrow">FINANCE</span><h2>Recent billing transactions</h2></div></div><div class="admin-order-row" *ngFor="let transaction of billingTransactions"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>{{ transaction.currency }} · gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!billingTransactions.length">Billing entries are recorded when completed orders are closed.</p></div>
       <section class="portal-panel wide-panel admin-reports-panel" *ngIf="adminWorkspaceSection === 'reports'"><div class="panel-heading"><div><span class="eyebrow">DATA EXPORTS</span><h2>Platform reports</h2></div></div><p class="muted">Export the most recent 100 platform orders currently available to this dashboard. Sensitive customer details are excluded from the file.</p><div class="admin-report-summary"><span>Orders available<strong>{{ allOrders.length }}</strong></span><span>Billing records<strong>{{ billingTransactions.length }}</strong></span><span>Audit events<strong>{{ auditLogs.length }}</strong></span></div><button type="button" class="button button-accent" [disabled]="!allOrders.length" (click)="downloadAdminOrderReport()">Export recent orders as CSV</button></section>
@@ -1810,7 +1911,7 @@
             <button type="button" (click)="aiAssistantOpen = false" aria-label="Close food assistant"><ng-icon name="lucideX" aria-hidden="true" /></button>
           </div>
         </header>
-        <div id="food-assistant-messages" class="food-assistant-messages" aria-live="polite">
+        <div id="food-assistant-messages" class="food-assistant-messages clarity-mask" aria-live="polite">
           <div class="food-assistant-message assistant-message"><p>Tell me what you’re in the mood for. I can search available restaurant menus and prices.</p></div>
           <div class="food-assistant-message" *ngFor="let message of aiAssistantMessages" [class.user-message]="message.role === 'user'" [class.assistant-message]="message.role === 'assistant'">
             <p>{{ message.content }}</p>
@@ -1870,7 +1971,7 @@
           <span *ngIf="cartCount"><b>Cart</b> {{ cartCount }} {{ cartCount === 1 ? 'item' : 'items' }}</span>
         </div>
         <form class="food-assistant-form" (ngSubmit)="askFoodAssistant()">
-          <input name="foodAssistantInput" [(ngModel)]="aiAssistantInput" maxlength="500" placeholder="What are you craving?" aria-label="Ask about food and restaurants">
+          <input class="clarity-mask" name="foodAssistantInput" [(ngModel)]="aiAssistantInput" maxlength="500" placeholder="What are you craving?" aria-label="Ask about food and restaurants">
           <button type="submit" [disabled]="aiAssistantLoading || !aiAssistantInput.trim()" aria-label="Send message"><ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
         </form>
         <small class="food-assistant-disclaimer">Menu data is restaurant-provided. Confirm ingredients and dietary needs with the restaurant.</small>
