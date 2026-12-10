@@ -1,5 +1,5 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import { Component, EventEmitter, HostBinding, Input, Output, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MarketplaceApiService } from './marketplace-api.service';
 import { catchError, map, of } from 'rxjs';
@@ -118,6 +118,11 @@ export class KabhiBrandComponent {
   styleUrl: './public-site.css'
 })
 export class PublicHeaderComponent {
+  @HostBinding('class.public-header-host') readonly publicHeaderHost = true;
+  @HostBinding('class.menu-open') get hostMenuOpen(): boolean {
+    return this.menuOpen;
+  }
+
   @Input() logoSrc: string | null = null;
   @Input() signedIn = false;
   @Input() language = 'en';

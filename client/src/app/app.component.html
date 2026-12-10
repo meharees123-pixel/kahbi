@@ -796,7 +796,7 @@
       </div>
     </section>
 
-    <section class="content-section checkout-page clarity-mask" [class.checkout-has-customer-nav]="isCustomer" *ngIf="view === 'cart'">
+    <section class="content-section checkout-page checkout-has-customer-nav clarity-mask" *ngIf="view === 'cart'">
       <button type="button" class="back-link" (click)="returnToMenu()"><ng-icon name="lucideArrowLeft" aria-hidden="true" /> {{ selectedRestaurant ? 'Back to menu' : 'Browse restaurants' }}</button>
       <div class="checkout-grid">
         <div><span class="eyebrow">ALMOST THERE</span><h1>Your order.</h1><p class="muted">{{ selectedRestaurant?.name }} · Direct from the restaurant</p>
@@ -1909,7 +1909,7 @@
       </button>
       <div *ngIf="aiAssistantOpen" class="food-assistant-panel" role="dialog" aria-modal="false" aria-labelledby="food-assistant-title">
         <header class="food-assistant-header">
-          <div><ng-icon class="food-assistant-spark" name="lucideSparkles" aria-hidden="true" /><div><strong id="food-assistant-title">KABHI Food Assistant</strong><small>Restaurant and menu suggestions</small></div></div>
+          <div><ng-icon class="food-assistant-spark" name="lucideSparkles" aria-hidden="true" /><div><strong id="food-assistant-title">KABHI AI</strong><small>Restaurant and menu suggestions</small></div></div>
           <div class="food-assistant-header-actions">
             <button type="button" class="food-assistant-cart-button" *ngIf="cartCount" (click)="openAssistantCart()">Cart {{ cartCount }} · {{ money(subtotal) }}</button>
             <button type="button" class="food-assistant-new-chat" [disabled]="aiAssistantLoading" aria-label="Start new conversation" (click)="startNewAssistantConversation()">New</button>
@@ -2133,11 +2133,11 @@
   </div>
   <nav class="mobile-customer-nav" [class.mobile-customer-nav-guest]="!isCustomer" *ngIf="!isRestaurantUser && !isAdminUser" [attr.aria-label]="isCustomer ? 'Customer navigation' : 'Main navigation'">
     <button type="button" [class.active]="view === 'home' || view === 'restaurant'" [attr.aria-current]="view === 'home' || view === 'restaurant' ? 'page' : null" (click)="navigateHome()"><ng-icon name="lucideHome" aria-hidden="true" />Home</button>
-    <button type="button" [class.active]="view === 'home' && !!search" [attr.aria-current]="view === 'home' && search ? 'page' : null" (click)="focusRestaurantSearch()"><ng-icon name="lucideSearch" aria-hidden="true" />Search</button>
+    <button type="button" [class.active]="view === 'track'" [attr.aria-current]="view === 'track' ? 'page' : null" (click)="trackedOrder = null; view = 'track'"><ng-icon name="lucideMapPin" aria-hidden="true" />Track</button>
     <button type="button" [class.active]="view === 'cart'" [attr.aria-current]="view === 'cart' ? 'page' : null" (click)="openCart()"><ng-icon name="lucideShoppingBag" aria-hidden="true" />Cart<small *ngIf="cartCount">{{ cartCount }}</small></button>
-    <button type="button" *ngIf="isCustomer" [class.active]="view === 'orders' || view === 'track' || view === 'confirmation'" [attr.aria-current]="view === 'orders' || view === 'track' || view === 'confirmation' ? 'page' : null" (click)="loadMyOrders()"><ng-icon name="lucideReceiptText" aria-hidden="true" />Orders</button>
-    <button type="button" *ngIf="!isCustomer" [class.active]="view === 'track'" [attr.aria-current]="view === 'track' ? 'page' : null" (click)="trackedOrder = null; view = 'track'"><ng-icon name="lucideMapPin" aria-hidden="true" />Track</button>
-    <button type="button" *ngIf="isCustomer" [class.active]="view === 'customerAddresses'" [attr.aria-current]="view === 'customerAddresses' ? 'page' : null" (click)="openCustomerAddressManager()"><ng-icon name="lucideMapPin" aria-hidden="true" />Addresses</button>
+    <button type="button" [class.active]="aiAssistantOpen" [attr.aria-current]="aiAssistantOpen ? 'page' : null" (click)="openFoodAssistant()"><ng-icon name="lucideSparkles" aria-hidden="true" />AI Assist</button>
+    <button type="button" *ngIf="isCustomer" [class.active]="view === 'orders' || view === 'confirmation'" [attr.aria-current]="view === 'orders' || view === 'confirmation' ? 'page' : null" (click)="loadMyOrders()"><ng-icon name="lucideReceiptText" aria-hidden="true" />Orders</button>
+    <button type="button" *ngIf="isCustomer" [class.active]="view === 'customerAddresses'" [attr.aria-current]="view === 'customerAddresses' ? 'page' : null" (click)="openCustomerAddressManager()"><ng-icon name="lucideMapPin" aria-hidden="true" />Address</button>
   </nav>
   <kahbi-public-footer *ngIf="!isRestaurantUser && !isAdminUser" [logoSrc]="brandLogoData || null"></kahbi-public-footer>
   <footer class="footer" *ngIf="isRestaurantUser || isAdminUser"><kahbi-brand [logoSrc]="brandLogoData || null" [destination]="isAdminUser ? '/admin' : '/partner'"></kahbi-brand><span>Good food, from Qatar's own kitchens.</span><nav class="footer-links"><a href="/about" (click)="$event.preventDefault(); openLegalPage('/about')">About KABHI</a><a href="/contact" (click)="$event.preventDefault(); openLegalPage('/contact')">Contact Us</a><a href="/terms/restaurant-partner" (click)="$event.preventDefault(); openLegalPage('/terms/restaurant-partner')">Terms</a><a href="/privacy" (click)="$event.preventDefault(); openLegalPage('/privacy')">Privacy</a><a href="/policies" (click)="$event.preventDefault(); openLegalPage('/policies')">Platform policies</a></nav><span class="footer-currency">QATAR · QAR</span></footer>
