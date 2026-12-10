@@ -10,13 +10,26 @@ const EVENT_TYPES = new Set([
   "cart_opened", "cart_item_added", "cart_item_removed", "checkout_started",
   "checkout_completed", "order_completed", "marketplace_visited", "for_restaurants_visited",
   "pricing_viewed", "book_demo_clicked", "contact_sales_clicked",
-  "restaurant_registration_started", "restaurant_registration_completed"
+  "restaurant_registration_started", "restaurant_registration_completed",
+  "customer_language_changed", "policy_viewed", "policy_response", "support_ticket_created",
+  "support_ticket_replied_admin", "support_ticket_replied_restaurant", "support_ticket_resolved"
 ]);
 
 const METADATA_FIELDS = new Set([
   "restaurantId", "menuItemId", "source", "category", "responseType",
-  "recommendationCount", "responseTimeMs", "tokensUsed", "resultsCount", "successful"
+  "recommendationCount", "responseTimeMs", "tokensUsed", "resultsCount", "successful",
+  "policyId", "action", "language", "status"
 ]);
+
+function normalizeAnalyticsConfig({ gaMeasurementId = "", gtmContainerId = "" } = {}) {
+  const configuredGaId = typeof gaMeasurementId === "string" ? gaMeasurementId.trim() : "";
+  const configuredGtmId = typeof gtmContainerId === "string" ? gtmContainerId.trim() : "";
+  const gtmId = /^GTM-[A-Z0-9]+$/i.test(configuredGtmId)
+    ? configuredGtmId
+    : /^GTM-[A-Z0-9]+$/i.test(configuredGaId) ? configuredGaId : "";
+  const gaId = /^G-[A-Z0-9]+$/i.test(configuredGaId) ? configuredGaId : "";
+  return { gtmContainerId: gtmId, gaMeasurementId: gaId };
+}
 
 function normalizeAnalyticsEvent(event) {
   if (!event || typeof event !== "object" || Array.isArray(event)) return null;
@@ -58,4 +71,10 @@ function classifyDevice(userAgent = "") {
   return { deviceType, browser, os };
 }
 
-module.exports = { EVENT_TYPES, normalizeAnalyticsEvent, hashAnalyticsUserId, classifyDevice };
+module.exports = {
+  EVENT_TYPES,
+  normalizeAnalyticsConfig,
+  normalizeAnalyticsEvent,
+  hashAnalyticsUserId,
+  classifyDevice
+};

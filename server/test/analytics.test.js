@@ -2,10 +2,29 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   EVENT_TYPES,
+  normalizeAnalyticsConfig,
   normalizeAnalyticsEvent,
   hashAnalyticsUserId,
   classifyDevice
 } = require("../src/analytics");
+
+test("normalizes Google Analytics and Tag Manager IDs and supports a GTM ID in the legacy env setting", () => {
+  assert.deepEqual(normalizeAnalyticsConfig({
+    gaMeasurementId: " G-5PC2KWT8GJ ",
+    gtmContainerId: "GTM-P97QK9JL"
+  }), {
+    gtmContainerId: "GTM-P97QK9JL",
+    gaMeasurementId: "G-5PC2KWT8GJ"
+  });
+  assert.deepEqual(normalizeAnalyticsConfig({ gaMeasurementId: "GTM-P97QK9JL" }), {
+    gtmContainerId: "GTM-P97QK9JL",
+    gaMeasurementId: ""
+  });
+  assert.deepEqual(normalizeAnalyticsConfig({
+    gaMeasurementId: "not-an-analytics-id",
+    gtmContainerId: "also-invalid"
+  }), { gtmContainerId: "", gaMeasurementId: "" });
+});
 
 test("normalizes only supported analytics events and keeps the safe metadata allowlist", () => {
   const event = normalizeAnalyticsEvent({
@@ -30,6 +49,11 @@ test("normalizes only supported analytics events and keeps the safe metadata all
   assert.equal(normalizeAnalyticsEvent({ eventType: "unknown_event", sessionId: event.sessionId }), null);
   assert.equal(normalizeAnalyticsEvent({ eventType: "page_view", sessionId: "not-a-session" }), null);
   assert.ok(EVENT_TYPES.has("order_completed"));
+  assert.deepEqual(normalizeAnalyticsEvent({
+    eventType: "policy_response",
+    sessionId: event.sessionId,
+    metadata: { policyId: "abc123", action: "ACCEPT", language: "ar", privateNote: "not stored" }
+  })?.metadata, { policyId: "abc123", action: "ACCEPT", language: "ar" });
 });
 
 test("pseudonymizes account identifiers and classifies device headers without storing the raw value", () => {

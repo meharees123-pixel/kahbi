@@ -95,6 +95,19 @@ export class KabhiBrandComponent {
         } @else {
           <a routerLink="/login/customer" (click)="closeMenu()">Sign in</a>
         }
+        <label class="language-picker">
+          <span>Language</span>
+          <select [value]="language" aria-label="Select language" (change)="languageChange.emit($any($event.target).value)">
+            <option value="en">🇺🇸 English</option>
+            <option value="ar">🇶🇦 Arabic</option>
+            <option value="hi">🇮🇳 Hindi</option>
+            <option value="ml">🇮🇳 Malayalam</option>
+            <option value="ta">🇮🇳 Tamil</option>
+            <option value="ur">🇵🇰 Urdu</option>
+            <option value="fil">🇵🇭 Filipino</option>
+            <option value="ne">🇳🇵 Nepali</option>
+          </select>
+        </label>
       </nav>
       <div class="header-actions">
         <ng-content select="[kahbi-header-actions]"></ng-content>
@@ -107,7 +120,9 @@ export class KabhiBrandComponent {
 export class PublicHeaderComponent {
   @Input() logoSrc: string | null = null;
   @Input() signedIn = false;
+  @Input() language = 'en';
   @Output() signOut = new EventEmitter<void>();
+  @Output() languageChange = new EventEmitter<string>();
 
   menuOpen = false;
 

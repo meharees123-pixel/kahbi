@@ -140,6 +140,49 @@ function renderEmail(eventType, data = {}) {
       `Change date: ${dateText(data.date)}`,
       ...menuLines(data)
     ];
+  } else if (eventType === "SUPPORT_TICKET_CREATED") {
+    title = "New restaurant support ticket";
+    subject = `[KABHI] Support ticket ${headerText(data.ticketNumber)}`;
+    lines = [
+      `Restaurant: ${restaurantName}`,
+      `Ticket: ${displayValue(data.ticketNumber)}`,
+      `Subject: ${displayValue(data.subject)}`,
+      `Category: ${displayValue(data.category)}`,
+      `Priority: ${displayValue(data.priority)}`,
+      "Sign in to the KABHI admin portal to review and reply."
+    ];
+  } else if (eventType === "SUPPORT_TICKET_REPLY") {
+    title = "Support ticket reply";
+    subject = `[KABHI] Reply on ${headerText(data.ticketNumber)}`;
+    lines = [
+      `Restaurant: ${restaurantName}`,
+      `Ticket: ${displayValue(data.ticketNumber)}`,
+      `Subject: ${displayValue(data.subject)}`,
+      "",
+      displayValue(data.message),
+      "",
+      "Sign in to the KABHI portal to continue the conversation."
+    ];
+  } else if (eventType === "POLICY_PUBLISHED") {
+    title = "A KABHI policy is available";
+    subject = `[KABHI] Policy published: ${headerText(data.policyTitle)}`;
+    lines = [
+      `Restaurant: ${restaurantName}`,
+      `Policy: ${displayValue(data.policyTitle)}`,
+      `Version: ${displayValue(data.version)}`,
+      `Effective date: ${data.effectiveDate ? dateText(data.effectiveDate) : "Upon publication"}`,
+      "Sign in to the restaurant portal to read the policy and respond if acceptance is required."
+    ];
+  } else if (eventType === "SUPPORT_TICKET_STATUS") {
+    title = "Support ticket status update";
+    subject = `[KABHI] ${headerText(data.ticketNumber)} is ${headerText(data.status)}`;
+    lines = [
+      `Restaurant: ${restaurantName}`,
+      `Ticket: ${displayValue(data.ticketNumber)}`,
+      `Subject: ${displayValue(data.subject)}`,
+      `Status: ${displayValue(data.status)}`,
+      "Sign in to the restaurant portal to review the ticket."
+    ];
   } else {
     throw new Error(`Unknown email notification type: ${eventType}`);
   }

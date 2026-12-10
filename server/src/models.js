@@ -26,6 +26,7 @@ const UserSchema = new Schema(
     phone: { type: String, trim: true, default: "" },
     whatsappVerifiedAt: { type: Date, default: null },
     phoneVerifiedAt: { type: Date, default: null },
+    preferredLanguage: { type: String, enum: ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"], default: "en" },
     customerTermsVersion: { type: String, default: "" },
     customerTermsAcceptedAt: { type: Date, default: null },
     addresses: { type: [CustomerAddressSchema], default: [] },
@@ -522,6 +523,123 @@ const AnalyticsEventSchema = new Schema({
 AnalyticsEventSchema.index({ timestamp: -1, eventType: 1 });
 AnalyticsEventSchema.index({ timestamp: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
 
+const AdminNoteSchema = new Schema({
+  title: { type: String, required: true, trim: true, maxlength: 160 },
+  description: { type: String, default: "", trim: true, maxlength: 12000 },
+  category: { type: String, required: true, trim: true, maxlength: 80 },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  isPinned: { type: Boolean, default: false },
+  tags: { type: [{ type: String, trim: true, maxlength: 40 }], default: [] }
+}, { timestamps: true });
+AdminNoteSchema.index({ isPinned: -1, updatedAt: -1 });
+AdminNoteSchema.index({ title: "text", description: "text", category: "text", tags: "text" });
+
+const PolicySchema = new Schema({
+  title: { type: String, required: true, trim: true, maxlength: 180 },
+  description: { type: String, default: "", trim: true, maxlength: 1000 },
+  content: { type: String, required: true, maxlength: 100000 },
+  category: {
+    type: String,
+    enum: [
+      "Restaurant Agreement", "Terms & Conditions", "Commission Policy", "Delivery Policy",
+      "Food Safety Policy", "Advertising Policy", "Platform Rules", "Refund Policy",
+      "Operational Guidelines"
+    ],
+    required: true
+  },
+  version: { type: String, required: true, default: "1.0", maxlength: 20 },
+  versionGroupId: { type: Schema.Types.ObjectId, default: null, index: true },
+  supersedesPolicyId: { type: Schema.Types.ObjectId, ref: "Policy", default: null },
+  status: { type: String, enum: ["Draft", "Published", "Archived"], default: "Draft", index: true },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  effectiveDate: { type: Date, default: null },
+  expiresAt: { type: Date, default: null },
+  mandatory: { type: Boolean, default: false },
+  requiresAcceptance: { type: Boolean, default: false }
+}, { timestamps: true });
+PolicySchema.index({ status: 1, category: 1, updatedAt: -1 });
+PolicySchema.index({ title: "text", description: "text", content: "text" });
+
+const PolicyAcceptanceSchema = new Schema({
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
+  policyId: { type: Schema.Types.ObjectId, ref: "Policy", required: true, index: true },
+  policyVersion: { type: String, required: true, maxlength: 20 },
+  action: { type: String, enum: ["ACCEPTED", "REJECTED", "ACKNOWLEDGED"], required: true },
+  acceptedAt: { type: Date, default: Date.now },
+  acceptedBy: { type: Schema.Types.ObjectId, ref: "User", required: true }
+}, { timestamps: true });
+PolicyAcceptanceSchema.index({ restaurantId: 1, policyId: 1, policyVersion: 1, createdAt: -1 });
+
+const PolicyViewSchema = new Schema({
+  policyId: { type: Schema.Types.ObjectId, ref: "Policy", required: true, index: true },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true }
+}, { timestamps: true });
+PolicyViewSchema.index({ policyId: 1, createdAt: -1 });
+
+const SupportTicketSchema = new Schema({
+  ticketNumber: { type: String, required: true, unique: true, index: true },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
+  restaurantName: { type: String, required: true, maxlength: 160 },
+  subject: { type: String, required: true, trim: true, maxlength: 180 },
+  description: { type: String, required: true, trim: true, maxlength: 12000 },
+  priority: { type: String, enum: ["Low", "Medium", "High", "Critical"], default: "Medium", index: true },
+  category: {
+    type: String,
+    enum: [
+      "Technical Issue", "Order Problem", "Payment Issue", "Account Issue", "Menu Issue",
+      "Agreement Question", "Commission Issue", "General Inquiry", "Feature Request", "Complaint"
+    ],
+    required: true,
+    index: true
+  },
+  status: {
+    type: String,
+    enum: ["Open", "In Progress", "Waiting Response", "Resolved", "Closed"],
+    default: "Open",
+    index: true
+  },
+  assignedAdminId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+  resolvedAt: { type: Date, default: null },
+  closedAt: { type: Date, default: null }
+}, { timestamps: true });
+SupportTicketSchema.index({ restaurantId: 1, updatedAt: -1 });
+SupportTicketSchema.index({ status: 1, priority: 1, updatedAt: -1 });
+SupportTicketSchema.index({ ticketNumber: "text", restaurantName: "text", subject: "text", description: "text" });
+
+const SupportMessageSchema = new Schema({
+  ticketId: { type: Schema.Types.ObjectId, ref: "SupportTicket", required: true, index: true },
+  authorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  authorRole: { type: String, required: true },
+  authorName: { type: String, required: true, maxlength: 100 },
+  content: { type: String, required: true, trim: true, maxlength: 12000 },
+  isInternal: { type: Boolean, default: false }
+}, { timestamps: true });
+SupportMessageSchema.index({ ticketId: 1, createdAt: 1 });
+
+const SupportAttachmentSchema = new Schema({
+  ticketId: { type: Schema.Types.ObjectId, ref: "SupportTicket", required: true, index: true },
+  messageId: { type: Schema.Types.ObjectId, ref: "SupportMessage", required: true, index: true },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
+  filename: { type: String, required: true, maxlength: 180 },
+  mimeType: { type: String, required: true, maxlength: 100 },
+  size: { type: Number, required: true, min: 1, max: 5 * 1024 * 1024 },
+  data: { type: Buffer, required: true, select: false }
+}, { timestamps: true });
+
+const PortalNotificationSchema = new Schema({
+  eventKey: { type: String, required: true, unique: true },
+  recipientId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  recipientRole: { type: String, enum: ["ADMIN", "SUPER_ADMIN", "RESTAURANT"], required: true },
+  title: { type: String, required: true, maxlength: 160 },
+  message: { type: String, required: true, maxlength: 500 },
+  resourceType: { type: String, enum: ["POLICY", "TICKET"], required: true },
+  resourceId: { type: Schema.Types.ObjectId, required: true },
+  isRead: { type: Boolean, default: false },
+  readAt: { type: Date, default: null }
+}, { timestamps: true });
+PortalNotificationSchema.index({ recipientId:  1, isRead: 1, createdAt: -1 });
+
 module.exports = {
   CustomerAddress: mongoose.model("CustomerAddress", CustomerAddressSchema),
   User: mongoose.model("User", UserSchema),
@@ -547,5 +665,13 @@ module.exports = {
   RestaurantRegistration: mongoose.model("RestaurantRegistration", RestaurantRegistrationSchema),
   PlatformSetting: mongoose.model("PlatformSetting", PlatformSettingSchema),
   MarketplaceLead: mongoose.model("MarketplaceLead", MarketplaceLeadSchema),
-  AnalyticsEvent: mongoose.model("AnalyticsEvent", AnalyticsEventSchema)
+  AnalyticsEvent: mongoose.model("AnalyticsEvent", AnalyticsEventSchema),
+  AdminNote: mongoose.model("AdminNote", AdminNoteSchema),
+  Policy: mongoose.model("Policy", PolicySchema),
+  PolicyAcceptance: mongoose.model("PolicyAcceptance", PolicyAcceptanceSchema),
+  PolicyView: mongoose.model("PolicyView", PolicyViewSchema),
+  SupportTicket: mongoose.model("SupportTicket", SupportTicketSchema),
+  SupportMessage: mongoose.model("SupportMessage", SupportMessageSchema),
+  SupportAttachment: mongoose.model("SupportAttachment", SupportAttachmentSchema),
+  PortalNotification: mongoose.model("PortalNotification", PortalNotificationSchema)
 };

@@ -10,6 +10,8 @@ const routes: Routes = [
   { path: 'menu', loadComponent: orderingComponent },
   { path: 'analytics', loadComponent: orderingComponent },
   { path: 'finance', loadComponent: orderingComponent },
+  { path: 'policies', loadComponent: orderingComponent },
+  { path: 'support', loadComponent: orderingComponent },
   { path: 'settings', loadComponent: orderingComponent },
   { path: ':slug', loadComponent: () => import('../marketplace/restaurant-detail.component').then((module) => module.RestaurantDetailComponent) },
   { path: '**', loadComponent: orderingComponent }

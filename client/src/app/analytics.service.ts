@@ -4,6 +4,7 @@ import { Router, NavigationEnd } from '@angular/router';
 import { MARKETPLACE_API_BASE_URL } from './marketplace/marketplace-api.service';
 
 interface AnalyticsConfig {
+  gtmContainerId?: string;
   gaMeasurementId?: string;
   clarityProjectId?: string;
 }
@@ -59,7 +60,8 @@ export class AnalyticsService {
         return response.json() as Promise<AnalyticsConfig>;
       })
       .then((config) => {
-        if (config.gaMeasurementId) this.loadGoogleAnalytics(config.gaMeasurementId);
+        if (config.gtmContainerId) this.loadGoogleTagManager(config.gtmContainerId, config.gaMeasurementId);
+        else if (config.gaMeasurementId) this.loadGoogleAnalytics(config.gaMeasurementId);
         else this.pendingGoogleEvents.length = 0;
         if (config.clarityProjectId) this.loadClarity(config.clarityProjectId);
       })
@@ -114,17 +116,40 @@ export class AnalyticsService {
   }
 
   private loadGoogleAnalytics(measurementId: string): void {
+    const target = this.initializeGtagQueue();
     const script = this.document.createElement('script');
     script.async = true;
     script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
     script.onerror = () => console.warn('Google Analytics could not be loaded.');
     this.document.head.appendChild(script);
+    target.gtag?.('js', new Date());
+    target.gtag?.('config', measurementId, { send_page_view: false });
+    this.flushGoogleEvents();
+  }
+
+  private loadGoogleTagManager(containerId: string, measurementId?: string): void {
+    const target = this.initializeGtagQueue();
+
+    if (!this.document.getElementById('kabhi-google-tag-manager')) {
+      target.dataLayer?.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+      const script = this.document.createElement('script');
+      script.id = 'kabhi-google-tag-manager';
+      script.async = true;
+      script.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(containerId)}`;
+      script.onerror = () => console.warn('Google Tag Manager could not be loaded.');
+      this.document.head.appendChild(script);
+    }
+
+    target.gtag?.('js', new Date());
+    if (measurementId) target.gtag?.('config', measurementId, { send_page_view: false });
+    this.flushGoogleEvents();
+  }
+
+  private initializeGtagQueue(): AnalyticsWindow {
     const target = window as AnalyticsWindow;
     target.dataLayer = target.dataLayer || [];
-    target.gtag = (...args: unknown[]) => target.dataLayer?.push(args);
-    target.gtag('js', new Date());
-    target.gtag('config', measurementId, { send_page_view: false });
-    this.flushGoogleEvents();
+    target.gtag = target.gtag || function () { target.dataLayer?.push(arguments); };
+    return target;
   }
 
   private loadClarity(projectId: string): void {

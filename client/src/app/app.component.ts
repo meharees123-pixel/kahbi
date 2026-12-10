@@ -17,6 +17,8 @@ import { KabhiBrandComponent, PublicFooterComponent, PublicHeaderComponent } fro
 import { KabhiVisualizationComponent } from './shared/kabhi-visualization.component';
 import { MagneticCtaDirective } from './shared/premium-motion.directive';
 import { isOrderStatusEvent, type NotificationEvent, type OrderStatusEvent } from './notification-events.mjs';
+import { CustomerLanguageService } from './customer-language.service';
+import { PortalFeaturesComponent } from './admin/portal-features.component';
 
 declare global {
   interface Window {
@@ -34,6 +36,7 @@ interface User {
   restaurantId?: string;
   demo?: boolean;
   primaryAddressId?: string | null;
+  preferredLanguage?: string;
 }
 
 interface WhatsAppSetup {
@@ -626,14 +629,17 @@ type AdminWorkspaceSection =
   | 'analytics'
   | 'reports'
   | 'audit'
+  | 'notes'
+  | 'policies'
+  | 'support'
   | 'settings';
-type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 'ai-center' | 'analytics' | 'finance' | 'settings';
+type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 'ai-center' | 'analytics' | 'finance' | 'policies' | 'support' | 'settings';
 type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 
 @Component({
   selector: 'kahbi-ordering-app',
   standalone: true,
-  imports: [CommonModule, FormsModule, NgIcon, FoodCardComponent, KabhiBrandComponent, PublicFooterComponent, PublicHeaderComponent, KabhiVisualizationComponent, MagneticCtaDirective],
+  imports: [CommonModule, FormsModule, NgIcon, FoodCardComponent, KabhiBrandComponent, PublicFooterComponent, PublicHeaderComponent, KabhiVisualizationComponent, MagneticCtaDirective, PortalFeaturesComponent],
   templateUrl: './app.component.html'
 })
 export class AppComponent implements OnInit, OnDestroy {
@@ -642,6 +648,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private static readonly googleMapsCallbackName = 'kahbiGoogleMapsInit';
   private static readonly defaultMapPoint: MapPoint = { lat: 25.2854, lng: 51.531 };
   private static readonly mapLanguageKey = 'kahbi.map.language';
+  private static readonly customerLanguageKey = 'kahbi.customer.language';
   private static readonly mapRestoreKey = 'kahbi.map.restore';
   private readonly maxImageBytes = 256 * 1024;
   private readonly maxSourceImageBytes = 10 * 1024 * 1024;
@@ -741,6 +748,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly maxMenuPhotoBatchBytes = 20 * 1024 * 1024;
   private readonly api = inject(MARKETPLACE_API_BASE_URL);
   private readonly analytics = inject(AnalyticsService);
+  private readonly customerLanguage = inject(CustomerLanguageService);
   private readonly tokenKey = 'kahbi.session';
   private readonly cartStorageKey = 'kahbi.guest-cart';
   private readonly deliveryLocationKeys = {
@@ -769,6 +777,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private bannerTouchStartX: number | null = null;
   private bannerDragSourceId: string | null = null;
   view = 'home';
+  customerLanguageCode = 'en';
   adminWorkspaceSection: AdminWorkspaceSection = 'dashboard';
   restaurantWorkspaceSection: RestaurantWorkspaceSection = 'dashboard';
   portalSidebarCollapsed = false;
@@ -838,6 +847,9 @@ export class AppComponent implements OnInit, OnDestroy {
     { label: 'Analytics', section: 'analytics', icon: 'lucideChartNoAxesCombined' },
     { label: 'Reports', section: 'reports', icon: 'lucideFileChartColumn' },
     { label: 'Audit Center', section: 'audit', icon: 'lucideShieldCheck' },
+    { label: 'Notes', section: 'notes', icon: 'lucideFileChartColumn' },
+    { label: 'Policies & Agreements', section: 'policies', icon: 'lucideShieldCheck' },
+    { label: 'Support Center', section: 'support', icon: 'lucideMessagesSquare' },
     { label: 'Settings', section: 'settings', icon: 'lucideSettings' }
   ];
   readonly restaurantWorkspaceNavigation: { label: string; section: RestaurantWorkspaceSection; icon: string }[] = [
@@ -848,6 +860,8 @@ export class AppComponent implements OnInit, OnDestroy {
     { label: 'AI Center', section: 'ai-center', icon: 'lucideBrainCircuit' },
     { label: 'Analytics', section: 'analytics', icon: 'lucideChartNoAxesCombined' },
     { label: 'Finance', section: 'finance', icon: 'lucideWalletCards' },
+    { label: 'Policies & Agreements', section: 'policies', icon: 'lucideShieldCheck' },
+    { label: 'Support Center', section: 'support', icon: 'lucideMessagesSquare' },
     { label: 'Settings', section: 'settings', icon: 'lucideSettings' }
   ];
   authModalOpen = false;
@@ -1350,6 +1364,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }, 1000);
     document.addEventListener('visibilitychange', this.handleOrderStatusVisibilityChange);
     this.applyLocationRoute();
+    this.restoreCustomerLanguage();
     this.updateBannerViewport();
     this.startBannerAutoplay();
     this.loadBanners();
@@ -1380,6 +1395,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.http.get<{ user: User }>(`${this.api}/auth/me`, { headers: this.headers() }).subscribe({
         next: ({ user }) => {
           this.user = user;
+          if (user.role === 'CUSTOMER') this.restoreCustomerLanguage(user.preferredLanguage);
           this.maybeOpenWhatsAppTestPopup();
           if (user.role !== 'CUSTOMER') this.restoreGuestCart();
           if (!['partnerRegistration', 'activateRestaurant', 'legal'].includes(this.view)) this.loadRoleLanding();
@@ -1399,6 +1415,45 @@ export class AppComponent implements OnInit, OnDestroy {
       this.loadRestaurants();
     }
     this.restoreMapPickerAfterLanguageChange();
+  }
+
+  changeCustomerLanguage(language: string): void {
+    if (!['en', 'ar', 'hi', 'ml', 'ta', 'ur', 'fil', 'ne'].includes(language)) return;
+    this.customerLanguageCode = language;
+    localStorage.setItem(AppComponent.customerLanguageKey, language);
+    this.analytics.trackEvent('customer_language_changed', { language });
+    this.customerLanguage.apply(language).catch((error: unknown) => {
+      this.error = error instanceof HttpErrorResponse
+        ? error.error?.error || 'The selected language could not be loaded.'
+        : 'The selected language could not be loaded.';
+    });
+    if (this.user?.role === 'CUSTOMER') {
+      this.http.patch<{ language: string }>(
+        `${this.api}/customer/preferences/language`,
+        { language },
+        { headers: this.headers() }
+      ).subscribe({
+        next: () => {
+          if (this.user) this.user.preferredLanguage = language;
+        },
+        error: (error) => this.showError(error)
+      });
+    }
+  }
+
+  private restoreCustomerLanguage(profileLanguage?: string): void {
+    const stored = localStorage.getItem(AppComponent.customerLanguageKey);
+    const language = profileLanguage && ['en', 'ar', 'hi', 'ml', 'ta', 'ur', 'fil', 'ne'].includes(profileLanguage)
+      ? profileLanguage
+      : stored && ['en', 'ar', 'hi', 'ml', 'ta', 'ur', 'fil', 'ne'].includes(stored) ? stored : 'en';
+    this.customerLanguageCode = language;
+    localStorage.setItem(AppComponent.customerLanguageKey, language);
+    this.customerLanguage.observeCustomerPortal(document.querySelector('.app-shell'));
+    this.customerLanguage.apply(language).catch((error: unknown) => {
+      this.error = error instanceof HttpErrorResponse
+        ? error.error?.error || 'The saved language could not be loaded.'
+        : 'The saved language could not be loaded.';
+    });
   }
 
   ngOnDestroy(): void {
@@ -2263,6 +2318,9 @@ export class AppComponent implements OnInit, OnDestroy {
       '/admin/analytics': 'analytics',
       '/admin/reports': 'reports',
       '/admin/audit': 'audit',
+      '/admin/notes': 'notes',
+      '/admin/policies': 'policies',
+      '/admin/support': 'support',
       '/admin/settings': 'settings'
     };
     return routes[path] || null;
@@ -2287,6 +2345,8 @@ export class AppComponent implements OnInit, OnDestroy {
       '/partner/ai-center': 'ai-center',
       '/partner/analytics': 'analytics',
       '/partner/finance': 'finance',
+      '/partner/policies': 'policies',
+      '/partner/support': 'support',
       '/partner/settings': 'settings'
     };
     return routes[path] || null;
@@ -2296,7 +2356,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.adminWorkspaceSection = section;
     this.view = 'adminPortal';
     this.mobilePortalNavOpen = false;
-    window.history.pushState(null, '', `/admin/${section}`);
+    window.history.pushState(null, '', section === 'dashboard' ? '/admin/dashboard' : `/admin/${section}`);
     this.analytics.trackPageView(`/admin/${section}`);
     if ((section === 'restaurants' || section === 'ai-menu-studio') && !this.adminRestaurants.length) this.loadAdminRestaurants();
     if (section === 'ai-center') this.loadAiUsage();
@@ -2340,7 +2400,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.restaurantWorkspaceSection = section;
     this.view = 'restaurantPortal';
     this.mobilePortalNavOpen = false;
-    window.history.pushState(null, '', `/partner/${section}`);
+    window.history.pushState(null, '', section === 'dashboard' ? '/partner/dashboard' : `/partner/${section}`);
     if (section === 'ai-center') this.loadAiUsage();
     this.changeDetector.markForCheck();
   }

@@ -116,6 +116,8 @@
     *ngIf="!isRestaurantUser && !isAdminUser"
     [logoSrc]="brandLogoData || null"
     [signedIn]="!!user"
+    [language]="customerLanguageCode"
+    (languageChange)="changeCustomerLanguage($event)"
     (signOut)="logout()">
     <ng-container kahbi-header-actions>
       <ng-container *ngTemplateOutlet="accountActions"></ng-container>
@@ -240,13 +242,13 @@
             <button class="search-suggestion" type="button" *ngFor="let suggestion of searchSuggestions | slice:0:5" (mousedown)="$event.preventDefault()" (click)="selectFoodSearchSuggestion(suggestion)">
               <img *ngIf="suggestion.item.imageUrl && !failedFoodSuggestionImages.has(suggestion.item._id); else suggestionFoodPlaceholder" class="search-suggestion-food-image" [src]="suggestion.item.imageUrl" [alt]="suggestion.item.name" loading="lazy" (error)="markFoodSuggestionImageFailed(suggestion.item._id)">
               <ng-template #suggestionFoodPlaceholder><span class="search-suggestion-food-placeholder" aria-hidden="true"><ng-icon name="lucideUtensils" /></span></ng-template>
-              <span><strong>{{ suggestion.item.name }}</strong><small>{{ suggestion.restaurant.name }} · {{ money(suggestion.item.price, suggestion.item.currency) }}</small></span>
+              <span><strong translate="no">{{ suggestion.item.name }}</strong><small translate="no">{{ suggestion.restaurant.name }} · {{ money(suggestion.item.price, suggestion.item.currency) }}</small></span>
               <ng-icon class="search-suggestion-arrow" name="lucideArrowUpRight" aria-hidden="true" />
             </button>
             <div class="search-suggestions-heading" *ngIf="visibleRestaurants.length"><span>Restaurants</span></div>
             <button class="search-suggestion" type="button" *ngFor="let restaurant of visibleRestaurants | slice:0:4" (mousedown)="$event.preventDefault()" (click)="searchFocused = false; openRestaurant(restaurant)">
               <span class="search-suggestion-icon" aria-hidden="true"><ng-icon name="lucideUtensils" /></span>
-              <span><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
+              <span><strong translate="no">{{ restaurant.name }}</strong><small translate="no">{{ restaurant.cuisine.join(' · ') || restaurant.category }}</small></span>
               <ng-icon class="search-suggestion-arrow" name="lucideArrowUpRight" aria-hidden="true" />
             </button>
             <p class="search-suggestion-empty" *ngIf="!visibleRestaurants.length && !searchSuggestions.length">No quick matches yet. Press Enter to search restaurants, dishes and offers.</p>
@@ -1489,6 +1491,7 @@
         </div>
       </div>
       <div class="portal-panel wide-panel" id="restaurant-billing" [class.workspace-hidden]="restaurantWorkspaceSection !== 'finance'"><div class="panel-heading"><div><span class="eyebrow">STATEMENTS</span><h2>Recent completed-order billing</h2></div></div><div class="admin-order-row" *ngFor="let transaction of restaurantBilling"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>Gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!restaurantBilling.length">Completed orders will appear here when billing is recorded.</p></div>
+      <kahbi-portal-features *ngIf="restaurantWorkspaceSection === 'policies' || restaurantWorkspaceSection === 'support'" [section]="restaurantWorkspaceSection === 'policies' ? 'restaurant-policies' : 'restaurant-support'"></kahbi-portal-features>
         </div>
       </div>
     </section>
@@ -1528,6 +1531,7 @@
           <div class="admin-recent-restaurants"><strong>Recently added restaurants</strong><span *ngFor="let restaurant of adminRestaurants.slice(0, 4)">{{ restaurant.name }} <small>{{ statusLabel(restaurant.status) }}</small></span><p class="muted" *ngIf="!adminRestaurants.length">Restaurant data is loading or not yet available.</p></div>
         </article>
       </section>
+      <kahbi-portal-features *ngIf="adminWorkspaceSection === 'dashboard'" [section]="'admin-dashboard-notes'"></kahbi-portal-features>
       <section class="ai-menu-studio" *ngIf="adminWorkspaceSection === 'ai-menu-studio'">
         <div class="ai-studio-hero">
           <div><span class="eyebrow">KABHI AI · MENU STUDIO</span><h2>Turn a restaurant menu into editable drafts.</h2><p>Select a restaurant, upload its source menu, review the extracted details, and publish items with a complete audit trail.</p></div>
@@ -1695,7 +1699,7 @@
         </div>
         <p class="muted">Customer sign-in, checkout verification, and restaurant account recovery use Firebase SMS. Firebase project settings and server credentials are configured outside this dashboard; follow the setup steps in the project README. WhatsApp settings no longer control authentication.</p>
       </div>
-      <div class="portal-columns" [class.workspace-hidden]="adminWorkspaceSection === 'dashboard' || adminWorkspaceSection === 'banners' || adminWorkspaceSection === 'ai-menu-studio' || adminWorkspaceSection === 'ai-center' || adminWorkspaceSection === 'orders' || adminWorkspaceSection === 'audit' || adminWorkspaceSection === 'analytics' || adminWorkspaceSection === 'finance' || adminWorkspaceSection === 'reports' || adminWorkspaceSection === 'settings'">
+      <div class="portal-columns" [class.workspace-hidden]="adminWorkspaceSection === 'dashboard' || adminWorkspaceSection === 'banners' || adminWorkspaceSection === 'ai-menu-studio' || adminWorkspaceSection === 'ai-center' || adminWorkspaceSection === 'orders' || adminWorkspaceSection === 'audit' || adminWorkspaceSection === 'analytics' || adminWorkspaceSection === 'finance' || adminWorkspaceSection === 'reports' || adminWorkspaceSection === 'settings' || adminWorkspaceSection === 'notes' || adminWorkspaceSection === 'policies' || adminWorkspaceSection === 'support'">
         <div class="portal-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'restaurants'"><div class="panel-heading"><div><span class="eyebrow">ONBOARDING</span><h2>Needs review</h2></div></div>
           <div class="review-row" *ngFor="let restaurant of pendingRestaurants"><div><strong>{{ restaurant.name }}</strong><small>{{ restaurant.cuisine.join(' · ') }} · {{ restaurant.address }}</small></div><div><button class="button button-accent button-small" (click)="reviewRestaurant(restaurant, 'APPROVED')">Approve</button><button class="button button-outline-danger button-small" (click)="reviewRestaurant(restaurant, 'REJECTED')">Reject</button></div></div>
           <p class="muted" *ngIf="!pendingRestaurants.length">No restaurant applications waiting.</p>
@@ -1818,6 +1822,7 @@
       <div class="portal-panel wide-panel" [class.workspace-hidden]="adminWorkspaceSection !== 'analytics'"><div class="panel-heading"><div><span class="eyebrow">FEEDBACK</span><h2>Customer experience</h2></div></div><div class="metrics-grid"><div class="metric-card"><span>Total feedback</span><strong>{{ feedbackSummary.totalFeedback }}</strong></div><div class="metric-card"><span>Avg overall</span><strong>{{ feedbackSummary.averageOverallRating ? (feedbackSummary.averageOverallRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg food</span><strong>{{ feedbackSummary.averageFoodRating ? (feedbackSummary.averageFoodRating | number:'1.1-1') : '—' }}</strong></div><div class="metric-card"><span>Avg delivery</span><strong>{{ feedbackSummary.averageDeliveryRating ? (feedbackSummary.averageDeliveryRating | number:'1.1-1') : '—' }}</strong></div></div><div class="log-row" *ngFor="let entry of feedbackEntries.slice(0, 12)"><span>{{ entry.overallRating }} <ng-icon name="lucideStar" aria-hidden="true" /> · {{ entry.customerContact || 'Verified customer' }}</span><small>{{ entry.comment || 'No comment left' }} · {{ entry.submittedAt | date:'short' }}</small></div><p class="muted" *ngIf="!feedbackEntries.length">No customer feedback has been submitted yet.</p></div>
       <div class="portal-panel wide-panel" id="admin-billing" [class.workspace-hidden]="adminWorkspaceSection !== 'finance'"><div class="panel-heading"><div><span class="eyebrow">FINANCE</span><h2>Recent billing transactions</h2></div></div><div class="admin-order-row" *ngFor="let transaction of billingTransactions"><div><strong>{{ transaction.createdAt | date:'short' }}</strong><small>{{ transaction.currency }} · gross {{ money(transaction.grossAmount, transaction.currency) }}</small></div><span>Commission {{ money(transaction.commissionAmount, transaction.currency) }}</span><strong>Net {{ money(transaction.netRestaurantAmount, transaction.currency) }}</strong></div><p class="muted" *ngIf="!billingTransactions.length">Billing entries are recorded when completed orders are closed.</p></div>
       <section class="portal-panel wide-panel admin-reports-panel" *ngIf="adminWorkspaceSection === 'reports'"><div class="panel-heading"><div><span class="eyebrow">DATA EXPORTS</span><h2>Platform reports</h2></div></div><p class="muted">Export the most recent 100 platform orders currently available to this dashboard. Sensitive customer details are excluded from the file.</p><div class="admin-report-summary"><span>Orders available<strong>{{ allOrders.length }}</strong></span><span>Billing records<strong>{{ billingTransactions.length }}</strong></span><span>Audit events<strong>{{ auditLogs.length }}</strong></span></div><button type="button" class="button button-accent" [disabled]="!allOrders.length" (click)="downloadAdminOrderReport()">Export recent orders as CSV</button></section>
+      <kahbi-portal-features *ngIf="adminWorkspaceSection === 'notes' || adminWorkspaceSection === 'policies' || adminWorkspaceSection === 'support'" [section]="adminWorkspaceSection === 'notes' ? 'admin-notes' : adminWorkspaceSection === 'policies' ? 'admin-policies' : 'admin-support'"></kahbi-portal-features>
         </div>
       </div>
     </section>

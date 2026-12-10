@@ -17,7 +17,12 @@ const {
   Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog, AiSearchEvent,
   AiConversation, MarketplaceLead, AnalyticsEvent
 } = require("./models");
-const { normalizeAnalyticsEvent, hashAnalyticsUserId, classifyDevice } = require("./analytics");
+const {
+  normalizeAnalyticsConfig,
+  normalizeAnalyticsEvent,
+  hashAnalyticsUserId,
+  classifyDevice
+} = require("./analytics");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
 const { validateFeedbackSubmission, buildFeedbackSummary, attachFeedbackToOrders } = require("./feedback");
@@ -42,6 +47,8 @@ const {
 const { recoveryOtpTtlMs, validNewPassword, restaurantRecoveryStatus } = require("./restaurant-recovery");
 const { verifyFirebasePhoneToken } = require("./firebase-auth");
 const { sendOrderWhatsappMessages } = require("./whatsapp-twilio");
+const { registerAdminOperations } = require("./admin-operations");
+const { SUPPORTED_LANGUAGES, UI_TEXTS, createGoogleTranslationService } = require("./translation-service");
 const {
   customerAuthMethodAllowed,
   createCustomerPhoneBypassService,
@@ -200,6 +207,8 @@ const aiContentRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, stan
 const marketplaceChatRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const marketplaceLeadRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
 const analyticsEventRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
+const translationRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const googleTranslationService = createGoogleTranslationService();
 const extractMenu = createMenuExtractor();
 const aiService = createAiService();
 const marketplaceSupport = createMarketplaceSupport();
@@ -620,6 +629,7 @@ function publicUser(user) {
     email: String(user.email || "").endsWith("@customer.kahbi.invalid") ? "" : user.email,
     phone: user.phone,
     role: user.role,
+    preferredLanguage: user.preferredLanguage || "en",
     demo: user.demo,
     primaryAddressId: user.primaryAddressId || null
   };
@@ -1017,13 +1027,28 @@ app.get("/api/events/order-status", auth(), asyncRoute(async (req, res) => {
 
 app.get("/api/config", (_req, res) => {
   res.set("Cache-Control", "no-store");
+  const analyticsConfig = normalizeAnalyticsConfig({
+    gaMeasurementId: process.env.GA_MEASUREMENT_ID,
+    gtmContainerId: process.env.GTM_CONTAINER_ID
+  });
   res.json({
     googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || "",
     customerOtpEnabled: customerOtpConfiguration().otpEnabled,
-    gaMeasurementId: process.env.GA_MEASUREMENT_ID || "",
+    ...analyticsConfig,
     clarityProjectId: process.env.CLARITY_PROJECT_ID || ""
   });
 });
+
+app.post("/api/translations", translationRateLimit, auth(false), asyncRoute(async (req, res) => {
+  const { language, texts } = req.body || {};
+  if (!SUPPORTED_LANGUAGES.includes(language)) return res.status(400).json({ error: "Select a supported language." });
+  if (!Array.isArray(texts) || texts.length > UI_TEXTS.length) {
+    return res.status(400).json({ error: "Select interface text to translate." });
+  }
+  const translations = await googleTranslationService.translate(language, texts);
+  res.set("Cache-Control", "private, max-age=3600");
+  res.json({ language, translations });
+}));
 
 app.post(
   "/api/analytics/events",
@@ -1654,6 +1679,15 @@ app.post("/api/auth/restaurant/login", asyncRoute(async (req, res) => loginToPor
 app.post("/api/auth/admin/login", asyncRoute(async (req, res) => loginToPortal(req, res, "ADMIN")));
 
 app.get("/api/auth/me", auth(), (req, res) => res.json({ user: publicUser(req.user) }));
+app.patch("/api/customer/preferences/language", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const supportedLanguages = ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"];
+  if (!supportedLanguages.includes(req.body.language)) {
+    return res.status(400).json({ error: "Select a supported language." });
+  }
+  req.user.preferredLanguage = req.body.language;
+  await req.user.save();
+  res.json({ language: req.user.preferredLanguage });
+}));
 
 app.post("/api/public/marketplace-chat", marketplaceChatRateLimit, asyncRoute(async (req, res) => {
   if (!req.is("application/json")) return res.status(415).json({ error: "Send a JSON request." });
@@ -5990,12 +6024,23 @@ app.patch("/api/admin/advertisements/:id", auth(), roles("ADMIN", "SUPER_ADMIN")
   res.json({ advertisement });
 }));
 
+registerAdminOperations(app, {
+  auth,
+  roles,
+  models: require("./models"),
+  writeAudit,
+  emailNotifications,
+  adminNotificationEmail
+});
+
 app.use((_req, res) => res.status(404).json({ error: "The requested resource was not found." }));
 app.use((error, _req, res, _next) => {
   if (error instanceof multer.MulterError) {
     const message = error.code === "LIMIT_FILE_SIZE"
       ? "The uploaded file exceeds the allowed size limit."
-      : "Upload one valid file at a time.";
+      : error.code === "LIMIT_FILE_COUNT"
+        ? "Upload no more than five files at a time."
+        : "Upload valid files using the provided attachment field.";
     return res.status(400).json({ error: message });
   }
   if (error.type === "entity.too.large") return res.status(413).json({ error: "The uploaded data exceeds the allowed size limit." });

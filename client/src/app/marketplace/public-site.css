@@ -67,6 +67,25 @@
   font: inherit;
 }
 
+.language-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #52615a;
+  font-size: 12px;
+}
+
+.language-picker select {
+  max-width: 190px;
+  min-height: 36px;
+  padding: 0 25px 0 9px;
+  border: 1px solid #e6e8e4;
+  border-radius: 9px;
+  background: #fff;
+  color: #26332e;
+  font: inherit;
+}
+
 .header-actions {
   gap: 18px;
 }
@@ -178,12 +197,18 @@
   }
 
   .public-header nav a,
-  .public-header nav button {
+  .public-header nav button,
+  .language-picker {
     padding: 12px 4px;
     border-bottom: 1px solid rgb(17 24 39 / 6%);
     color: #536071;
     font-size: 13px;
     text-align: left;
+  }
+
+  .language-picker {
+    align-items: center;
+    justify-content: space-between;
   }
 
   .header-actions {
