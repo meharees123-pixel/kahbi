@@ -27,6 +27,58 @@ export class SeoPageComponent implements OnInit {
   relatedRestaurants: PublicRestaurant[] = [];
   readonly cuisinePages = cuisinePages;
   readonly locationPages = locationPages;
+  readonly partnerFeatures = [
+    {
+      icon: 'lucideUtensils',
+      kicker: 'AI MENU OPTIMIZATION',
+      title: 'Make every dish easier to understand.',
+      description: 'Clear names, useful descriptions, and well-organized categories help customers explore your menu with confidence.',
+      points: ['Dish names and descriptions', 'Consistent menu categories'],
+      image: '/assets/banners/qatars-local-table.webp',
+      imageAlt: 'A richly prepared rice dish presented on a restaurant table.',
+      visualLabels: ['DISH CLARITY', 'MENU SIGNALS', 'CATEGORY MATCH']
+    },
+    {
+      icon: 'lucideUsers',
+      kicker: 'AI CUSTOMER INSIGHTS',
+      title: 'Understand what guests are looking for.',
+      description: 'Explore the questions and food preferences that can help shape a more useful menu and a stronger restaurant story.',
+      points: ['Customer discovery patterns', 'Ideas for menu refinement'],
+      image: '/assets/banners/direct-from-restaurants.webp',
+      imageAlt: 'A contemporary restaurant dining room, ready for guests.',
+      visualLabels: ['GUEST INTEREST', 'FOOD PREFERENCES', 'LOCAL DISCOVERY']
+    },
+    {
+      icon: 'lucideSearch',
+      kicker: 'AI SEARCH VISIBILITY',
+      title: 'Connect the right words to your food.',
+      description: 'Accurate cuisine, dish, and menu details make it easier for food-first search to understand what your kitchen offers.',
+      points: ['Cuisine and dish discovery', 'Accurate restaurant details'],
+      image: '/assets/banners/weekend-family-deals.webp',
+      imageAlt: 'A generous shared restaurant meal with colorful sides.',
+      visualLabels: ['CUISINE', 'DISH', 'CRAVING']
+    },
+    {
+      icon: 'lucideBrainCircuit',
+      kicker: 'AI ORDERING INTELLIGENCE',
+      title: 'Turn food intent into useful choices.',
+      description: 'Help customers move from a craving to relevant restaurant options, while your team stays in control of preparation and delivery.',
+      points: ['Relevant restaurant discovery', 'Restaurant-led fulfilment'],
+      image: '/assets/banners/fresh-breakfast.webp',
+      imageAlt: 'A freshly prepared breakfast served with toast and greens.',
+      visualLabels: ['CUSTOMER INTENT', 'RELEVANT OPTIONS', 'YOUR RESTAURANT']
+    },
+    {
+      icon: 'lucideChartNoAxesCombined',
+      kicker: 'AI RESTAURANT ANALYTICS',
+      title: 'See discovery as a starting point.',
+      description: 'Bring menu quality and customer interest into view to support considered decisions about what to improve next.',
+      points: ['Menu and discovery context', 'Practical optimization ideas'],
+      image: '/assets/banners/direct-from-restaurants.webp',
+      imageAlt: 'A warmly lit dining space with restaurant tables set for service.',
+      visualLabels: ['MENU QUALITY', 'DISCOVERY CONTEXT', 'NEXT BEST STEP']
+    }
+  ];
   faqQuery = '';
   faqResults: { title: string; href: string; excerpt: string }[] = [];
   faqSearchStatus = '';
@@ -138,6 +190,14 @@ export class SeoPageComponent implements OnInit {
       next: () => this.leadState = 'sent',
       error: () => this.leadState = 'error'
     });
+  }
+
+  setFallbackImage(event: Event): void {
+    const image = event.currentTarget;
+    if (!(image instanceof HTMLImageElement) || image.dataset['fallbackApplied']) return;
+    image.dataset['fallbackApplied'] = 'true';
+    image.src = '/assets/kabhi-ai-food-fallback.svg';
+    image.alt = 'KABHI AI food discovery illustration.';
   }
 
   searchFaq(): void {

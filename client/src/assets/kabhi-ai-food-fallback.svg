@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" fill="none">
+  <defs>
+    <linearGradient id="background" x1="140" y1="70" x2="1460" y2="850" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#111827"/>
+      <stop offset=".55" stop-color="#511C3C"/>
+      <stop offset="1" stop-color="#6E102C"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="430" y1="265" x2="1170" y2="660" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F1D78F"/>
+      <stop offset=".52" stop-color="#E9C56B"/>
+      <stop offset="1" stop-color="#D7AD64"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 490 -720 0 800 430)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E9C56B" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#E9C56B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#background)" d="M0 0h1600v900H0z"/>
+  <path fill="url(#glow)" d="M0 0h1600v900H0z"/>
+  <g stroke="#E9C56B" stroke-opacity=".23">
+    <path d="m210 220 270 124 237-185 258 211 320-95"/>
+    <path d="m245 680 235-336 335 290 160-283 320 301"/>
+    <path d="m480 344 73 286 411-260 169 283"/>
+    <path d="M310 450h980M800 120v650"/>
+  </g>
+  <g fill="#E9C56B">
+    <circle cx="210" cy="220" r="7"/><circle cx="480" cy="344" r="8"/><circle cx="717" cy="159" r="7"/>
+    <circle cx="975" cy="370" r="8"/><circle cx="1295" cy="275" r="7"/><circle cx="245" cy="680" r="7"/>
+    <circle cx="815" cy="634" r="8"/><circle cx="975" cy="351" r="7"/><circle cx="1295" cy="652" r="7"/>
+    <circle cx="553" cy="630" r="6"/><circle cx="1124" cy="653" r="6"/>
+  </g>
+  <circle cx="800" cy="450" r="226" fill="#111827" fill-opacity=".72" stroke="url(#gold)" stroke-opacity=".75" stroke-width="2"/>
+  <circle cx="800" cy="450" r="180" stroke="#E9C56B" stroke-opacity=".26" stroke-width="1"/>
+  <circle cx="800" cy="450" r="128" stroke="#E9C56B" stroke-opacity=".2" stroke-width="1"/>
+  <path d="M800 258c68 0 130 35 164 93M976 476c-10 77-84 143-176 143" stroke="url(#gold)" stroke-linecap="round" stroke-width="5"/>
+  <circle cx="800" cy="450" r="30" fill="url(#gold)"/>
+  <text x="800" y="746" fill="#E9C56B" font-family="Arial,sans-serif" font-size="24" font-weight="700" letter-spacing="8" text-anchor="middle">KABHI AI · FOOD DISCOVERY</text>
+</svg>

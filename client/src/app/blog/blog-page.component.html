@@ -1,27 +1,90 @@
 <kahbi-public-header></kahbi-public-header>
 <main class="journal">
   @if (notFound) {
-    <section class="journal-hero" kReveal><p class="eyebrow">KABHI JOURNAL</p><h1>That story isn't here.</h1><a routerLink="/blog">Browse the journal <ng-icon name="lucideArrowRight" aria-hidden="true" /></a></section>
+    <section class="journal-hero journal-hero-compact" kReveal>
+      <p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> KABHI JOURNAL</p>
+      <h1>That story isn't here.</h1>
+      <a routerLink="/blog">Browse the journal <ng-icon name="lucideArrowRight" aria-hidden="true" /></a>
+    </section>
   } @else if (isIndex) {
-    <section class="journal-hero" kReveal><p class="eyebrow">A LITTLE MORE TO SAVOUR</p><h1>Stories for the<br><em>food curious.</em></h1><p>Food guides, restaurant discovery, Qatar's food scene, and AI — thoughtfully served.</p></section>
-    <section class="article-grid" kReveal>
+    <section class="journal-hero" kReveal kPointerGlow>
+      <img class="journal-hero-image" src="/assets/banners/qatars-local-table.webp" alt="A freshly prepared, Qatar-inspired meal, styled for discovery." width="1920" height="720" fetchpriority="high" (error)="setFallbackImage($event)">
+      <div class="journal-hero-shade" aria-hidden="true"></div>
+      <div class="journal-watermark" aria-hidden="true"><span>AI</span><span>POWERED BY AI</span><span>KABHI AI</span></div>
+      <div class="journal-particles" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <div class="journal-hero-copy">
+        <p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> FOOD, FOUND WITH KABHI AI</p>
+        <h1>Good reads.<br><em>Smarter discovery.</em></h1>
+        <p>Ideas, stories, and local food guides for a more thoughtful way to explore Qatar’s food scene.</p>
+        <div class="journal-hero-points">
+          <span><ng-icon name="lucideSparkles" aria-hidden="true" /> Food-first perspectives</span>
+          <span><ng-icon name="lucideSearch" aria-hidden="true" /> Search beyond keywords</span>
+        </div>
+      </div>
+      <div class="journal-recommendation recommendation-primary" aria-hidden="true">
+        <span class="recommendation-icon"><ng-icon name="lucideSparkles" /></span>
+        <span><small>KABHI AI · DISCOVERY</small><b>A craving becomes a shortlist.</b></span>
+        <span class="recommendation-arrow">↗</span>
+      </div>
+      <div class="journal-recommendation recommendation-secondary" aria-hidden="true">
+        <span class="recommendation-pulse"></span>
+        <span><small>SEARCH SIGNALS</small><b>Cuisine · dish · budget</b></span>
+      </div>
+      <a class="journal-scroll-cue" href="#journal-articles"><span></span> EXPLORE THE JOURNAL</a>
+    </section>
+
+    <section class="journal-intro" kReveal>
+      <div><p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> THE KABHI JOURNAL</p><h2>Curiosity is a<br>great place to start.</h2></div>
+      <p>From the dishes that define a place to the technology reshaping how we find them, explore stories made for food-curious people.</p>
+    </section>
+
+    <section id="journal-articles" class="article-grid" aria-label="KABHI journal articles">
       @for (post of articles; track post.slug) {
-        <article class="article-card" [class.featured-article]="$index === 0" kReveal><div class="article-art"><span>{{ post.category }}</span>@if ($index === 0) { <small class="featured-label">FEATURED</small> }<ng-icon name="lucideSparkles" aria-hidden="true" /></div><div class="article-copy"><div class="article-meta"><span>{{ post.category }}</span><span>{{ readingMinutes(post) }} min read</span></div><h2><a [routerLink]="['/blog', post.slug]">{{ post.title }}</a></h2><p>{{ post.description }}</p><a class="read-link" [routerLink]="['/blog', post.slug]">Read story <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a></div></article>
+        <article class="article-card" [class.featured-article]="$index === 0" kReveal kPointerGlow>
+          <a class="article-visual" [routerLink]="['/blog', post.slug]" [attr.aria-label]="'Read ' + post.title">
+            <img [src]="post.image" [alt]="post.imageAlt" width="1920" height="720" loading="lazy" decoding="async" (error)="setFallbackImage($event)">
+            <span class="article-image-shade" aria-hidden="true"></span>
+            <span class="article-network" aria-hidden="true"></span>
+            <span class="category-badge">{{ post.category }}</span>
+            <span class="ai-image-badge"><ng-icon name="lucideSparkles" aria-hidden="true" /> KABHI AI · FOOD SIGNAL</span>
+            <span class="article-scan" aria-hidden="true"></span>
+          </a>
+          <div class="article-copy">
+            <div class="article-meta"><span class="article-category">{{ post.category }}</span><span class="reading-time"><ng-icon name="lucideClock" aria-hidden="true" /> {{ readingMinutes(post) }} min read</span></div>
+            <h2><a [routerLink]="['/blog', post.slug]">{{ post.title }}</a></h2>
+            <p>{{ post.description }}</p>
+            <a class="read-link" [routerLink]="['/blog', post.slug]">Read story <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a>
+          </div>
+        </article>
       }
     </section>
-    <section class="journal-cta" kReveal><p class="eyebrow">FIND SOMETHING GOOD</p><h2>Now, what are you<br>in the mood for?</h2><a routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowRight" aria-hidden="true" /></a></section>
+
+    <section class="journal-cta" kReveal>
+      <div class="cta-orbit" aria-hidden="true"></div>
+      <p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> YOUR NEXT GOOD FIND</p>
+      <h2>Let curiosity<br><em>choose the first bite.</em></h2>
+      <p>Explore Qatar’s participating restaurants by dish, craving, cuisine, or budget.</p>
+      <a routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowRight" aria-hidden="true" /></a>
+    </section>
   } @else {
     <article class="article-detail" kReveal>
       <a class="back-link" routerLink="/blog"><ng-icon name="lucideArrowLeft" aria-hidden="true" /> KABHI Journal</a>
-      <p class="eyebrow">{{ article.category }}</p>
+      <p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> {{ article.category }}</p>
       <h1>{{ article.title }}</h1>
       <p class="article-description">{{ article.description }}</p>
-      <div class="article-meta article-detail-meta"><span>{{ article.category }}</span><span>{{ readingMinutes(article) }} min read</span></div>
+      <div class="article-meta article-detail-meta"><span class="article-category">{{ article.category }}</span><span class="reading-time"><ng-icon name="lucideClock" aria-hidden="true" /> {{ readingMinutes(article) }} min read</span></div>
+      <figure class="article-cover">
+        <img [src]="article.image" [alt]="article.imageAlt" width="1920" height="720" fetchpriority="high" (error)="setFallbackImage($event)">
+        <span class="article-image-shade" aria-hidden="true"></span>
+        <span class="article-network" aria-hidden="true"></span>
+        <figcaption><ng-icon name="lucideSparkles" aria-hidden="true" /> KABHI AI · FOOD DISCOVERY</figcaption>
+      </figure>
       <aside class="article-summary" aria-label="AI summary">
         <p><ng-icon name="lucideSparkles" aria-hidden="true" /> AI SUMMARY</p>
         <span>{{ article.summary }}</span>
       </aside>
-      <div class="article-cover"><ng-icon name="lucideSparkles" aria-hidden="true" /></div>
       @for (section of article.sections; track section.heading) {
         <section class="article-section">
           <h2>{{ section.heading }}</h2>

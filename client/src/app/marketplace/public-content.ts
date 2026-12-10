@@ -297,6 +297,8 @@ export interface BlogArticle {
   description: string;
   summary: string;
   category: string;
+  image: string;
+  imageAlt: string;
   keywords: string[];
   relatedRestaurantQuery: string;
   intro: string;
@@ -310,6 +312,8 @@ export const blogArticles: BlogArticle[] = [
     description: 'A useful way to explore Arabic food in Doha: search by dish or craving, review current menus, and confirm restaurant details before ordering.',
     summary: 'Start with a dish or craving, compare current restaurant menus, and confirm hours, prices, and delivery coverage directly. Restaurants manage preparation and delivery.',
     category: 'Food Guides',
+    image: '/assets/banners/qatars-local-table.webp',
+    imageAlt: 'A plated Qatar-inspired rice and chicken dish with fresh herbs.',
     keywords: ['Arabic food Doha', 'restaurants in Doha', 'food discovery'],
     relatedRestaurantQuery: 'Arabic',
     intro: 'A good food search can start with one clear idea—or with a feeling. If you’re looking for Arabic food in Doha, begin with what sounds good, then use restaurant listings to check what is currently available.',
@@ -325,6 +329,8 @@ export const blogArticles: BlogArticle[] = [
     description: 'Search for Indian food across Qatar by dish, cuisine, or budget, and use current restaurant listings to compare your options.',
     summary: 'Explore Indian food by dish, cuisine, or budget. Treat marketplace listings as a starting point and verify menu details and service availability before ordering.',
     category: 'Restaurant Guides',
+    image: '/assets/banners/fresh-breakfast.webp',
+    imageAlt: 'A freshly prepared breakfast plate served in a restaurant.',
     keywords: ['Indian food Qatar', 'Indian restaurants Qatar', 'food search'],
     relatedRestaurantQuery: 'Indian',
     intro: 'A cuisine search is a starting point, not a complete menu. When exploring Indian food in Qatar, use dish names and preferences to find more specific options.',
@@ -340,6 +346,8 @@ export const blogArticles: BlogArticle[] = [
     description: 'A practical guide to finding South Indian restaurant listings in Qatar using dish-first search and up-to-date menu details.',
     summary: 'Search with cuisine and dish names to find relevant South Indian listings. Confirm current menus, hours, prices, and delivery coverage with each restaurant.',
     category: 'Qatar Food Culture',
+    image: '/assets/banners/weekend-family-deals.webp',
+    imageAlt: 'A shareable restaurant meal presented with colorful fresh sides.',
     keywords: ['South Indian restaurants Qatar', 'South Indian food', 'Qatar food'],
     relatedRestaurantQuery: 'South Indian',
     intro: 'Finding a specific kind of meal is easier when search starts with the food itself. Use cuisine and dish terms to explore South Indian restaurant listings in Qatar.',
@@ -355,6 +363,8 @@ export const blogArticles: BlogArticle[] = [
     description: 'Practical menu-writing guidance for restaurants: use clear dish names, accurate descriptions, useful categories, and current prices.',
     summary: 'Make menus easier to discover with clear dish names, accurate descriptions, consistent categories, current prices, and representative photos.',
     category: 'Restaurant Marketing',
+    image: '/assets/banners/direct-from-restaurants.webp',
+    imageAlt: 'A modern restaurant dining room ready to welcome guests.',
     keywords: ['restaurant marketing', 'menu optimization', 'restaurant discovery'],
     relatedRestaurantQuery: 'restaurant',
     intro: 'A menu is more than a list of dishes. Clear, accurate menu information helps customers understand what you serve and helps food discovery tools connect relevant searches with your restaurant.',
@@ -370,6 +380,8 @@ export const blogArticles: BlogArticle[] = [
     description: 'How natural-language food search can connect a craving with restaurant listings, and why current menu data and customer choice still matter.',
     summary: 'AI can connect food preferences with restaurant listings, but recommendations depend on current data. Review details and keep customers in control.',
     category: 'Food Technology',
+    image: '/assets/banners/qatars-local-table.webp',
+    imageAlt: 'A close-up of a freshly prepared restaurant dish with herbs and spices.',
     keywords: ['AI food discovery', 'food technology', 'AI food search'],
     relatedRestaurantQuery: 'restaurants',
     intro: 'AI can help translate a phrase like “something spicy under QAR 30” into a more useful food search. It is most helpful when it works with accurate restaurant and menu information—and stays honest about what it does not know.',
@@ -385,6 +397,8 @@ export const blogArticles: BlogArticle[] = [
     description: 'A restaurant-focused checklist for evaluating AI discovery, menu tools, customer insights, and commercial terms.',
     summary: 'Evaluate AI tools by checking data accuracy, recommendation controls, operational fit, and written commercial terms. Avoid relying on unverified growth claims.',
     category: 'AI in Food Industry',
+    image: '/assets/banners/direct-from-restaurants.webp',
+    imageAlt: 'A contemporary restaurant interior with tables set for service.',
     keywords: ['restaurant AI', 'restaurant growth', 'AI in food industry'],
     relatedRestaurantQuery: 'restaurant',
     intro: 'AI can be useful when it solves a real operating or discovery problem. Before choosing a tool, restaurant owners should understand what it does, what information it uses, and what it costs.',

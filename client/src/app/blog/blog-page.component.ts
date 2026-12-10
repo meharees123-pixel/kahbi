@@ -5,12 +5,12 @@ import { MarketplaceSeoService } from '../marketplace/seo.service';
 import { PublicFooterComponent, PublicHeaderComponent } from '../marketplace/public-site.components';
 import { MarketplaceApiService, PublicRestaurant } from '../marketplace/marketplace-api.service';
 import { blogArticles } from '../marketplace/public-content';
-import { ScrollRevealDirective } from '../shared/premium-motion.directive';
+import { PointerGlowDirective, ScrollRevealDirective } from '../shared/premium-motion.directive';
 
 @Component({
   selector: 'kahbi-blog-page',
   standalone: true,
-  imports: [NgIcon, RouterLink, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
+  imports: [NgIcon, RouterLink, PointerGlowDirective, ScrollRevealDirective, PublicHeaderComponent, PublicFooterComponent],
   templateUrl: './blog-page.component.html',
   styleUrl: './blog-page.component.css'
 })
@@ -66,6 +66,14 @@ export class BlogPageComponent implements OnInit {
       ...article.sections.flatMap((section) => [section.heading, ...(section.paragraphs || []), ...(section.bullets || [])])
     ].join(' ');
     return Math.max(1, Math.ceil(text.trim().split(/\s+/).length / 200));
+  }
+
+  setFallbackImage(event: Event): void {
+    const image = event.currentTarget;
+    if (!(image instanceof HTMLImageElement) || image.dataset['fallbackApplied']) return;
+    image.dataset['fallbackApplied'] = 'true';
+    image.src = '/assets/kabhi-ai-food-fallback.svg';
+    image.alt = 'KABHI AI food discovery illustration.';
   }
 
   restaurantPath(restaurant: PublicRestaurant): string {

@@ -3,17 +3,59 @@
   @if (notFound) {
     <section class="seo-hero" kReveal><p class="eyebrow">KABHI MARKETPLACE</p><h1>We couldn't find that page.</h1><p>Explore the KABHI marketplace and discover food across Qatar.</p><a class="button button-brand" routerLink="/" kMagnetic>Back to KABHI home</a></section>
   } @else if (page) {
-    <section class="seo-hero" kReveal>
-      <p class="eyebrow">KABHI · QATAR FOOD MARKETPLACE</p><h1>{{ page.title }}</h1><p>{{ page.intro }}</p>
-      <div class="hero-links"><a class="button button-brand" routerLink="/restaurants" kMagnetic>Explore restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask the KABHI guide</a></div>
+    <section class="seo-hero" [class.partner-hero]="path === 'for-restaurants'" kReveal>
+      @if (path === 'for-restaurants') {
+        <img class="partner-hero-image" src="/assets/banners/direct-from-restaurants.webp" alt="A modern restaurant dining room, ready to welcome guests." width="1920" height="720" fetchpriority="high" (error)="setFallbackImage($event)">
+        <span class="partner-hero-network" aria-hidden="true"></span>
+        <span class="partner-hero-watermark" aria-hidden="true">KABHI AI</span>
+        <div class="partner-hero-float partner-hero-float-top" aria-hidden="true"><ng-icon name="lucideSparkles" /><span><small>FOOD-FIRST DISCOVERY</small><b>Your menu, understood.</b></span></div>
+        <div class="partner-hero-float partner-hero-float-bottom" aria-hidden="true"><span class="partner-live-dot"></span><span><small>BUILT AROUND YOUR KITCHEN</small><b>People. Menus. Better matches.</b></span></div>
+      }
+      <div class="seo-hero-copy">
+        <p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> {{ path === 'for-restaurants' ? 'A SMARTER WAY TO BE DISCOVERED' : 'KABHI · QATAR FOOD MARKETPLACE' }}</p>
+        <h1>{{ page.title }}</h1><p>{{ page.intro }}</p>
+        <div class="hero-links"><a class="button button-brand" [routerLink]="path === 'for-restaurants' ? '/contact' : '/restaurants'" [fragment]="path === 'for-restaurants' ? 'partner-inquiry' : undefined" kMagnetic>{{ path === 'for-restaurants' ? 'Start a partner conversation' : 'Explore restaurants' }} <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a class="button button-ghost" routerLink="/marketplace-chat">Ask the KABHI guide</a></div>
+      </div>
     </section>
-    @if (path === 'ai-food-assistant' || path === 'for-restaurants') {
+    @if (path === 'ai-food-assistant') {
       <section class="visual-story" kReveal>
-        <div><p class="eyebrow dark-eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> {{ path === 'ai-food-assistant' ? 'A BETTER WAY TO DISCOVER' : 'BUILT FOR RESTAURANT GROWTH' }}</p>
-          <h2>{{ path === 'ai-food-assistant' ? 'From your craving to a thoughtful shortlist.' : 'Make your menu easier to discover.' }}</h2>
-          <p>{{ path === 'ai-food-assistant' ? 'KABHI connects what customers ask for with participating restaurant information, helping people explore and choose.' : 'See how discovery, customer interest, and restaurant insights can connect in one marketplace.' }}</p>
+        <div><p class="eyebrow dark-eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> A BETTER WAY TO DISCOVER</p>
+          <h2>From your craving to a thoughtful shortlist.</h2>
+          <p>KABHI connects what customers ask for with participating restaurant information, helping people explore and choose.</p>
         </div>
-        <kahbi-visualization [kind]="path === 'ai-food-assistant' ? 'recommendations' : 'growth'" [description]="path === 'ai-food-assistant' ? 'An illustrative flow connecting a customer, KABHI AI, and a restaurant.' : 'An illustrative restaurant growth dashboard with connected activity and animated chart bars.'" />
+        <kahbi-visualization kind="recommendations" description="An illustrative flow connecting a customer, KABHI AI, and a restaurant." />
+      </section>
+    }
+    @if (path === 'for-restaurants') {
+      <section class="partner-ai-features" aria-labelledby="partner-ai-title">
+        <header class="partner-features-heading" kReveal>
+          <div><p class="eyebrow dark-eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> DISCOVERY, WITH MORE INTELLIGENCE</p><h2 id="partner-ai-title">Tools that start with<br><em>what makes you special.</em></h2></div>
+          <p>Thoughtful AI can help connect your menu, your story, and the way customers search. Explore the ideas behind KABHI’s restaurant experience.</p>
+        </header>
+        <div class="partner-feature-list">
+          @for (feature of partnerFeatures; track feature.kicker; let index = $index) {
+            <article class="partner-feature" [class.feature-reverse]="index % 2 === 1" kReveal>
+              <figure class="partner-feature-visual">
+                <img [src]="feature.image" [alt]="feature.imageAlt" width="1920" height="720" loading="lazy" decoding="async" (error)="setFallbackImage($event)">
+                <span class="partner-feature-tint" aria-hidden="true"></span>
+                <span class="partner-feature-watermark" aria-hidden="true">AI</span>
+                <span class="partner-feature-grid" aria-hidden="true"></span>
+                <div class="feature-preview-panel" aria-label="Illustrative concept preview">
+                  <div class="feature-preview-heading"><span class="feature-preview-icon"><ng-icon [name]="feature.icon" aria-hidden="true" /></span><span><small>KABHI AI · CONCEPT PREVIEW</small><b>{{ feature.kicker }}</b></span><ng-icon class="feature-preview-spark" name="lucideSparkles" aria-hidden="true" /></div>
+                  <div class="feature-preview-signals">@for (label of feature.visualLabels; track label; let signal = $index) { <span><i [class.signal-strong]="signal === 0"></i>{{ label }}</span> }</div>
+                  <div class="feature-preview-footer"><span>Restaurant-led. Customer-first.</span><ng-icon name="lucideArrowUpRight" aria-hidden="true" /></div>
+                </div>
+              </figure>
+              <div class="partner-feature-copy">
+                <p class="eyebrow"><ng-icon [name]="feature.icon" aria-hidden="true" /> {{ feature.kicker }}</p>
+                <h3>{{ feature.title }}</h3>
+                <p>{{ feature.description }}</p>
+                <ul>@for (point of feature.points; track point) { <li><ng-icon name="lucideCheck" aria-hidden="true" /> {{ point }}</li> }</ul>
+              </div>
+            </article>
+          }
+        </div>
+        <p class="partner-features-note">Feature visuals are illustrative. Current tools, availability, and partnership terms are discussed directly with each restaurant.</p>
       </section>
     }
     @if (path === 'faq') {
@@ -37,7 +79,7 @@
         <div><p class="eyebrow dark-eyebrow">{{ path === 'contact' ? 'GET IN TOUCH' : 'LET’S BUILD SOMETHING GOOD' }}</p><h2>{{ path === 'contact' ? 'We’d love to hear from you.' : 'Bring your restaurant to KABHI.' }}</h2><p>{{ path === 'contact' ? 'Tell us a little about what you need, and the right person on our team will follow up.' : 'Share a few details about your restaurant. Our team will get in touch about onboarding, tools, and current partnership terms.' }}</p>
           <div class="partner-points"><span><ng-icon name="lucideCheck" aria-hidden="true" /> Food-first discovery</span><span><ng-icon name="lucideCheck" aria-hidden="true" /> Restaurant-led delivery</span><span><ng-icon name="lucideCheck" aria-hidden="true" /> Terms explained before onboarding</span></div>
         </div>
-        <form class="lead-form" (ngSubmit)="submitLead()">
+        <form class="lead-form" [id]="path === 'for-restaurants' ? 'partner-inquiry' : null" (ngSubmit)="submitLead()">
           <label class="honeypot" aria-hidden="true">Website<input name="website" [(ngModel)]="lead.website" tabindex="-1" autocomplete="off"></label>
           <label>Name<input name="name" [(ngModel)]="lead.name" required maxlength="100" autocomplete="name"></label>
           <label>Email<input name="email" type="email" [(ngModel)]="lead.email" required maxlength="254" autocomplete="email"></label>

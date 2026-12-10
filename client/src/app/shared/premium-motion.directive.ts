@@ -32,6 +32,40 @@ export class ScrollRevealDirective implements AfterViewInit, OnDestroy {
 }
 
 @Directive({
+  selector: '[kPointerGlow]',
+  standalone: true
+})
+export class PointerGlowDirective {
+  private readonly element = inject(ElementRef<HTMLElement>);
+  private readonly platformId = inject(PLATFORM_ID);
+  private enabled = false;
+
+  constructor() {
+    if (!isPlatformBrowser(this.platformId)) return;
+    this.enabled =
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      window.matchMedia('(pointer: fine)').matches;
+  }
+
+  @HostListener('pointermove', ['$event'])
+  onPointerMove(event: PointerEvent): void {
+    if (!this.enabled || event.pointerType !== 'mouse') return;
+    const bounds = this.element.nativeElement.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const x = ((event.clientX - bounds.left) / bounds.width) * 100;
+    const y = ((event.clientY - bounds.top) / bounds.height) * 100;
+    this.element.nativeElement.style.setProperty('--k-pointer-x', `${x.toFixed(1)}%`);
+    this.element.nativeElement.style.setProperty('--k-pointer-y', `${y.toFixed(1)}%`);
+  }
+
+  @HostListener('pointerleave')
+  onPointerLeave(): void {
+    this.element.nativeElement.style.removeProperty('--k-pointer-x');
+    this.element.nativeElement.style.removeProperty('--k-pointer-y');
+  }
+}
+
+@Directive({
   selector: '[kMagnetic]',
   standalone: true
 })
