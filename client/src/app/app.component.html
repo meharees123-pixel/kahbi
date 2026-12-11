@@ -164,6 +164,69 @@
   </div>
 
   <main>
+  <ng-template #orderReportPanel let-report="report" let-loading="loading" let-error="error" let-admin="admin" let-period="period" let-year="year" let-month="month">
+    <section class="portal-panel order-report-panel" aria-labelledby="order-report-title">
+      <div class="panel-heading order-report-heading">
+        <div>
+          <span class="eyebrow">{{ admin ? 'PLATFORM REPORTS' : 'RESTAURANT REPORTS' }}</span>
+          <h2 id="order-report-title">{{ orderReportPeriodLabel(period) }} order summary</h2>
+          <p class="muted">Orders are grouped by Qatar local time. Settled revenue includes completed billing transactions.</p>
+        </div>
+        <button type="button" class="button button-outline button-small" [disabled]="!report || loading" (click)="downloadOrderSummaryReport(report, admin ? 'kahbi-admin-order-summary.csv' : 'kahbi-restaurant-order-summary.csv')">Export CSV</button>
+      </div>
+      <div class="order-report-controls">
+        <label>Report interval
+          <select [ngModel]="period" (ngModelChange)="setOrderReportPeriod(admin, $event)">
+            <option value="day">Daily</option><option value="month">Monthly</option><option value="year">Yearly</option>
+          </select>
+        </label>
+        <label *ngIf="period !== 'year'">Year
+          <input type="number" min="2000" [max]="currentOrderReportYear" [ngModel]="year" (ngModelChange)="setOrderReportYear(admin, $event)">
+        </label>
+        <label *ngIf="period === 'day'">Month
+          <select [ngModel]="month" (ngModelChange)="setOrderReportMonth(admin, $event)">
+            <option *ngFor="let reportMonth of reportMonths" [ngValue]="reportMonth.value">{{ reportMonth.label }}</option>
+          </select>
+        </label>
+        <button type="button" class="button button-dark button-small" [disabled]="loading" (click)="refreshOrderReport(admin)">
+          <span class="report-spinner" *ngIf="loading" aria-hidden="true"></span>{{ loading ? 'Loading…' : 'Update report' }}
+        </button>
+      </div>
+      <p *ngIf="error" class="order-report-error" role="alert">{{ error }}</p>
+      <div *ngIf="loading && !report" class="order-report-loading" role="status"><span class="report-spinner"></span>Loading order summary…</div>
+      <ng-container *ngIf="report as summary">
+        <div class="order-report-kpis">
+          <article><span>Total orders</span><strong>{{ summary.totals.orderCount }}</strong></article>
+          <article><span>Completed orders</span><strong>{{ summary.totals.completedOrders }}</strong></article>
+          <article><span>Cancelled / rejected</span><strong>{{ summary.totals.cancelledOrRejectedOrders }}</strong></article>
+          <article><span>Order value</span><strong>{{ money(summary.totals.orderValue, summary.currency) }}</strong></article>
+          <article><span>Settled revenue</span><strong>{{ money(summary.totals.settledRevenue, summary.currency) }}</strong></article>
+        </div>
+        <section class="order-report-chart-card" aria-label="Order summary chart">
+          <div class="order-report-chart-heading"><strong>{{ orderReportPeriodLabel(summary.period) }} activity</strong><span><i class="report-legend-orders"></i> Orders <i class="report-legend-revenue"></i> Settled revenue</span></div>
+          <div class="order-report-chart-scroll" *ngIf="summary.rows.length; else noOrderReport">
+            <div class="order-report-chart">
+              <div class="order-report-column" *ngFor="let row of summary.rows" [attr.title]="row.bucket + ': ' + row.orderCount + ' orders · ' + money(row.settledRevenue, summary.currency)">
+                <div class="order-report-bars">
+                  <span class="report-bar orders" [style.height.%]="orderReportBarHeight(summary, row, 'orders')"></span>
+                  <span class="report-bar revenue" [style.height.%]="orderReportBarHeight(summary, row, 'revenue')"></span>
+                </div>
+                <strong>{{ row.orderCount }}</strong>
+                <small>{{ orderReportBucketLabel(row.bucket, summary.period) }}</small>
+              </div>
+            </div>
+          </div>
+          <ng-template #noOrderReport><p class="order-report-empty">No order activity is recorded for this reporting period.</p></ng-template>
+        </section>
+        <div class="order-report-table-wrap" *ngIf="summary.rows.length">
+          <table class="order-report-table">
+            <thead><tr><th>Period</th><th>Orders</th><th>Completed</th><th>Cancelled / rejected</th><th>Order value</th><th>Settled revenue</th></tr></thead>
+            <tbody><tr *ngFor="let row of summary.rows"><th scope="row">{{ row.bucket }}</th><td>{{ row.orderCount }}</td><td>{{ row.completedOrders }}</td><td>{{ row.cancelledOrRejectedOrders }}</td><td>{{ money(row.orderValue, summary.currency) }}</td><td>{{ money(row.settledRevenue, summary.currency) }}</td></tr></tbody>
+          </table>
+        </div>
+      </ng-container>
+    </section>
+  </ng-template>
   <section class="hero home-hero" *ngIf="view === 'home'">
     <kahbi-visualization class="homepage-visualization" kind="neural" description="A subtle, connected food discovery visualization." />
     <div class="marketing-carousel" *ngIf="banners.length">
@@ -292,27 +355,39 @@
     </div>
 
     <section class="partner-page" *ngIf="view === 'partnerRegistration'">
-      <div class="partner-hero">
+      <div class="partner-hero partner-visual-hero">
+        <img class="partner-registration-hero-image" src="/assets/banners/direct-from-restaurants.webp" alt="" aria-hidden="true" width="1920" height="720" fetchpriority="high">
+        <span class="partner-registration-hero-network" aria-hidden="true"></span>
+        <span class="partner-registration-hero-watermark" aria-hidden="true">KABHI</span>
         <div class="partner-hero-copy">
-          <span class="eyebrow">QATAR'S LOCAL FOOD COMMUNITY</span>
-          <h1>Partner with KABHI</h1>
-          <p>Connect with more local customers. Manage your orders directly. Let your restaurant serve its customers.</p>
+          <span class="eyebrow">RESTAURANT PARTNER APPLICATION · QATAR</span>
+          <h1>Bring your restaurant to KABHI.</h1>
+          <p>Share your restaurant details in one guided application. Our team will review your submission and contact you about the next steps.</p>
           <div class="partner-hero-actions">
-            <button class="button button-accent" type="button" (click)="scrollToPartnerForm()">Register Your Restaurant <ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
+            <button class="button button-accent" type="button" (click)="scrollToPartnerForm()">Start your application <ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
             <button class="button button-light" type="button" (click)="openLogin('RESTAURANT')">Already a Partner? Login</button>
           </div>
-          <div class="partner-promise"><span>01</span> You manage your kitchen, preparation, delivery staff and fulfilment.</div>
-          <div class="partner-promise"><span>02</span> KABHI helps customers discover you, order locally and contact you on WhatsApp.</div>
+          <div class="partner-promise"><span>01</span> Your restaurant manages its kitchen and delivery directly.</div>
+          <div class="partner-promise"><span>02</span> Every application is reviewed before a restaurant is approved.</div>
         </div>
-        <div class="partner-hero-mark" aria-hidden="true"><ng-icon name="lucideSparkles" /><strong>Local kitchens.<br>Closer together.</strong></div>
+        <aside class="partner-process-card" aria-label="How restaurant registration works">
+          <span class="eyebrow">WHAT HAPPENS NEXT</span>
+          <h2>A clear path to getting started</h2>
+          <ol>
+            <li><span>01</span><div><strong>Share your details</strong><small>Tell us about your restaurant and how it operates.</small></div></li>
+            <li><span>02</span><div><strong>KABHI reviews your application</strong><small>Our team will contact you about the next steps.</small></div></li>
+            <li><span>03</span><div><strong>Set up your partner account</strong><small>Approved partners receive a secure activation link.</small></div></li>
+          </ol>
+        </aside>
       </div>
 
       <div class="partner-registration-layout" id="partner-registration-form">
-        <section class="partner-form-card" *ngIf="!partnerRegistration || partnerRegistration.correctionAllowed">
+        <section class="partner-form-card" id="partner-registration-form-fields" *ngIf="!partnerRegistration || partnerRegistration.correctionAllowed">
           <div class="partner-section-heading">
             <div><span class="eyebrow">{{ partnerRegistration?.correctionAllowed ? 'REQUESTED UPDATES' : 'GET STARTED' }}</span><h2>{{ partnerReviewMode ? 'Review your application' : 'Tell us about your restaurant' }}</h2></div>
             <span class="partner-step">{{ partnerReviewMode ? 'REVIEW' : 'APPLICATION' }}</span>
           </div>
+          <p class="partner-form-intro" *ngIf="!partnerReviewMode">Fields marked <b>*</b> are required. You can review all your details before sending your application.</p>
           <div class="partner-correction-note" *ngIf="partnerRegistration?.correctionAllowed"><strong>Updates requested by KABHI Admin</strong><p>{{ partnerRegistration.reviewReason }}</p></div>
 
           <div *ngIf="!partnerReviewMode" class="partner-form">
@@ -403,6 +478,18 @@
             <div class="partner-form-actions"><button class="button button-quiet" type="button" (click)="editPartnerApplication()"><ng-icon name="lucideArrowLeft" aria-hidden="true" /> Back to edit</button><button class="button button-dark" type="button" [disabled]="loading" (click)="submitPartnerApplication()">{{ loading ? 'Submitting…' : 'Submit registration' }} <ng-icon name="lucideArrowRight" aria-hidden="true" /></button></div>
           </div>
         </section>
+
+        <aside class="partner-status-card partner-application-guide" *ngIf="!partnerRegistration">
+          <span class="eyebrow">APPLICATION CHECKLIST</span>
+          <h2>Helpful to have ready</h2>
+          <ul>
+            <li><span>01</span><div><strong>Restaurant details</strong><small>Name, type, cuisine and menu story.</small></div></li>
+            <li><span>02</span><div><strong>Official contact</strong><small>Owner or representative contact and WhatsApp number.</small></div></li>
+            <li><span>03</span><div><strong>Qatar location</strong><small>Address and a map pin for your restaurant.</small></div></li>
+            <li><span>04</span><div><strong>How you operate</strong><small>Hours, delivery coverage and accepted payments.</small></div></li>
+          </ul>
+          <p class="partner-guide-note">You’ll review everything before submitting. Registration is reviewed by KABHI and does not guarantee approval or immediate customer visibility.</p>
+        </aside>
 
         <section class="partner-status-card" *ngIf="partnerRegistration">
           <span class="eyebrow">REGISTRATION STATUS</span><h2>{{ partnerRegistration.correctionAllowed ? 'Action requested' : 'Application received' }}</h2>
@@ -1171,8 +1258,8 @@
         <button class="button button-accent button-small" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" [disabled]="restaurantPaymentMethodsSaving || !restaurantPaymentMethods.length" (click)="saveRestaurantPaymentMethods()">{{ restaurantPaymentMethodsSaving ? 'Saving…' : 'Save payment methods' }}</button>
       </section>
       <section class="restaurant-overview-grid" *ngIf="restaurantWorkspaceSection === 'dashboard'">
-        <article class="restaurant-overview-card"><span>Recorded revenue today</span><strong>{{ money(restaurantRevenueToday) }}</strong><small>Based on completed billing transactions</small></article>
-        <article class="restaurant-overview-card"><span>Recorded revenue · 7 days</span><strong>{{ money(restaurantRevenueThisWeek) }}</strong><small>Completed billing transactions only</small></article>
+        <article class="restaurant-overview-card"><span>Orders in selected report</span><strong>{{ restaurantOrderReport?.totals?.orderCount ?? '—' }}</strong><small>{{ orderReportPeriodLabel(restaurantOrderReportPeriod) }} report · all matching order records</small></article>
+        <article class="restaurant-overview-card"><span>Settled revenue in selected report</span><strong>{{ restaurantOrderReport ? money(restaurantOrderReport.totals.settledRevenue, restaurantOrderReport.currency) : '—' }}</strong><small>{{ orderReportPeriodLabel(restaurantOrderReportPeriod) }} report · completed billing only</small></article>
         <article class="restaurant-overview-card"><span>Menu items</span><strong>{{ restaurantMenu.length }}</strong><small>Items in your current menu</small></article>
         <article class="restaurant-overview-card"><span>New orders to review</span><strong>{{ restaurantOrderCountForStatus('RESTAURANT_PENDING') }}</strong><small>Respond within the acceptance window</small></article>
         <div class="portal-panel restaurant-order-insight">
@@ -1186,17 +1273,17 @@
           <span class="eyebrow">CUSTOMER EXPERIENCE</span><strong class="restaurant-rating-value">{{ selectedRestaurant?.ratingAverage ? (selectedRestaurant.ratingAverage | number:'1.1-1') : '—' }}<small> / 5</small></strong><p>{{ selectedRestaurant?.ratingCount || 0 }} customer ratings</p>
         </div>
       </section>
+      <ng-container *ngIf="restaurantWorkspaceSection === 'dashboard'">
+        <ng-container *ngTemplateOutlet="orderReportPanel; context: { report: restaurantOrderReport, loading: restaurantOrderReportLoading, error: restaurantOrderReportError, admin: false, period: restaurantOrderReportPeriod, year: restaurantOrderReportYear, month: restaurantOrderReportMonth }"></ng-container>
+      </ng-container>
       <section class="portal-panel restaurant-analytics-panel" *ngIf="restaurantWorkspaceSection === 'analytics'">
-        <div class="panel-heading"><div><span class="eyebrow">RESTAURANT PERFORMANCE</span><h2>Performance snapshot</h2></div><button type="button" class="text-button" (click)="loadRestaurantPortal()">Refresh ↻</button></div>
+        <div class="panel-heading"><div><span class="eyebrow">RESTAURANT PERFORMANCE</span><h2>Performance reports</h2></div><button type="button" class="text-button" (click)="loadRestaurantOrderReport()">Refresh ↻</button></div>
+        <ng-container *ngTemplateOutlet="orderReportPanel; context: { report: restaurantOrderReport, loading: restaurantOrderReportLoading, error: restaurantOrderReportError, admin: false, period: restaurantOrderReportPeriod, year: restaurantOrderReportYear, month: restaurantOrderReportMonth }"></ng-container>
         <div class="restaurant-overview-grid compact">
-          <article class="restaurant-overview-card"><span>Revenue today</span><strong>{{ money(restaurantRevenueToday) }}</strong></article>
-          <article class="restaurant-overview-card"><span>Revenue · last 7 days</span><strong>{{ money(restaurantRevenueThisWeek) }}</strong></article>
           <article class="restaurant-overview-card"><span>Average rating</span><strong>{{ selectedRestaurant?.ratingAverage ? (selectedRestaurant.ratingAverage | number:'1.1-1') + ' / 5' : '—' }}</strong></article>
+          <article class="restaurant-overview-card"><span>Current active orders</span><strong>{{ activeRestaurantOrders.length }}</strong></article>
+          <article class="restaurant-overview-card"><span>Menu items</span><strong>{{ restaurantMenu.length }}</strong></article>
         </div>
-        <div class="restaurant-status-bars">
-          <div *ngFor="let status of ['RESTAURANT_PENDING','ACCEPTED','PREPARING','READY','OUT_FOR_DELIVERY','DELIVERED']"><span>{{ statusLabel(status) }}</span><strong>{{ restaurantOrderCountForStatus(status) }}</strong></div>
-        </div>
-        <p class="fine-print">Revenue uses recorded billing entries and order counts use the currently loaded order set. Historical conversion and repeat-customer metrics are not available in the current reporting API.</p>
       </section>
       <section class="ai-center-page" *ngIf="restaurantWorkspaceSection === 'ai-center'">
         <div class="ai-studio-hero">
@@ -1531,6 +1618,9 @@
           <div class="admin-recent-restaurants"><strong>Recently added restaurants</strong><span *ngFor="let restaurant of adminRestaurants.slice(0, 4)">{{ restaurant.name }} <small>{{ statusLabel(restaurant.status) }}</small></span><p class="muted" *ngIf="!adminRestaurants.length">Restaurant data is loading or not yet available.</p></div>
         </article>
       </section>
+      <ng-container *ngIf="adminWorkspaceSection === 'dashboard'">
+        <ng-container *ngTemplateOutlet="orderReportPanel; context: { report: adminOrderReport, loading: adminOrderReportLoading, error: adminOrderReportError, admin: true, period: adminOrderReportPeriod, year: adminOrderReportYear, month: adminOrderReportMonth }"></ng-container>
+      </ng-container>
       <kahbi-portal-features *ngIf="adminWorkspaceSection === 'dashboard'" [section]="'admin-dashboard-notes'"></kahbi-portal-features>
       <section class="ai-menu-studio" *ngIf="adminWorkspaceSection === 'ai-menu-studio'">
         <div class="ai-studio-hero">
@@ -2131,7 +2221,7 @@
       <div class="map-modal-actions"><button class="button button-quiet" (click)="closeMapPicker()">Cancel</button><button class="button button-dark" [disabled]="!mapSelection || mapLoading || !!mapError" (click)="confirmMapSelection()">Use this location</button></div>
     </section>
   </div>
-  <nav class="mobile-customer-nav" [class.mobile-customer-nav-guest]="!isCustomer" *ngIf="!isRestaurantUser && !isAdminUser" [attr.aria-label]="isCustomer ? 'Customer navigation' : 'Main navigation'">
+  <nav class="mobile-customer-nav" [class.mobile-customer-nav-guest]="!isCustomer" *ngIf="!isRestaurantUser && !isAdminUser && view !== 'partnerRegistration' && view !== 'legal'" [attr.aria-label]="isCustomer ? 'Customer navigation' : 'Main navigation'">
     <button type="button" [class.active]="view === 'home' || view === 'restaurant'" [attr.aria-current]="view === 'home' || view === 'restaurant' ? 'page' : null" (click)="navigateHome()"><ng-icon name="lucideHome" aria-hidden="true" />Home</button>
     <button type="button" [class.active]="view === 'track'" [attr.aria-current]="view === 'track' ? 'page' : null" (click)="trackedOrder = null; view = 'track'"><ng-icon name="lucideMapPin" aria-hidden="true" />Track</button>
     <button type="button" [class.active]="view === 'cart'" [attr.aria-current]="view === 'cart' ? 'page' : null" (click)="openCart()"><ng-icon name="lucideShoppingBag" aria-hidden="true" />Cart<small *ngIf="cartCount">{{ cartCount }}</small></button>

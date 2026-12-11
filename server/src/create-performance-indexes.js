@@ -4,6 +4,26 @@ require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
 const performanceIndexes = [
   {
+    collection: "orders",
+    name: "order_created_at_report",
+    key: { createdAt: 1 }
+  },
+  {
+    collection: "orders",
+    name: "order_restaurant_created_at_report",
+    key: { restaurantId: 1, createdAt: 1 }
+  },
+  {
+    collection: "billingtransactions",
+    name: "billing_created_at_report",
+    key: { createdAt: 1 }
+  },
+  {
+    collection: "billingtransactions",
+    name: "billing_restaurant_created_at_report",
+    key: { restaurantId: 1, createdAt: 1 }
+  },
+  {
     collection: "restaurants",
     name: "restaurant_homepage_demo_name",
     key: { demo: -1, name: 1 }

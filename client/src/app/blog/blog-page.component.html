@@ -66,7 +66,10 @@
       <p class="eyebrow"><ng-icon name="lucideSparkles" aria-hidden="true" /> YOUR NEXT GOOD FIND</p>
       <h2>Let curiosity<br><em>choose the first bite.</em></h2>
       <p>Explore Qatar’s participating restaurants by dish, craving, cuisine, or budget.</p>
-      <a routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowRight" aria-hidden="true" /></a>
+      <div class="journal-cta-actions">
+        <a routerLink="/restaurants">Explore restaurants <ng-icon name="lucideArrowRight" aria-hidden="true" /></a>
+        <a routerLink="/partner/register">Register your restaurant <ng-icon name="lucideArrowRight" aria-hidden="true" /></a>
+      </div>
     </section>
   } @else {
     <article class="article-detail" kReveal>
@@ -98,7 +101,7 @@
       }
       <h2>Keep exploring</h2>
       <p>Search KABHI by cuisine, dish, craving, or budget. Restaurant menus and availability are managed by each business and may change.</p>
-      <div class="article-related"><a routerLink="/restaurants">Discover restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a routerLink="/ai-food-assistant">How AI food discovery works <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a></div>
+      <div class="article-related"><a routerLink="/restaurants">Discover restaurants <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a routerLink="/ai-food-assistant">How AI food discovery works <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a><a routerLink="/partner/register">Register your restaurant <ng-icon name="lucideArrowUpRight" aria-hidden="true" /></a></div>
       <section class="related-restaurants" aria-labelledby="related-restaurants-title">
         <h2 id="related-restaurants-title">Restaurants to explore</h2>
         @if (relatedRestaurantsLoading) { <p class="related-restaurants-status" role="status">Finding related restaurants…</p> }

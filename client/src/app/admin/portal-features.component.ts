@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
-import { ChangeDetectorRef, Component, Input, OnChanges, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnChanges, OnDestroy, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { AnalyticsService } from '../analytics.service';
@@ -107,6 +107,8 @@ interface SupportMetrics {
   categories: { _id: string; count: number }[];
 }
 
+type FeatureToast = { type: 'success' | 'warning' | 'error' | 'info'; message: string };
+
 @Component({
   selector: 'kahbi-portal-features',
   standalone: true,
@@ -123,8 +125,12 @@ interface SupportMetrics {
         </button>
       </header>
 
-      <p class="feature-error" *ngIf="error" role="alert">{{ error }}</p>
-      <p class="feature-success" *ngIf="success" role="status">{{ success }}</p>
+      <div class="feature-toast" *ngIf="toast" [ngClass]="toast.type"
+        [attr.role]="toast.type === 'error' ? 'alert' : 'status'"
+        [attr.aria-live]="toast.type === 'error' ? 'assertive' : 'polite'">
+        <span>{{ toast.message }}</span>
+        <button type="button" class="feature-link" (click)="dismissToast()" aria-label="Dismiss notification">×</button>
+      </div>
 
       <ng-container *ngIf="section === 'admin-dashboard-notes'">
         <section class="feature-card dashboard-notes">
@@ -186,9 +192,9 @@ interface SupportMetrics {
           <div class="feature-row note-title-row">
             <div><strong>{{ note.title }}</strong><small>{{ note.category }} · Updated {{ note.updatedAt | date:'short' }}</small></div>
             <div class="feature-actions">
-              <button type="button" class="feature-link" (click)="togglePin(note)">{{ note.isPinned ? 'Unpin' : 'Pin' }}</button>
+              <button type="button" class="feature-link" [disabled]="saving" (click)="togglePin(note)">{{ note.isPinned ? 'Unpin' : 'Pin' }}</button>
               <button type="button" class="feature-link" (click)="editNote(note)">Edit</button>
-              <button type="button" class="feature-link danger" (click)="deleteNote(note)">Delete</button>
+              <button type="button" class="feature-link danger" [disabled]="saving" (click)="deleteNote(note)">Delete</button>
             </div>
           </div>
           <div class="rich-content" [innerHTML]="formatRichText(note.description)"></div>
@@ -252,9 +258,9 @@ interface SupportMetrics {
                 <div class="feature-actions">
                   <button type="button" class="feature-link" (click)="loadPolicyVersions(policy)">Versions</button>
                   <button type="button" class="feature-link" (click)="loadPolicyAcceptances(policy)">Acceptance</button>
-                  <button type="button" class="feature-link" *ngIf="policy.status === 'Draft'" (click)="publishPolicy(policy)">Publish</button>
+                  <button type="button" class="feature-link" *ngIf="policy.status === 'Draft'" [disabled]="saving" (click)="publishPolicy(policy)">{{ saving ? 'Publishing…' : 'Publish' }}</button>
                   <button type="button" class="feature-link" *ngIf="policy.status === 'Published'" (click)="editPolicy(policy)">New version</button>
-                  <button type="button" class="feature-link danger" *ngIf="policy.status === 'Published'" (click)="archivePolicy(policy)">Archive</button>
+                  <button type="button" class="feature-link danger" *ngIf="policy.status === 'Published'" [disabled]="saving" (click)="archivePolicy(policy)">{{ saving ? 'Saving…' : 'Archive' }}</button>
                   <button type="button" class="feature-link" *ngIf="policy.status === 'Draft'" (click)="editPolicy(policy)">Edit</button>
                 </div>
               </article>
@@ -301,9 +307,9 @@ interface SupportMetrics {
             <pre class="document-content">{{ selectedPolicy.content }}</pre>
             <div class="feature-actions">
               <button type="button" class="feature-button secondary" (click)="downloadPolicy(selectedPolicy)">Download policy</button>
-              <button type="button" class="feature-button" *ngIf="selectedPolicy.requiresAcceptance" (click)="respondToPolicy(selectedPolicy, 'ACCEPT')">Accept</button>
-              <button type="button" class="feature-button secondary" *ngIf="selectedPolicy.requiresAcceptance" (click)="respondToPolicy(selectedPolicy, 'ACKNOWLEDGE')">Acknowledge</button>
-              <button type="button" class="feature-button danger-button" *ngIf="selectedPolicy.requiresAcceptance" (click)="respondToPolicy(selectedPolicy, 'REJECT')">Reject</button>
+              <button type="button" class="feature-button" *ngIf="selectedPolicy.requiresAcceptance" [disabled]="saving" (click)="respondToPolicy(selectedPolicy, 'ACCEPT')">{{ saving ? 'Saving…' : 'Accept' }}</button>
+              <button type="button" class="feature-button secondary" *ngIf="selectedPolicy.requiresAcceptance" [disabled]="saving" (click)="respondToPolicy(selectedPolicy, 'ACKNOWLEDGE')">Acknowledge</button>
+              <button type="button" class="feature-button danger-button" *ngIf="selectedPolicy.requiresAcceptance" [disabled]="saving" (click)="respondToPolicy(selectedPolicy, 'REJECT')">Reject</button>
             </div>
           </section>
         </div>
@@ -348,9 +354,9 @@ interface SupportMetrics {
                 <small>{{ ticket.priority }} priority · {{ ticket.status }} · Updated {{ ticket.updatedAt | date:'short' }}</small>
               </button>
               <div class="feature-actions" *ngIf="isAdmin">
-                <select [ngModel]="ticket.status" aria-label="Change ticket status" (ngModelChange)="updateTicket(ticket, { status: $event })"><option *ngFor="let value of ticketStatuses">{{ value }}</option></select>
-                <select [ngModel]="ticket.priority" aria-label="Change ticket priority" (ngModelChange)="updateTicket(ticket, { priority: $event })"><option *ngFor="let value of ticketPriorities">{{ value }}</option></select>
-                <select [ngModel]="ticket.assignedAdminId || ''" aria-label="Assign ticket" (ngModelChange)="updateTicket(ticket, { assignedAdminId: $event || null })"><option value="">Unassigned</option><option *ngFor="let admin of admins" [value]="admin._id">{{ admin.name }}</option></select>
+                <select [ngModel]="ticket.status" aria-label="Change ticket status" [disabled]="saving" (ngModelChange)="updateTicket(ticket, { status: $event })"><option *ngFor="let value of ticketStatuses">{{ value }}</option></select>
+                <select [ngModel]="ticket.priority" aria-label="Change ticket priority" [disabled]="saving" (ngModelChange)="updateTicket(ticket, { priority: $event })"><option *ngFor="let value of ticketPriorities">{{ value }}</option></select>
+                <select [ngModel]="ticket.assignedAdminId || ''" aria-label="Assign ticket" [disabled]="saving" (ngModelChange)="updateTicket(ticket, { assignedAdminId: $event || null })"><option value="">Unassigned</option><option *ngFor="let admin of admins" [value]="admin._id">{{ admin.name }}</option></select>
               </div>
               <button type="button" class="feature-link" *ngIf="!isAdmin && ticket.status === 'Open'" (click)="editTicket(ticket)">Edit</button>
             </article>
@@ -364,7 +370,7 @@ interface SupportMetrics {
           <section class="feature-card ticket-thread" *ngIf="selectedTicket">
             <div class="feature-row">
               <div><span class="feature-eyebrow">{{ selectedTicket.ticketNumber }}</span><h3>{{ selectedTicket.subject }}</h3><small>{{ selectedTicket.restaurantName }} · {{ selectedTicket.category }} · {{ selectedTicket.status }}</small></div>
-              <button type="button" class="feature-link" *ngIf="['Closed','Resolved'].includes(selectedTicket.status)" (click)="reopenTicket(selectedTicket)">Reopen</button>
+              <button type="button" class="feature-link" *ngIf="['Closed','Resolved'].includes(selectedTicket.status)" [disabled]="saving" (click)="reopenTicket(selectedTicket)">{{ saving ? 'Reopening…' : 'Reopen' }}</button>
             </div>
             <div class="ticket-description"><strong>Current description</strong><p>{{ selectedTicket.description }}</p></div>
             <article class="thread-message" *ngFor="let message of selectedTicket.messages" [class.internal-message]="message.isInternal">
@@ -479,9 +485,12 @@ interface SupportMetrics {
     .analytics-summary strong { color:#71162f; font-size:18px; }
     .feature-empty { padding:18px 0; color:#77717a; font-size:13px; }
     .pagination-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:14px; color:#716a72; font-size:12px; }
-    .feature-error,.feature-success { margin:0; padding:12px 14px; border-radius:10px; font-size:13px; }
-    .feature-error { background:#fff0f0; color:#9e2438; }
-    .feature-success { background:#ecf8ef; color:#216139; }
+    .feature-toast { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border:1px solid #d5e9db; border-left:4px solid #247a49; border-radius:10px; color:#205c38; background:#f0faf3; font-size:13px; box-shadow:0 8px 24px rgb(34 17 26 / 7%); }
+    .feature-toast.warning { border-color:#eedfb9; border-left-color:#a8731c; color:#76520f; background:#fffaf0; }
+    .feature-toast.error { border-color:#efc5cb; border-left-color:#b4233b; color:#8d1d32; background:#fff5f6; }
+    .feature-toast.info { border-color:#cddfec; border-left-color:#31769d; color:#285d7b; background:#f2f9fd; }
+    .feature-toast .feature-link { flex:0 0 auto; font-size:20px; }
+    .feature-error { color:#9e2438; }
     .portal-notification { display:grid; width:100%; gap:4px; padding:11px 0; border:0; border-top:1px solid #f0edef; background:#fff; color:#4b454b; text-align:left; cursor:pointer; }
     .portal-notification.unread { border-left:3px solid #8a1538; padding-left:10px; }
     .portal-notification span,.portal-notification small { color:#726c73; font-size:12px; }
@@ -503,7 +512,7 @@ interface SupportMetrics {
     }
   `]
 })
-export class PortalFeaturesComponent implements OnChanges {
+export class PortalFeaturesComponent implements OnChanges, OnDestroy {
   private readonly http = inject(HttpClient);
   private readonly api = inject(MARKETPLACE_API_BASE_URL);
   private readonly analytics = inject(AnalyticsService);
@@ -513,8 +522,8 @@ export class PortalFeaturesComponent implements OnChanges {
 
   loading = false;
   saving = false;
-  error = '';
-  success = '';
+  toast: FeatureToast | null = null;
+  private toastTimer: number | null = null;
   notes: AdminNote[] = [];
   noteQuery = '';
   noteCategory = '';
@@ -606,9 +615,11 @@ export class PortalFeaturesComponent implements OnChanges {
     this.load();
   }
 
+  ngOnDestroy(): void {
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+  }
+
   load(): void {
-    this.error = '';
-    this.success = '';
     if (this.section === 'admin-notes' || this.section === 'admin-dashboard-notes') this.loadNotes();
     else if (this.section === 'admin-policies' || this.section === 'restaurant-policies') {
       this.loadPolicies();
@@ -627,10 +638,45 @@ export class PortalFeaturesComponent implements OnChanges {
     return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
   }
 
+  private showToast(type: FeatureToast['type'], message: string): void {
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toast = { type, message };
+    this.toastTimer = window.setTimeout(() => {
+      this.toast = null;
+      this.toastTimer = null;
+      this.changeDetector.markForCheck();
+    }, 6000);
+    this.changeDetector.markForCheck();
+  }
+
+  dismissToast(): void {
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = null;
+    this.toast = null;
+  }
+
   private handleError(error: unknown): void {
-    this.error = error instanceof HttpErrorResponse
-      ? error.error?.error || 'The request could not be completed. Please try again.'
-      : 'The request could not be completed. Please try again.';
+    const status = error instanceof HttpErrorResponse ? error.status : 0;
+    const message = status === 0
+      ? 'Could not reach KABHI. Check your connection and try again.'
+      : status === 400 || status === 422
+        ? 'Some information is missing or invalid. Review the form and try again.'
+        : status === 401
+          ? 'Your session has expired. Sign in again to continue.'
+          : status === 403
+            ? 'You do not have permission to complete this action.'
+            : status === 404
+              ? 'This record is no longer available. Refresh the list and try again.'
+              : status === 409
+                ? 'This record changed elsewhere. Refresh it before trying again.'
+                : status === 413
+                  ? 'The selected files are too large. Choose smaller files and try again.'
+                  : status === 429
+                    ? 'Too many requests. Wait a moment and try again.'
+                    : status >= 500
+                      ? 'KABHI could not complete the request right now. Please try again shortly.'
+                      : 'The request could not be completed. Please try again.';
+    this.showToast('error', message);
     this.changeDetector.markForCheck();
   }
 
@@ -668,7 +714,7 @@ export class PortalFeaturesComponent implements OnChanges {
     this.saving = true;
     request.pipe(finalize(() => this.saving = false)).subscribe({
       next: () => {
-        this.success = this.editingNoteId ? 'Note updated.' : 'Note created.';
+        this.showToast('success', this.editingNoteId ? 'Note updated.' : 'Note created.');
         this.resetNote();
         this.loadNotes();
       },
@@ -689,14 +735,26 @@ export class PortalFeaturesComponent implements OnChanges {
   }
 
   togglePin(note: AdminNote): void {
+    if (this.saving) return;
+    this.saving = true;
     this.http.patch(`${this.api}/admin/notes/${note._id}`, { isPinned: !note.isPinned }, { headers: this.headers() })
-      .subscribe({ next: () => this.loadNotes(), error: (error) => this.handleError(error) });
+      .pipe(finalize(() => this.saving = false))
+      .subscribe({
+        next: () => {
+          this.showToast('success', note.isPinned ? 'Note unpinned.' : 'Note pinned.');
+          this.loadNotes();
+        },
+        error: (error) => this.handleError(error)
+      });
   }
 
   deleteNote(note: AdminNote): void {
+    if (this.saving) return;
     if (!window.confirm(`Delete "${note.title}"? This cannot be undone.`)) return;
-    this.http.delete(`${this.api}/admin/notes/${note._id}`, { headers: this.headers() }).subscribe({
-      next: () => { this.success = 'Note deleted.'; this.loadNotes(); },
+    this.saving = true;
+    this.http.delete(`${this.api}/admin/notes/${note._id}`, { headers: this.headers() })
+      .pipe(finalize(() => this.saving = false)).subscribe({
+      next: () => { this.showToast('success', 'Note deleted.'); this.loadNotes(); },
       error: (error) => this.handleError(error)
     });
   }
@@ -784,7 +842,7 @@ export class PortalFeaturesComponent implements OnChanges {
       this.changeDetector.markForCheck();
     })).subscribe({
       next: (result) => {
-        this.success = 'versionCreated' in result && result.versionCreated ? 'A new draft version was created.' : 'Policy draft saved.';
+        this.showToast('success', 'versionCreated' in result && result.versionCreated ? 'A new draft version was created.' : 'Policy draft saved.');
         this.resetPolicy();
         this.changeDetector.markForCheck();
         this.loadPolicies();
@@ -815,17 +873,27 @@ export class PortalFeaturesComponent implements OnChanges {
   }
 
   publishPolicy(policy: Policy): void {
+    if (this.saving) return;
     if (!window.confirm(`Publish "${policy.title}" version ${policy.version}?`)) return;
-    this.http.post<{ policy: Policy }>(`${this.api}/admin/policies/${policy._id}/publish`, {}, { headers: this.headers() }).subscribe({
-      next: () => { this.success = 'Policy published and restaurant notifications queued.'; this.loadPolicies(); },
+    this.saving = true;
+    this.http.post<{ policy: Policy }>(`${this.api}/admin/policies/${policy._id}/publish`, {}, { headers: this.headers() })
+      .pipe(finalize(() => this.saving = false)).subscribe({
+      next: () => {
+        this.showToast('success', 'Policy published. Restaurant notifications have been queued.');
+        this.loadPolicies();
+        this.loadOperationsAnalytics();
+      },
       error: (error) => this.handleError(error)
     });
   }
 
   archivePolicy(policy: Policy): void {
+    if (this.saving) return;
     if (!window.confirm(`Archive "${policy.title}"?`)) return;
-    this.http.post(`${this.api}/admin/policies/${policy._id}/archive`, {}, { headers: this.headers() }).subscribe({
-      next: () => { this.success = 'Policy archived.'; this.loadPolicies(); },
+    this.saving = true;
+    this.http.post(`${this.api}/admin/policies/${policy._id}/archive`, {}, { headers: this.headers() })
+      .pipe(finalize(() => this.saving = false)).subscribe({
+      next: () => { this.showToast('success', 'Policy archived.'); this.loadPolicies(); },
       error: (error) => this.handleError(error)
     });
   }
@@ -887,11 +955,13 @@ export class PortalFeaturesComponent implements OnChanges {
   }
 
   respondToPolicy(policy: Policy, action: 'ACCEPT' | 'REJECT' | 'ACKNOWLEDGE'): void {
+    if (this.saving) return;
+    this.saving = true;
     this.http.post<{ acceptance: { action: string } }>(
       `${this.api}/restaurant/policies/${policy._id}/acceptance`, { action }, { headers: this.headers() }
-    ).subscribe({
+    ).pipe(finalize(() => this.saving = false)).subscribe({
       next: () => {
-        this.success = `Your response was recorded: ${action.toLowerCase()}.`;
+        this.showToast('success', `Your response was recorded: ${action.toLowerCase()}.`);
         this.analytics.trackEvent('policy_response', { policyId: policy._id, action });
         this.selectedPolicy = null;
         this.changeDetector.markForCheck();
@@ -957,7 +1027,7 @@ export class PortalFeaturesComponent implements OnChanges {
     const input = event.target as HTMLInputElement;
     this.ticketFiles = Array.from(input.files || []);
     if (this.ticketFiles.some((file) => file.size > 5 * 1024 * 1024)) {
-      this.error = 'Each attachment must be 5 MB or smaller.';
+      this.showToast('error', 'Each attachment must be 5 MB or smaller.');
       this.ticketFiles = [];
       input.value = '';
     }
@@ -971,7 +1041,7 @@ export class PortalFeaturesComponent implements OnChanges {
     this.http.post<{ ticket: SupportTicket }>(`${this.api}/restaurant/tickets`, body, { headers: this.headers() })
       .pipe(finalize(() => this.saving = false)).subscribe({
         next: ({ ticket }) => {
-          this.success = `Ticket ${ticket.ticketNumber} was submitted.`;
+          this.showToast('success', `Ticket ${ticket.ticketNumber} was submitted.`);
           this.analytics.trackEvent('support_ticket_created', { category: ticket.category, priority: ticket.priority });
           this.resetTicketDraft();
           this.ticketFiles = [];
@@ -1002,7 +1072,7 @@ export class PortalFeaturesComponent implements OnChanges {
       priority: this.ticketDraft.priority,
       description: this.ticketDraft.description
     }, { headers: this.headers() }).pipe(finalize(() => this.saving = false)).subscribe({
-      next: () => { this.success = 'Ticket updated.'; this.resetTicketDraft(); this.loadTickets(); },
+      next: () => { this.showToast('success', 'Ticket updated.'); this.resetTicketDraft(); this.loadTickets(); },
       error: (error) => this.handleError(error)
     });
   }
@@ -1036,19 +1106,26 @@ export class PortalFeaturesComponent implements OnChanges {
         this.replyText = '';
         this.internalReply = false;
         this.ticketFiles = [];
+        this.showToast('success', 'Reply sent.');
         this.analytics.trackEvent(this.isAdmin ? 'support_ticket_replied_admin' : 'support_ticket_replied_restaurant');
         this.loadTickets();
-        this.openTicket(this.selectedTicket as SupportTicket);
+        const selectedTicket = this.selectedTicket;
+        if (selectedTicket) this.openTicket(selectedTicket);
+        if (this.isAdmin) this.loadSupportMetrics();
       },
       error: (error) => this.handleError(error)
     });
   }
 
   updateTicket(ticket: SupportTicket, update: Record<string, string | null>): void {
-    this.http.patch<{ ticket: SupportTicket }>(`${this.api}/admin/support/tickets/${ticket.id}`, update, { headers: this.headers() }).subscribe({
+    if (this.saving) return;
+    this.saving = true;
+    this.http.patch<{ ticket: SupportTicket }>(`${this.api}/admin/support/tickets/${ticket.id}`, update, { headers: this.headers() })
+      .pipe(finalize(() => this.saving = false)).subscribe({
       next: ({ ticket: updated }) => {
         Object.assign(ticket, updated);
         if (this.selectedTicket?.id === ticket.id) this.selectedTicket = updated;
+        this.showToast('success', 'Ticket updated.');
         if ('status' in update && ['Resolved', 'Closed'].includes(String(update['status']))) {
           this.analytics.trackEvent('support_ticket_resolved', { status: String(update['status']) });
         }
@@ -1060,9 +1137,17 @@ export class PortalFeaturesComponent implements OnChanges {
   }
 
   reopenTicket(ticket: SupportTicket): void {
+    if (this.saving) return;
     const endpoint = this.isAdmin ? '/admin/support/tickets' : '/restaurant/tickets';
-    this.http.post<{ ticket: SupportTicket }>(`${this.api}${endpoint}/${ticket.id}/reopen`, {}, { headers: this.headers() }).subscribe({
-      next: ({ ticket: updated }) => { this.selectedTicket = updated; this.loadTickets(); },
+    this.saving = true;
+    this.http.post<{ ticket: SupportTicket }>(`${this.api}${endpoint}/${ticket.id}/reopen`, {}, { headers: this.headers() })
+      .pipe(finalize(() => this.saving = false)).subscribe({
+      next: ({ ticket: updated }) => {
+        this.selectedTicket = updated;
+        this.showToast('success', 'Ticket reopened.');
+        this.loadTickets();
+        if (this.isAdmin) this.loadSupportMetrics();
+      },
       error: (error) => this.handleError(error)
     });
   }

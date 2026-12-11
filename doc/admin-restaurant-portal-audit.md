@@ -68,3 +68,55 @@ No existing collection is dropped or rewritten. New policy audience fields are a
 - `npm test`: 179 tests passed, including new policy audience and pagination coverage.
 - `npm run build`: Angular browser and server bundles completed successfully. The build reported pre-existing CSS budget warnings in the blog and SEO-page stylesheets.
 - `git diff --check` and JavaScript syntax checks passed.
+
+## UX audit addendum and focused remediation — 2026-12-11
+
+### Scope and evidence
+
+This follow-up inspected the live Angular portal shell and the shared admin/restaurant feature component (`client/src/app/app.component.ts`, `app.component.html`, `styles.css`, and `admin/portal-features.component.ts`). This is a source audit, not a production-browser audit: no authenticated production data, MongoDB query plans, assistive-technology session, or viewport-by-viewport screenshots were available. The project is Express, not NestJS; no API or database changes were made in this pass.
+
+### Findings
+
+- **Save feedback and errors:** the shared notes/policies/support component previously kept success messages as inline text, did not confirm every mutation (for example ticket replies and administrative ticket changes), and displayed `HttpErrorResponse.error.error` directly. This made feedback inconsistent and could expose backend wording.
+- **Refresh and counters:** note and policy writes refreshed their lists; ticket replies/status changes refreshed ticket rows, and admin status changes refreshed support metrics. Ticket reopen did not refresh admin metrics, and policy publication did not refresh policy activity analytics.
+- **Existing patterns:** ticket lists already have server-side search, status/priority/category filters, page size 10/25/50/100, total counts, and previous/next controls. Notes and policies have search/filter controls but no page controls. The app already has dashboard KPI cards and success notices for many restaurant/admin mutations; their presence does not establish consistent loading, error, or refresh behavior across every screen.
+- **Unbounded lists / exports:** the earlier backend audit found menu lists unpaginated and policy/note listings not consistently paginated. Existing order export is limited to recent dashboard data and CSV; restaurant policy download remains plain text. These were not changed.
+- **Responsive/accessibility:** the shared feature has single-column layouts at narrower breakpoints and basic live regions, but no verified 320–412px/landscape coverage, keyboard/dialog audit, skeleton loading, or comprehensive table/bulk-action audit was performed.
+- **Dashboard redesign / system-wide design:** current KPI and workspace structures exist, but this pass did not redesign the entire admin or restaurant dashboard, add a global notification center, saved filters, bulk actions, or a cross-application component library.
+
+### Changes made in this follow-up
+
+- Added a dismissible, auto-expiring, accessible toast for the shared admin/restaurant notes, policies, and support screens, with success/error/warning/info presentation styles.
+- Replaced raw API error display with user-facing messages based on HTTP status; backend response bodies are no longer rendered in these feature flows.
+- Added success confirmation and disabled/busy states to note pin/delete, policy publish/archive/acceptance, and ticket reply/status/reopen flows, as well as existing create/edit forms.
+- Kept successful lists refreshed; policy publication now refreshes activity analytics, and ticket reopen/reply refreshes admin ticket metrics.
+- No routes, roles, APIs, or stored data were changed.
+
+### Deliverable status against requested areas
+
+1. **UX audit report:** this addendum records verified issues and limitations; the prior audit above remains the backend-focused evidence.
+2. **Root causes:** inconsistent feedback state, raw API error propagation, incomplete mutation feedback, and missed metric refreshes in the inspected feature component.
+3. **Pages improved:** shared Admin Notes, Policies, and Support Center; Restaurant Policies and Support Center.
+4. **Search:** already present for notes, policies, and tickets in the inspected feature component; not added to every portal listing.
+5. **Filters:** already present for note category, policy status/category, and ticket status/priority/category in the inspected feature component.
+6. **Pagination:** ticket listing only in the inspected feature component; other large listings remain an outstanding concern.
+7. **Save flow:** busy/disabled states and confirmation for inspected create/edit/update actions; no manual full-page reload is introduced.
+8. **Toasts:** added to inspected feature flows only; a system-wide notification service is not yet implemented.
+9. **Responsive:** existing breakpoints retained; requested viewport matrix not measured.
+10. **Dashboard:** existing KPIs documented; complete visual redesign remains outstanding.
+11. **PDF:** not implemented; policy download remains text.
+12. **Performance:** previous backend ticket-query batching and pagination work is recorded above; menu pagination, broad request deduplication/caching, and cross-portal performance measurement remain outstanding.
+
+This follow-up intentionally delivers the verified save-confidence fixes without suggesting the remaining multi-phase modernization is complete.
+
+## Dashboard order reporting follow-up — 2026-12-11
+
+- Added role-protected `GET /api/admin/reports/orders` and `GET /api/restaurant/reports/orders` endpoints. Restaurant reports derive their scope from the authenticated restaurant account, not a client-supplied restaurant ID.
+- Reports aggregate persisted orders and billing transactions in `Asia/Qatar` time and support daily rows for a selected month, monthly rows for a selected year, or yearly rows over available history. Output includes total/completed/cancelled-or-rejected orders, order value, and settled revenue. Daily/monthly periods include zero-activity buckets; no existing data is rewritten.
+- Added responsive report charts, summary cards, tabular detail, and CSV export to both admin and restaurant dashboards. The restaurant analytics page uses the same historical report rather than inferring totals from its latest-100 order/billing responses.
+- Replaced the restaurant dashboard’s “today/7 days” estimates from its capped billing list with selected-report order and settled-revenue totals.
+- Added order and billing date indexes to support the new aggregation filters, plus tests for Qatar date boundaries, range validation, restaurant scoping, aggregation, and totals.
+- Tightened metric-card minimum widths/wrapping and changed restaurant overview cards to a two-column tablet layout to prevent narrow dashboard widgets and long counts from overflowing.
+- Removed a duplicate admin restaurant-list request during dashboard refresh.
+
+Validation: `npm test` passed (191 tests), `npm test --prefix client` passed (3 tests), Angular production build passed, and JavaScript syntax/`git diff --check` passed. The build still reports the existing blog and SEO stylesheet budget warnings.

@@ -39,6 +39,26 @@ interface User {
   preferredLanguage?: string;
 }
 
+type OrderReportPeriod = 'day' | 'month' | 'year';
+
+interface OrderReportRow {
+  bucket: string;
+  orderCount: number;
+  completedOrders: number;
+  cancelledOrRejectedOrders: number;
+  orderValue: number;
+  settledRevenue: number;
+}
+
+interface OrderSummaryReport {
+  period: OrderReportPeriod;
+  year: number;
+  month: number | null;
+  currency: string;
+  rows: OrderReportRow[];
+  totals: Omit<OrderReportRow, 'bucket'>;
+}
+
 interface WhatsAppSetup {
   phoneNumberId: string | null;
   phoneNumber: string | null;
@@ -963,6 +983,24 @@ export class AppComponent implements OnInit, OnDestroy {
   adminMenu: MenuItem[] = [];
   allOrders: Order[] = [];
   metrics: { [key: string]: number } = {};
+  readonly reportMonths = Array.from({ length: 12 }, (_, index) => ({
+    value: index + 1,
+    label: new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'Asia/Qatar' }).format(new Date(Date.UTC(2020, index, 1)))
+  }));
+  adminOrderReportPeriod: OrderReportPeriod = 'month';
+  adminOrderReportYear = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Qatar' }).format(new Date()));
+  adminOrderReportMonth = Number(new Intl.DateTimeFormat('en', { month: 'numeric', timeZone: 'Asia/Qatar' }).format(new Date()));
+  adminOrderReport: OrderSummaryReport | null = null;
+  adminOrderReportLoading = false;
+  adminOrderReportError = '';
+  restaurantOrderReportPeriod: OrderReportPeriod = 'month';
+  restaurantOrderReportYear = Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Qatar' }).format(new Date()));
+  restaurantOrderReportMonth = Number(new Intl.DateTimeFormat('en', { month: 'numeric', timeZone: 'Asia/Qatar' }).format(new Date()));
+  restaurantOrderReport: OrderSummaryReport | null = null;
+  restaurantOrderReportLoading = false;
+  restaurantOrderReportError = '';
+  private adminOrderReportRequest = 0;
+  private restaurantOrderReportRequest = 0;
   messageLogs: { template: string; status: string; recipient: string }[] = [];
   auditLogs: { action: string; entity: string; createdAt: string }[] = [];
   billingTransactions: BillingRecord[] = [];
@@ -1300,15 +1338,6 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.restaurantOrders.filter((order) => order.status === status).length;
   }
 
-  get restaurantRevenueToday(): number {
-    const todayKey = this.qatarDateKey(new Date());
-    return this.restaurantBilling.reduce((total, transaction) => {
-      const createdAt = new Date(transaction.createdAt);
-      const dateKey = Number.isFinite(createdAt.getTime()) ? this.qatarDateKey(createdAt) : '';
-      return dateKey === todayKey ? total + transaction.grossAmount : total;
-    }, 0);
-  }
-
   private qatarDateKey(date: Date): string {
     const parts = new Intl.DateTimeFormat('en', {
       timeZone: 'Asia/Qatar',
@@ -1320,12 +1349,118 @@ export class AppComponent implements OnInit, OnDestroy {
     return `${part('year')}-${part('month')}-${part('day')}`;
   }
 
-  get restaurantRevenueThisWeek(): number {
-    const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    return this.restaurantBilling.reduce((total, transaction) => {
-      const createdAt = Date.parse(transaction.createdAt);
-      return Number.isFinite(createdAt) && createdAt >= weekStart ? total + transaction.grossAmount : total;
-    }, 0);
+  loadAdminOrderReport(): void {
+    if (!this.isAdminUser) return;
+    const requestId = ++this.adminOrderReportRequest;
+    const params = this.orderReportParams(this.adminOrderReportPeriod, this.adminOrderReportYear, this.adminOrderReportMonth);
+    this.adminOrderReportLoading = true;
+    this.adminOrderReportError = '';
+    this.http.get<OrderSummaryReport>(`${this.api}/admin/reports/orders?${params}`, { headers: this.headers() }).subscribe({
+      next: (report) => {
+        if (requestId !== this.adminOrderReportRequest) return;
+        this.adminOrderReport = report;
+        this.adminOrderReportLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        if (requestId !== this.adminOrderReportRequest) return;
+        this.adminOrderReportError = 'Order report could not be loaded. Please try again.';
+        this.adminOrderReportLoading = false;
+        this.changeDetector.markForCheck();
+      }
+    });
+  }
+
+  loadRestaurantOrderReport(): void {
+    if (!this.isRestaurantUser) return;
+    const requestId = ++this.restaurantOrderReportRequest;
+    const params = this.orderReportParams(this.restaurantOrderReportPeriod, this.restaurantOrderReportYear, this.restaurantOrderReportMonth);
+    this.restaurantOrderReportLoading = true;
+    this.restaurantOrderReportError = '';
+    this.http.get<OrderSummaryReport>(`${this.api}/restaurant/reports/orders?${params}`, { headers: this.headers() }).subscribe({
+      next: (report) => {
+        if (requestId !== this.restaurantOrderReportRequest) return;
+        this.restaurantOrderReport = report;
+        this.restaurantOrderReportLoading = false;
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        if (requestId !== this.restaurantOrderReportRequest) return;
+        this.restaurantOrderReportError = 'Order report could not be loaded. Please try again.';
+        this.restaurantOrderReportLoading = false;
+        this.changeDetector.markForCheck();
+      }
+    });
+  }
+
+  private orderReportParams(period: OrderReportPeriod, year: number, month: number): URLSearchParams {
+    const params = new URLSearchParams({ period });
+    if (period !== 'year') params.set('year', String(year));
+    if (period === 'day') params.set('month', String(month));
+    return params;
+  }
+
+  orderReportPeriodLabel(period: OrderReportPeriod): string {
+    return period === 'day' ? 'Daily' : period === 'month' ? 'Monthly' : 'Yearly';
+  }
+
+  get currentOrderReportYear(): number {
+    return Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Qatar' }).format(new Date()));
+  }
+
+  setOrderReportPeriod(admin: boolean, period: OrderReportPeriod): void {
+    if (admin) this.adminOrderReportPeriod = period;
+    else this.restaurantOrderReportPeriod = period;
+  }
+
+  setOrderReportYear(admin: boolean, year: number): void {
+    if (admin) this.adminOrderReportYear = Number(year);
+    else this.restaurantOrderReportYear = Number(year);
+  }
+
+  setOrderReportMonth(admin: boolean, month: number): void {
+    if (admin) this.adminOrderReportMonth = Number(month);
+    else this.restaurantOrderReportMonth = Number(month);
+  }
+
+  refreshOrderReport(admin: boolean): void {
+    if (admin) this.loadAdminOrderReport();
+    else this.loadRestaurantOrderReport();
+  }
+
+  orderReportBucketLabel(bucket: string, period: OrderReportPeriod): string {
+    if (period === 'day') return bucket.slice(-2);
+    if (period === 'year') return bucket;
+    const month = Number(bucket.slice(5, 7));
+    return this.reportMonths[month - 1]?.label.slice(0, 3) || bucket;
+  }
+
+  orderReportBarHeight(report: OrderSummaryReport, row: OrderReportRow, metric: 'orders' | 'revenue'): number {
+    const values = report.rows.map((entry) => metric === 'orders' ? entry.orderCount : entry.settledRevenue);
+    const maximum = Math.max(0, ...values);
+    const value = metric === 'orders' ? row.orderCount : row.settledRevenue;
+    return maximum && value ? Math.max(4, Math.round((value / maximum) * 100)) : 0;
+  }
+
+  downloadOrderSummaryReport(report: OrderSummaryReport, fileName: string): void {
+    const rows: (string | number)[][] = [
+      ['Period', 'Orders', 'Completed', 'Cancelled or rejected', 'Order value', 'Settled revenue', 'Currency'],
+      ...report.rows.map((row) => [
+        row.bucket,
+        row.orderCount,
+        row.completedOrders,
+        row.cancelledOrRejectedOrders,
+        row.orderValue,
+        row.settledRevenue,
+        report.currency
+      ])
+    ];
+    const csv = rows.map((row) => row.map((value) => {
+      const text = String(value ?? '');
+      const safeText = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safeText.replace(/"/g, '""')}"`;
+    }).join(',')).join('\r\n');
+    this.downloadFile(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), fileName, 'text/csv');
   }
 
   menuDraftPriceLabel(draft: MenuUploadDraft): string {
@@ -1972,7 +2107,8 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   scrollToPartnerForm(): void {
-    document.getElementById('partner-registration-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    (document.getElementById('partner-registration-form-fields') || document.getElementById('partner-registration-form'))
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   returnFromLegal(): void {
@@ -2361,6 +2497,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if ((section === 'restaurants' || section === 'ai-menu-studio') && !this.adminRestaurants.length) this.loadAdminRestaurants();
     if (section === 'ai-center') this.loadAiUsage();
     if (section === 'analytics') this.loadPlatformAnalytics();
+    if (section === 'dashboard') this.loadAdminOrderReport();
     this.changeDetector.markForCheck();
   }
 
@@ -2402,6 +2539,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.mobilePortalNavOpen = false;
     window.history.pushState(null, '', section === 'dashboard' ? '/partner/dashboard' : `/partner/${section}`);
     if (section === 'ai-center') this.loadAiUsage();
+    if (section === 'dashboard' || section === 'analytics') this.loadRestaurantOrderReport();
     this.changeDetector.markForCheck();
   }
 
@@ -2444,6 +2582,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.view = 'partnerRegistration';
     this.error = '';
     window.history.pushState(null, '', '/partner/register');
+    window.scrollTo({ top: 0, behavior: 'auto' });
     this.analytics.trackPageView('/partner/register');
     const registrationId = sessionStorage.getItem(`${this.partnerAccessPrefix}last-id`) || '';
     if (registrationId) {
@@ -2685,6 +2824,7 @@ export class AppComponent implements OnInit, OnDestroy {
     };
     if (route === '/partner/register') {
       this.view = 'partnerRegistration';
+      window.scrollTo({ top: 0, behavior: 'auto' });
       return;
     }
     if (route === '/activate-restaurant') {
@@ -5522,6 +5662,7 @@ export class AppComponent implements OnInit, OnDestroy {
   loadRestaurantPortal(): void {
     this.view = 'restaurantPortal';
     if (this.restaurantWorkspaceSection === 'ai-center') this.loadAiUsage();
+    if (this.restaurantWorkspaceSection === 'dashboard' || this.restaurantWorkspaceSection === 'analytics') this.loadRestaurantOrderReport();
     this.http.get<{ restaurant: Restaurant }>(`${this.api}/restaurant/me`, { headers: this.headers() }).subscribe({
       next: ({ restaurant }) => {
         this.selectedRestaurant = restaurant;
@@ -6721,6 +6862,7 @@ export class AppComponent implements OnInit, OnDestroy {
   loadAdmin(): void {
     this.view = 'adminPortal';
     if (this.adminWorkspaceSection === 'ai-center') this.loadAiUsage();
+    if (this.adminWorkspaceSection === 'dashboard') this.loadAdminOrderReport();
     this.loadAdminBanners();
     this.loadAdminPartnerRegistrations();
     this.loadAdminBrandLogo();
@@ -6759,7 +6901,6 @@ export class AppComponent implements OnInit, OnDestroy {
       next: ({ customers }) => (this.customers = customers),
       error: (error) => this.showError(error)
     });
-    this.loadAdminRestaurants();
     this.http.get<{ promotions: Promotion[]; advertisements: Advertisement[] }>(`${this.api}/admin/marketing`, { headers: this.headers() }).subscribe({
       next: (data) => {
         this.promotions = data.promotions;

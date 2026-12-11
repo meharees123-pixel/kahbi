@@ -94,6 +94,7 @@ const {
 const { normalizeBannerPayload } = require("./banner-validation");
 const { publishOrderStatusEvent, subscribeToOrderStatus } = require("./order-status-events");
 const { createRestaurantOrderOutboxEntry, notificationService } = require("./notifications");
+const { aggregateOrderReport, buildOrderReportOptions, OrderReportValidationError } = require("./order-reporting");
 const {
   whatsappConfiguration,
   requireWhatsAppEnabled,
@@ -796,6 +797,33 @@ function issueToken(user, authMethod = "password") {
 
 function roundMoney(amount) {
   return Math.round((amount + Number.EPSILON) * 100) / 100;
+}
+
+async function respondWithOrderReport(req, res, restaurantId = null) {
+  let options;
+  try {
+    options = buildOrderReportOptions(req.query);
+  } catch (error) {
+    if (error instanceof OrderReportValidationError) {
+      return res.status(400).json({ error: error.message });
+    }
+    throw error;
+  }
+
+  const { rows, totals } = await aggregateOrderReport({
+    OrderModel: Order,
+    BillingTransactionModel: BillingTransaction,
+    options,
+    restaurantId
+  });
+  return res.json({
+    period: options.period,
+    year: options.year,
+    month: options.period === "day" ? options.month : null,
+    currency,
+    rows,
+    totals
+  });
 }
 
 function effectiveMenuPrice(item) {
@@ -4484,6 +4512,11 @@ app.get("/api/restaurant/billing", auth(), roles(...restaurantRoles), asyncRoute
   res.json({ transactions });
 }));
 
+app.get("/api/restaurant/reports/orders", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  return respondWithOrderReport(req, res, restaurant._id);
+}));
+
 app.patch("/api/restaurant/orders/:id/status", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
   const restaurant = await restaurantForUser(req.user);
   const order = await Order.findOne({ _id: req.params.id, restaurantId: restaurant._id });
@@ -5127,6 +5160,10 @@ app.get("/api/admin/summary", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(
     whatsappFailures
   };
   res.json({ metrics, orders, pendingReview, recentAudit, currency });
+}));
+
+app.get("/api/admin/reports/orders", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  return respondWithOrderReport(req, res);
 }));
 
 app.get("/api/admin/restaurants", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {

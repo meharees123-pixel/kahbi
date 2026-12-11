@@ -88,6 +88,7 @@ export class KabhiBrandComponent {
         <a routerLink="/search" [queryParams]="{ search: 'Current offers' }" (click)="closeMenu()">Offers</a>
         <a routerLink="/chat" (click)="closeMenu()">AI Search</a>
         <a routerLink="/for-restaurants" (click)="closeMenu()">Partner With KABHI</a>
+        <a routerLink="/partner/register" (click)="closeMenu()">Register a restaurant</a>
         <a routerLink="/blog" (click)="closeMenu()">Blog</a>
         <a routerLink="/marketplace-chat" (click)="closeMenu()">Support</a>
         @if (signedIn) {

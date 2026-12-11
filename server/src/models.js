@@ -211,6 +211,8 @@ const OrderSchema = new Schema(
 );
 OrderSchema.index({ customerId: 1, createdAt: -1 });
 OrderSchema.index({ restaurantId: 1, status: 1, createdAt: -1 });
+OrderSchema.index({ createdAt: 1 }, { name: "order_created_at_report" });
+OrderSchema.index({ restaurantId: 1, createdAt: 1 }, { name: "order_restaurant_created_at_report" });
 OrderSchema.index({ "notificationOutbox.processedAt": 1, createdAt: 1 });
 
 const NotificationSchema = new Schema({
@@ -243,6 +245,8 @@ const BillingTransactionSchema = new Schema({
   currency: { type: String, default: "QAR" },
   status: { type: String, default: "RECORDED" }
 }, { timestamps: true });
+BillingTransactionSchema.index({ createdAt: 1 }, { name: "billing_created_at_report" });
+BillingTransactionSchema.index({ restaurantId: 1, createdAt: 1 }, { name: "billing_restaurant_created_at_report" });
 
 const PromotionSchema = new Schema({
   code: { type: String, required: true, unique: true, uppercase: true },
