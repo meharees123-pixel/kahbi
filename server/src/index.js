@@ -11,11 +11,13 @@ const { emailNotifications } = require("./email-notifications");
 const { initializeOrderStatusEvents } = require("./order-status-events");
 const { notificationService } = require("./notifications");
 const { assertCustomerOtpConfiguration } = require("./customer-auth");
+const { assertJwtSecretConfiguration } = require("./jwt-config");
 
 const port = Number(process.env.PORT || 3000);
 const mongoUri = process.env.MONGODB_URI;
 
 async function start() {
+  assertJwtSecretConfiguration();
   assertCustomerOtpConfiguration();
   if (!mongoUri) throw new Error("MONGODB_URI must be set to the MongoDB connection string.");
   await mongoose.connect(mongoUri);

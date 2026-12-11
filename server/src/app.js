@@ -119,7 +119,7 @@ const searchRestaurantsTool = createRestaurantSearchTool({
   RestaurantModel: Restaurant,
   MenuItemModel: MenuItem
 });
-const secret = process.env.JWT_SECRET || "local-development-secret-change-before-deploy";
+const secret = process.env.JWT_SECRET;
 const TEMPORARY_OTP_BYPASS_CODE = "143286";
 const currency = process.env.CURRENCY || "QAR";
 const apiOrigin = process.env.CLIENT_ORIGIN || "http://localhost:4200";
