@@ -10,21 +10,61 @@ function createAuditWriter({
   emailNotificationService = emailNotifications,
   getRequestContext = currentRequestContext
 } = {}) {
-  return async function writeAudit({ user, action, entity, entityId, details = {} }) {
+  const writeAudit = async function writeAudit({ user, action, entity, entityId, details = {}, oldData = null, newData = null, status, severity, metadata = {} }) {
+    const context = getRequestContext();
+    const failed = /FAILED|DENIED|REJECTED|ERROR/.test(String(action || ""));
     const audit = await AuditLogModel.create({
       userId: user ? user._id : null,
       role: user ? user.role : "SYSTEM",
+      userRole: user ? user.role : "SYSTEM",
+      userName: user?.name || "",
+      userEmail: user?.email || "",
       action,
+      actionType: action,
+      module: entity || "system",
+      description: details.description || action,
       entity,
       entityId: String(entityId || ""),
-      details
+      details,
+      oldData: oldData === null ? details.oldData || null : oldData,
+      newData: newData === null ? details.newData || null : newData,
+      requestMethod: context.requestMethod || "",
+      requestUrl: context.requestUrl || "",
+      ipAddress: context.ipAddress || "",
+      userAgent: context.userAgent || "",
+      deviceType: context.deviceType || "UNKNOWN",
+      restaurantId: context.restaurantId || details.restaurantId || null,
+      orderId: details.orderId || (entity === "Order" ? entityId : null),
+      ticketId: details.ticketId || (entity === "SupportTicket" ? entityId : null),
+      policyId: details.policyId || (entity === "Policy" ? entityId : null),
+      status: status || (failed ? "FAILED" : "SUCCESS"),
+      severity: severity || (failed ? "WARNING" : "INFO"),
+      metadata
     });
-    await emailNotificationService.enqueueAuditNotification({ audit, user, context: getRequestContext() });
+    await emailNotificationService.enqueueAuditNotification({ audit, user, context });
     return audit;
   };
+  return writeAudit;
 }
 
 const writeAudit = createAuditWriter();
+
+function createAuditService(write = writeAudit) {
+  return {
+    writeAudit: write,
+    logCreate: (entry) => write({ ...entry, action: entry.action || `${String(entry.entity).toUpperCase()}_CREATED` }),
+    logUpdate: (entry) => write({ ...entry, action: entry.action || `${String(entry.entity).toUpperCase()}_UPDATED` }),
+    logDelete: (entry) => write({ ...entry, action: entry.action || `${String(entry.entity).toUpperCase()}_DELETED` }),
+    logView: (entry) => write({ ...entry, action: entry.action || `${String(entry.entity).toUpperCase()}_VIEWED` }),
+    logExport: (entry) => write({ ...entry, action: entry.action || `${String(entry.entity).toUpperCase()}_EXPORTED` }),
+    logLogin: (entry) => write({ ...entry, action: entry.action || "LOGIN" }),
+    logLogout: (entry) => write({ ...entry, action: entry.action || "LOGOUT" }),
+    logAccessDenied: (entry) => write({ ...entry, action: entry.action || "ACCESS_DENIED" }),
+    logFailedAction: (entry) => write({ ...entry, action: entry.action || "ACTION_FAILED", status: "FAILED" })
+  };
+}
+
+const auditService = createAuditService();
 
 async function logNotification(order, template, recipient) {
   await MessageLog.create({
@@ -102,7 +142,15 @@ async function changeOrderStatus(order, nextStatus, user, reason = "") {
       details: { commissionRate: updatedOrder.commissionRate, commissionAmount: updatedOrder.commissionAmount, currency: updatedOrder.currency }
     });
   }
-  await writeAudit({ user, action: "ORDER_STATUS_CHANGED", entity: "Order", entityId: updatedOrder._id, details: { previousStatus, nextStatus, reason } });
+  await writeAudit({
+    user,
+    action: "ORDER_STATUS_CHANGED",
+    entity: "Order",
+    entityId: updatedOrder._id,
+    details: { previousStatus, nextStatus, reason },
+    oldData: typeof order.toObject === "function" ? order.toObject() : order,
+    newData: typeof updatedOrder.toObject === "function" ? updatedOrder.toObject() : updatedOrder
+  });
   await logNotification(updatedOrder, `ORDER_${nextStatus}`, updatedOrder.guest.phone || "");
   publishOrderStatusEvent(updatedOrder, previousStatus);
   return updatedOrder;
@@ -120,6 +168,8 @@ async function expirePendingOrders() {
 
 module.exports = {
   createAuditWriter,
+  createAuditService,
+  auditService,
   writeAudit,
   logNotification,
   changeOrderStatus,

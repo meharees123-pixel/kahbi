@@ -12,9 +12,16 @@ const { initializeOrderStatusEvents } = require("./order-status-events");
 const { notificationService } = require("./notifications");
 const { assertCustomerOtpConfiguration } = require("./customer-auth");
 const { assertJwtSecretConfiguration } = require("./jwt-config");
+const { ErrorLog } = require("./models");
+const { recordBackgroundError } = require("./history-logging");
 
 const port = Number(process.env.PORT || 3000);
 const mongoUri = process.env.MONGODB_URI;
+
+function reportBackgroundFailure(error, module) {
+  recordBackgroundError(ErrorLog, error, { module });
+  console.error(`${module} failed:`, error.message || error.name || "Error");
+}
 
 async function start() {
   assertJwtSecretConfiguration();
@@ -24,25 +31,26 @@ async function start() {
   await initializeOrderStatusEvents({ required: process.env.NODE_ENV === "production" });
   app.listen(port, () => console.log(`KABHI API listening on ${port}`));
   emailNotifications.processPending().catch((error) => {
-    console.error("Email notification processing failed:", error.name, error.code || "");
+    reportBackgroundFailure(error, "Email notification processing");
   });
   emailNotifications.startWorker();
   notificationService.processPendingNotifications().catch((error) => {
-    console.error("In-app notification outbox processing failed:", error.message);
+    reportBackgroundFailure(error, "In-app notification outbox");
   });
   const notificationTimer = setInterval(() => {
     notificationService.processPendingNotifications().catch((error) => {
-      console.error("In-app notification outbox processing failed:", error.message);
+      reportBackgroundFailure(error, "In-app notification outbox");
     });
   }, 5 * 1000);
   notificationTimer.unref();
   const timer = setInterval(() => {
-    expirePendingOrders().catch((error) => console.error("Order timeout processing failed:", error.message));
+    expirePendingOrders().catch((error) => reportBackgroundFailure(error, "Order timeout processing"));
   }, 60 * 1000);
   timer.unref();
 }
 
 start().catch((error) => {
+  recordBackgroundError(ErrorLog, error, { module: "API startup" });
   console.error("Unable to start KABHI API:", error.message);
   process.exit(1);
 });

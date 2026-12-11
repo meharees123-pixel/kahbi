@@ -319,13 +319,150 @@ const FeedbackSchema = new Schema({
 }, { timestamps: true });
 
 const AuditSchema = new Schema({
+  timestamp: { type: Date, default: Date.now },
   userId: { type: Schema.Types.ObjectId, ref: "User", default: null },
   role: { type: String, default: "SYSTEM" },
+  userRole: { type: String, default: "SYSTEM" },
+  userName: { type: String, default: "" },
+  userEmail: { type: String, default: "" },
   action: { type: String, required: true },
+  actionType: { type: String, default: "" },
+  module: { type: String, default: "" },
+  description: { type: String, default: "" },
   entity: { type: String, required: true },
   entityId: { type: String, default: "" },
-  details: { type: Schema.Types.Mixed, default: {} }
+  details: { type: Schema.Types.Mixed, default: {} },
+  oldData: { type: Schema.Types.Mixed, default: null },
+  newData: { type: Schema.Types.Mixed, default: null },
+  requestMethod: { type: String, default: "" },
+  requestUrl: { type: String, default: "" },
+  ipAddress: { type: String, default: "" },
+  userAgent: { type: String, default: "" },
+  deviceType: { type: String, default: "UNKNOWN" },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },
+  ticketId: { type: Schema.Types.ObjectId, ref: "SupportTicket", default: null },
+  policyId: { type: Schema.Types.ObjectId, ref: "Policy", default: null },
+  status: { type: String, default: "SUCCESS" },
+  severity: { type: String, default: "INFO" },
+  metadata: { type: Schema.Types.Mixed, default: {} }
 }, { timestamps: true });
+AuditSchema.index({ createdAt: -1 });
+AuditSchema.index({ userId: 1, createdAt: -1 }, { name: "audit_user_created" });
+AuditSchema.index({ module: 1, actionType: 1, createdAt: -1 });
+AuditSchema.index({ timestamp: 1 }, {
+  name: "audit_timestamp_retention",
+  expireAfterSeconds: retentionSeconds("AUDIT_LOG_RETENTION_DAYS", 365)
+});
+
+function retentionSeconds(variable, defaultDays) {
+  const days = Number(process.env[variable] || defaultDays);
+  return Math.max(1, Number.isFinite(days) ? days : defaultDays) * 24 * 60 * 60;
+}
+
+function createHistorySchema(fields, retentionVariable, defaultRetentionDays, indexes = [], retentionIndexName) {
+  const schema = new Schema(fields, { timestamps: true, versionKey: false });
+  schema.index({ createdAt: 1 }, {
+    ...(retentionIndexName ? { name: retentionIndexName } : {}),
+    expireAfterSeconds: retentionSeconds(retentionVariable, defaultRetentionDays)
+  });
+  for (const index of indexes) schema.index(index.key, index.options || {});
+  return schema;
+}
+
+const ErrorLogSchema = createHistorySchema({
+  timestamp: { type: Date, default: Date.now, index: true },
+  errorMessage: { type: String, required: true, maxlength: 2000 },
+  errorStack: { type: String, default: "", maxlength: 12000 },
+  module: { type: String, default: "api", maxlength: 80 },
+  endpoint: { type: String, default: "", maxlength: 300 },
+  userId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  requestBody: { type: Schema.Types.Mixed, default: {} },
+  queryParams: { type: Schema.Types.Mixed, default: {} },
+  headers: { type: Schema.Types.Mixed, default: {} },
+  severity: { type: String, default: "ERROR", enum: ["INFO", "WARNING", "ERROR", "CRITICAL"] },
+  statusCode: { type: Number, default: 500, min: 100, max: 599 },
+  fixed: { type: Boolean, default: false }
+}, "ERROR_LOG_RETENTION_DAYS", 180, [
+  { key: { statusCode: 1, createdAt: -1 }, options: { name: "error_status_created" } },
+  { key: { module: 1, createdAt: -1 } }
+], "error_created_retention");
+
+const EmailHistorySchema = createHistorySchema({
+  timestamp: { type: Date, default: Date.now, index: true },
+  eventKey: { type: String, default: "", maxlength: 300, index: true },
+  recipient: { type: String, required: true, maxlength: 320 },
+  cc: { type: [String], default: [] },
+  bcc: { type: [String], default: [] },
+  subject: { type: String, default: "", maxlength: 998 },
+  templateName: { type: String, default: "", maxlength: 120 },
+  emailBody: { type: String, default: "", maxlength: 200000 },
+  triggeredBy: { type: String, default: "SYSTEM", maxlength: 120 },
+  module: { type: String, default: "email", maxlength: 80 },
+  status: { type: String, required: true, enum: ["QUEUED", "SENT", "FAILED"] },
+  smtpResponse: { type: String, default: "", maxlength: 1000 },
+  errorMessage: { type: String, default: "", maxlength: 1000 }
+}, "EMAIL_HISTORY_RETENTION_DAYS", 365, [
+  { key: { recipient: 1, createdAt: -1 }, options: { name: "email_recipient_created" } },
+  { key: { status: 1, createdAt: -1 }, options: { name: "email_status_created" } },
+  { key: { subject: "text", recipient: "text" } }
+], "email_created_retention");
+
+const AIChatHistorySchema = createHistorySchema({
+  timestamp: { type: Date, default: Date.now, index: true },
+  userId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  feature: { type: String, default: "", maxlength: 80 },
+  userQuestion: { type: String, default: "", maxlength: 2000 },
+  aiResponse: { type: String, default: "", maxlength: 5000 },
+  intent: { type: String, default: "", maxlength: 120 },
+  confidence: { type: Number, default: null, min: 0, max: 1 },
+  responseTime: { type: Number, default: 0, min: 0 },
+  matchingRestaurant: { type: String, default: "", maxlength: 200 },
+  matchingMenuItem: { type: String, default: "", maxlength: 200 },
+  resultCount: { type: Number, default: 0, min: 0 },
+  success: { type: Boolean, default: false },
+  feedback: { type: String, default: "", maxlength: 500 },
+  tokensUsed: { type: Number, default: 0, min: 0 }
+}, "AI_CHAT_HISTORY_RETENTION_DAYS", 180, [
+  { key: { feature: 1, timestamp: -1 }, options: { name: "ai_history_feature_timestamp" } },
+  { key: { success: 1, timestamp: -1 } },
+  { key: { userId: 1, timestamp: -1 } }
+], "ai_history_timestamp_retention");
+
+const SecurityLogSchema = createHistorySchema({
+  timestamp: { type: Date, default: Date.now, index: true },
+  eventType: { type: String, required: true, maxlength: 100 },
+  userId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  userRole: { type: String, default: "GUEST", maxlength: 60 },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  endpoint: { type: String, default: "", maxlength: 300 },
+  ipAddress: { type: String, default: "", maxlength: 100 },
+  userAgent: { type: String, default: "", maxlength: 500 },
+  statusCode: { type: Number, default: 0 },
+  details: { type: Schema.Types.Mixed, default: {} }
+}, "SECURITY_LOG_RETENTION_DAYS", 365, [
+  { key: { eventType: 1, timestamp: -1 }, options: { name: "security_event_timestamp" } },
+  { key: { userId: 1, timestamp: -1 } }
+], "security_created_retention");
+
+const UserActivitySchema = createHistorySchema({
+  timestamp: { type: Date, default: Date.now, index: true },
+  userId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  userRole: { type: String, default: "GUEST", maxlength: 60 },
+  userName: { type: String, default: "", maxlength: 120 },
+  action: { type: String, required: true, maxlength: 120 },
+  module: { type: String, default: "", maxlength: 80 },
+  details: { type: Schema.Types.Mixed, default: {} },
+  status: { type: String, default: "SUCCESS", maxlength: 30 },
+  requestMethod: { type: String, default: "", maxlength: 10 },
+  requestUrl: { type: String, default: "", maxlength: 300 },
+  ipAddress: { type: String, default: "", maxlength: 100 }
+}, "USER_ACTIVITY_RETENTION_DAYS", 365, [
+  { key: { userId: 1, timestamp: -1 }, options: { name: "activity_user_timestamp" } },
+  { key: { module: 1, timestamp: -1 } }
+], "activity_created_retention");
 
 const AiUsageLogSchema = new Schema({
   actorId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
@@ -339,7 +476,7 @@ const AiUsageLogSchema = new Schema({
   durationMs: { type: Number, required: true, min: 0 },
   status: { type: String, enum: ["SUCCEEDED", "FAILED"], required: true },
   errorCode: { type: String, default: "", maxlength: 60 }
-}, { versionKey: false });
+}, { timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
 AiUsageLogSchema.index({ createdAt: -1 });
 AiUsageLogSchema.index({ restaurantId: 1, createdAt: -1 });
 AiUsageLogSchema.index({ feature: 1, status: 1, createdAt: -1 });
@@ -665,6 +802,11 @@ module.exports = {
   Rating: mongoose.model("Rating", RatingSchema),
   Feedback: mongoose.model("Feedback", FeedbackSchema),
   AuditLog: mongoose.model("AuditLog", AuditSchema),
+  ErrorLog: mongoose.model("ErrorLog", ErrorLogSchema, "ErrorLogs"),
+  EmailHistory: mongoose.model("EmailHistory", EmailHistorySchema, "EmailHistory"),
+  AIChatHistory: mongoose.model("AIChatHistory", AIChatHistorySchema, "AIChatHistory"),
+  SecurityLog: mongoose.model("SecurityLog", SecurityLogSchema, "SecurityLogs"),
+  UserActivity: mongoose.model("UserActivity", UserActivitySchema, "UserActivityHistory"),
   AiUsageLog: mongoose.model("AiUsageLog", AiUsageLogSchema),
   AiSearchEvent: mongoose.model("AiSearchEvent", AiSearchEventSchema),
   AiConversation: mongoose.model("AiConversation", AiConversationSchema),

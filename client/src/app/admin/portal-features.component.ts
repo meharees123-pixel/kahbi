@@ -85,6 +85,16 @@ interface SupportTicket {
   updatedAt: string;
   createdAt: string;
   messages: SupportMessage[];
+  history?: SupportTicketHistory[];
+}
+
+interface SupportTicketHistory {
+  action: string;
+  actionType?: string;
+  createdAt: string;
+  userName?: string;
+  userRole?: string;
+  role?: string;
 }
 
 interface PortalNotification {
@@ -373,6 +383,7 @@ type FeatureToast = { type: 'success' | 'warning' | 'error' | 'info'; message: s
               <button type="button" class="feature-link" *ngIf="['Closed','Resolved'].includes(selectedTicket.status)" [disabled]="saving" (click)="reopenTicket(selectedTicket)">{{ saving ? 'Reopening…' : 'Reopen' }}</button>
             </div>
             <div class="ticket-description"><strong>Current description</strong><p>{{ selectedTicket.description }}</p></div>
+            <div class="history-list" *ngIf="selectedTicket.history?.length"><strong>Ticket history</strong><span *ngFor="let event of selectedTicket.history">{{ event.actionType || event.action }} · {{ event.userName || event.userRole || event.role || 'System' }} · {{ event.createdAt | date:'short' }}</span></div>
             <article class="thread-message" *ngFor="let message of selectedTicket.messages" [class.internal-message]="message.isInternal">
               <div class="feature-row"><strong>{{ message.isInternal ? 'Internal note · ' : '' }}{{ message.authorName }}</strong><small>{{ message.createdAt | date:'medium' }}</small></div>
               <p>{{ message.content }}</p>
@@ -1085,8 +1096,8 @@ export class PortalFeaturesComponent implements OnChanges, OnDestroy {
 
   openTicket(ticket: SupportTicket): void {
     const endpoint = this.isAdmin ? '/admin/support/tickets' : '/restaurant/tickets';
-    this.http.get<{ ticket: SupportTicket }>(`${this.api}${endpoint}/${ticket.id}`, { headers: this.headers() }).subscribe({
-      next: ({ ticket: fullTicket }) => this.selectedTicket = fullTicket,
+    this.http.get<{ ticket: SupportTicket; history?: SupportTicketHistory[] }>(`${this.api}${endpoint}/${ticket.id}`, { headers: this.headers() }).subscribe({
+      next: ({ ticket: fullTicket, history }) => this.selectedTicket = { ...fullTicket, history: history || [] },
       error: (error) => this.handleError(error)
     });
   }

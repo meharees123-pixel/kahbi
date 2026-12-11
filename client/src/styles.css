@@ -2395,6 +2395,7 @@ img { max-width: 100%; }
 .sidebar-collapsed .portal-sidebar nav button { justify-content: center; padding-inline: 5px; }
 .sidebar-collapsed .portal-sidebar-collapse { right: 3px; }
 .metrics-grid { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
+.admin-history-shortcuts { display: flex; flex-wrap: wrap; gap: 12px 18px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .admin-dashboard-charts { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(260px, .85fr); gap: 16px; }
 .admin-chart-card { min-width: 0; }
 .chart-caption { color: var(--muted); font-size: 10px; }

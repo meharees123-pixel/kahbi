@@ -1606,6 +1606,15 @@
         <button class="button button-dark button-small" (click)="loadAdmin()">Refresh ↻</button>
       </div>
       <div class="metrics-grid" id="admin-overview" [class.workspace-hidden]="adminWorkspaceSection !== 'dashboard'"><div class="metric-card"><span>Customers</span><strong>{{ metrics['customers'] || 0 }}</strong></div><div class="metric-card"><span>Active restaurants</span><strong>{{ metrics['activeRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Pending approvals</span><strong>{{ metrics['pendingRestaurants'] || 0 }}</strong></div><div class="metric-card"><span>Orders today</span><strong>{{ metrics['ordersToday'] || 0 }}</strong></div><div class="metric-card"><span>Orders this month</span><strong>{{ metrics['ordersThisMonth'] || 0 }}</strong></div><div class="metric-card"><span>Settled revenue this month</span><strong>{{ money(metrics['revenueThisMonth'] || 0) }}</strong></div><div class="metric-card"><span>Average order value · all time</span><strong>{{ money(metrics['averageOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Commission · all time</span><strong>{{ money(metrics['commission'] || 0) }}</strong></div><div class="metric-card"><span>Commission this month</span><strong>{{ money(metrics['commissionThisMonth'] || 0) }}</strong></div><div class="metric-card"><span>Lifetime gross order value</span><strong>{{ money(metrics['grossOrderValue'] || 0) }}</strong></div><div class="metric-card"><span>Completed orders</span><strong>{{ metrics['completedOrders'] || 0 }}</strong></div><div class="metric-card"><span>Active promotions</span><strong>{{ metrics['activePromotions'] || 0 }}</strong></div><div class="metric-card"><span>Sponsored banner impressions</span><strong>{{ metrics['advertisementImpressions'] || 0 }}</strong></div></div>
+      <nav class="admin-history-shortcuts" *ngIf="adminWorkspaceSection === 'dashboard'" aria-label="System history and monitoring">
+        <a class="text-button" href="/admin/monitoring">System monitoring</a>
+        <a class="text-button" href="/admin/audit-logs">Audit logs</a>
+        <a class="text-button" href="/admin/error-logs">Error logs</a>
+        <a class="text-button" href="/admin/email-history">Email history</a>
+        <a class="text-button" href="/admin/ai-history">AI history</a>
+        <a class="text-button" href="/admin/security-logs">Security logs</a>
+        <a class="text-button" href="/admin/user-activity">User activity</a>
+      </nav>
       <section class="admin-dashboard-charts" *ngIf="adminWorkspaceSection === 'dashboard'">
         <article class="portal-panel admin-chart-card"><div class="panel-heading"><div><span class="eyebrow">ORDER ACTIVITY</span><h2>Recent orders</h2></div><span class="chart-caption">7 days · latest 100 records</span></div>
           <div class="admin-order-trend" role="img" aria-label="Recent order counts by day">

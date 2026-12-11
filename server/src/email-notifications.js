@@ -1,8 +1,9 @@
 const crypto = require("node:crypto");
 const nodemailer = require("nodemailer");
-const { EmailNotification } = require("./models");
+const { EmailNotification, EmailHistory, ErrorLog } = require("./models");
 const { renderEmail } = require("./email-templates");
 const { currentRequestContext } = require("./request-context");
+const { modelAvailable, recordBackgroundError } = require("./history-logging");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_ADMIN_EMAIL = "kabhioffical92@gmail.com";
@@ -123,7 +124,8 @@ function createEmailNotificationService({
   env = process.env,
   logger = console,
   now = () => new Date(),
-  sendMail
+  sendMail,
+  historyModel = model === EmailNotification ? EmailHistory : null
 } = {}) {
   let transport;
   let processing = false;
@@ -143,6 +145,35 @@ function createEmailNotificationService({
       });
     }
     return (message) => transport.sendMail(message);
+  }
+
+  async function recordEmailHistory(notification, status, smtpResponse = "", errorMessage = "") {
+    if (!historyModel) return;
+    if (!modelAvailable(historyModel, "email history", logger)) return;
+    try {
+      const context = currentRequestContext();
+      await historyModel.updateOne(
+        { eventKey: notification.eventKey },
+        {
+          $set: { status, smtpResponse: String(smtpResponse || "").slice(0, 1000), errorMessage: String(errorMessage || "").slice(0, 1000) },
+          $setOnInsert: {
+            timestamp: notification.createdAt || now(),
+            eventKey: notification.eventKey,
+            recipient: notification.recipient,
+            cc: [],
+            bcc: [],
+            subject: notification.subject,
+            templateName: notification.eventType,
+            emailBody: String(notification.text || "").slice(0, 200000),
+            triggeredBy: context.userName || context.userEmail || "SYSTEM",
+            module: String(notification.eventType || "email").split("_")[0].toLowerCase()
+          }
+        },
+        { upsert: true, runValidators: true }
+      );
+    } catch (error) {
+      logger.error("Could not record email history.", { errorName: error.name, errorCode: error.code || "" });
+    }
   }
 
   async function enqueue({ eventKey, eventType, restaurantId = null, recipient, data }) {
@@ -186,9 +217,15 @@ function createEmailNotificationService({
         },
         { upsert: true, runValidators: true }
       );
-      if (result.upsertedCount) setImmediate(() => processPending().catch((error) => {
-        logger.error("Email notification worker failed.", { errorName: error.name, errorCode: error.code });
-      }));
+      if (result.upsertedCount) {
+        const historyNotification = { eventKey, eventType, recipient: String(recipient).trim().toLowerCase(), subject, text, createdAt: now() };
+        setImmediate(async () => {
+          await recordEmailHistory(historyNotification, "QUEUED");
+          processPending().catch((error) => {
+            logger.error("Email notification worker failed.", { errorName: error.name, errorCode: error.code });
+          });
+        });
+      }
       return Boolean(result.upsertedCount);
     } catch (error) {
       logger.error("Could not enqueue email notification.", {
@@ -282,6 +319,7 @@ function createEmailNotificationService({
             html: notification.html,
             messageId: `<${Buffer.from(notification.eventKey).toString("hex").slice(0, 32)}@kahbi.com>`
           });
+          await recordEmailHistory(notification, "SENT", result?.response || result?.messageId || "");
           await model.updateOne(
             { _id: notification._id, status: "SENDING" },
             {
@@ -309,6 +347,12 @@ function createEmailNotificationService({
               }
             }
           );
+          await recordEmailHistory(notification, exhausted ? "FAILED" : "QUEUED", "", error.code || error.message || error.name || "EMAIL_DELIVERY_FAILED");
+          recordBackgroundError(ErrorLog, error, {
+            module: "smtp",
+            endpoint: notification.eventType,
+            logger
+          });
           logger.error("Email notification delivery failed.", {
             notificationId: String(notification._id),
             eventType: notification.eventType,

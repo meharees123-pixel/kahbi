@@ -31,6 +31,8 @@ const {
   validateOrderTermsAcknowledgement
 } = require("./customer-terms");
 const { writeAudit, changeOrderStatus, restaurantAcceptanceSlaMs } = require("./services");
+const { deviceType, createHistoryMiddleware } = require("./history-logging");
+const { registerAdminHistory } = require("./admin-history");
 const { emailNotifications } = require("./email-notifications");
 const { currentRequestContext, runWithRequestContext } = require("./request-context");
 const { PAYMENT_METHODS, validatePartnerRegistration } = require("./partner-registration");
@@ -113,7 +115,11 @@ app.use((_req, res, next) => {
 app.use((req, res, next) => {
   runWithRequestContext({
     ipAddress: req.ip || req.socket.remoteAddress || "",
-    requestId: res.locals.requestId
+    requestId: res.locals.requestId,
+    requestMethod: req.method,
+    requestUrl: req.originalUrl,
+    userAgent: req.get("user-agent") || "",
+    deviceType: deviceType(req.get("user-agent") || "")
   }, next);
 });
 const searchRestaurantsTool = createRestaurantSearchTool({
@@ -197,6 +203,12 @@ function validateMenuSearchMetadata(body) {
 
 app.use(helmet());
 app.use(cors({ exposedHeaders: ["X-Request-ID"] }));
+app.use(createHistoryMiddleware({
+  ErrorLog: require("./models").ErrorLog,
+  SecurityLog: require("./models").SecurityLog,
+  UserActivity: require("./models").UserActivity,
+  AIChatHistory: require("./models").AIChatHistory
+}));
 app.use(express.json({ limit: "4mb" }));
 app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 const customerPhoneAuthRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
@@ -258,6 +270,9 @@ async function runTrackedAiTask(req, feature, task, input, options = {}) {
       durationMs: result.durationMs,
       status: "SUCCEEDED"
     });
+    req.aiTokensUsed = (req.aiTokensUsed || 0) +
+      Math.max(0, Number(result.usage.inputTokens) || 0) +
+      Math.max(0, Number(result.usage.outputTokens) || 0);
     return result;
   } catch (error) {
     if (!(error instanceof AiServiceError)) throw error;
@@ -1760,6 +1775,10 @@ app.post("/api/auth/restaurant/login", asyncRoute(async (req, res) => loginToPor
 app.post("/api/auth/admin/login", asyncRoute(async (req, res) => loginToPortal(req, res, "ADMIN")));
 
 app.get("/api/auth/me", auth(), (req, res) => res.json({ user: publicUser(req.user) }));
+app.post("/api/auth/logout", auth(), asyncRoute(async (req, res) => {
+  await writeAudit({ user: req.user, action: "LOGOUT", entity: "User", entityId: req.user._id });
+  return res.json({ ok: true });
+}));
 app.patch("/api/customer/preferences/language", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
   const supportedLanguages = ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"];
   if (!supportedLanguages.includes(req.body.language)) {
@@ -4430,6 +4449,7 @@ app.patch("/api/restaurant/me", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MA
   if (typeof updates.whatsapp !== "undefined" && updates.whatsapp && !validatePhone(String(updates.whatsapp))) return res.status(400).json({ error: "Enter a valid WhatsApp number." });
   if (typeof updates.email !== "undefined" && updates.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(updates.email))) return res.status(400).json({ error: "Enter a valid restaurant email." });
   const previousValues = Object.fromEntries(Object.keys(updates).map((field) => [field, emailValue(restaurant[field])]));
+  const oldData = Object.fromEntries(Object.keys(updates).map((field) => [field, restaurant[field]]));
   Object.assign(restaurant, updates);
   let registration;
   if (Object.hasOwn(updates, "paymentMethods")) {
@@ -4452,7 +4472,9 @@ app.patch("/api/restaurant/me", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MA
     action: "RESTAURANT_PROFILE_UPDATED",
     entity: "Restaurant",
     entityId: restaurant._id,
-    details: Object.hasOwn(updates, "paymentMethods") ? { paymentMethods: updates.paymentMethods } : {}
+    details: { fields: Object.keys(updates) },
+    oldData,
+    newData: Object.fromEntries(Object.keys(updates).map((field) => [field, restaurant[field]]))
   });
   const changes = changedEmailFields(previousValues, restaurant, Object.keys(updates), RESTAURANT_FIELD_LABELS);
   if (changes.length) {
@@ -4653,6 +4675,8 @@ app.patch("/api/restaurant/menu/:id", auth(), roles(...restaurantRoles), asyncRo
   }
 
   const previousValues = Object.fromEntries(Object.keys(updates).map((field) => [field, emailValue(item[field])]));
+  const snapshotFields = Object.keys(updates).filter((field) => field !== "imageData");
+  const oldData = Object.fromEntries(snapshotFields.map((field) => [field, item[field]]));
   Object.assign(item, updates);
   await item.save();
 
@@ -4661,7 +4685,9 @@ app.patch("/api/restaurant/menu/:id", auth(), roles(...restaurantRoles), asyncRo
     action: Object.hasOwn(updates, "imageData") ? "MENU_ITEM_UPDATED" : (Object.hasOwn(updates, "availability") && Object.keys(updates).length === 1 ? "MENU_AVAILABILITY_CHANGED" : "MENU_ITEM_UPDATED"),
     entity: "MenuItem",
     entityId: item._id,
-    details: { fields: Object.keys(updates) }
+    details: { fields: Object.keys(updates) },
+    oldData,
+    newData: Object.fromEntries(snapshotFields.map((field) => [field, item[field]]))
   });
 
   const changes = changedEmailFields(previousValues, item, Object.keys(updates), MENU_FIELD_LABELS).map((change) =>
@@ -5312,9 +5338,19 @@ app.patch("/api/admin/restaurants/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), a
   }
   const externallyChangedFields = Object.keys(updates).filter((field) => field !== "searchText");
   const previousValues = Object.fromEntries(Object.keys(updates).map((field) => [field, emailValue(restaurant[field])]));
+  const snapshotFields = externallyChangedFields.filter((field) => field !== "imageData");
+  const oldData = Object.fromEntries(snapshotFields.map((field) => [field, restaurant[field]]));
   Object.assign(restaurant, updates);
   await restaurant.save();
-  await writeAudit({ user: req.user, action: "ADMIN_RESTAURANT_UPDATED", entity: "Restaurant", entityId: restaurant._id, details: { fields: externallyChangedFields } });
+  await writeAudit({
+    user: req.user,
+    action: "ADMIN_RESTAURANT_UPDATED",
+    entity: "Restaurant",
+    entityId: restaurant._id,
+    details: { fields: externallyChangedFields },
+    oldData,
+    newData: Object.fromEntries(snapshotFields.map((field) => [field, restaurant[field]]))
+  });
   const changedFields = changedEmailFields(previousValues, restaurant, externallyChangedFields, RESTAURANT_FIELD_LABELS);
   const statusChanged = previousStatus !== restaurant.status;
   const changes = changedFields.map((change) => change.label === "imageData"
@@ -6167,8 +6203,19 @@ registerAdminOperations(app, {
   adminNotificationEmail
 });
 
-app.use((_req, res) => res.status(404).json({ error: "The requested resource was not found." }));
+registerAdminHistory(app, {
+  auth,
+  roles,
+  models: require("./models"),
+  writeAudit
+});
+
+app.use((_req, res) => {
+  res.locals.historyError = { message: "The requested resource was not found." };
+  return res.status(404).json({ error: "The requested resource was not found." });
+});
 app.use((error, req, res, _next) => {
+  res.locals.historyError = { message: error.message, stack: error.stack };
   if (error instanceof multer.MulterError) {
     const message = error.code === "LIMIT_FILE_SIZE"
       ? "The uploaded file exceeds the allowed size limit."

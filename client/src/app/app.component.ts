@@ -5226,6 +5226,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   logout(): void {
+    this.http.post(`${this.api}/auth/logout`, {}, { headers: this.headers() }).subscribe({
+      error: () => console.warn('Logout activity could not be recorded.')
+    });
     this.aiAssistantRequest += 1;
     this.aiAssistantMessages = [];
     this.assistantSelectedRestaurant = null;

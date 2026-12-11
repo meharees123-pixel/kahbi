@@ -189,7 +189,7 @@ function registerAdminOperations(app, {
   adminNotificationEmail = () => ""
 }) {
   const {
-    User, Restaurant, AdminNote, Policy, PolicyAcceptance, PolicyView, SupportTicket,
+    User, Restaurant, AdminNote, Policy, PolicyAcceptance, PolicyView, SupportTicket, AuditLog,
     SupportMessage, SupportAttachment, PortalNotification
   } = models;
 
@@ -305,6 +305,16 @@ function registerAdminOperations(app, {
     };
   }
 
+  async function ticketHistory(ticketId, admin) {
+    const filter = { entity: "SupportTicket", entityId: String(ticketId) };
+    if (!admin) filter.action = { $ne: "SUPPORT_TICKET_INTERNAL_NOTE_ADDED" };
+    return AuditLog.find(filter)
+      .select("action actionType createdAt userName userRole role details")
+      .sort({ createdAt: 1 })
+      .limit(500)
+      .lean();
+  }
+
   async function ticketPayloads(tickets, admin) {
     if (!tickets.length) return [];
     const ticketIds = tickets.map((ticket) => ticket._id);
@@ -358,6 +368,7 @@ function registerAdminOperations(app, {
     });
     const attachments = await addAttachments(ticket, message, files);
     if (!internal) {
+      const previousStatus = ticket.status;
       const nextStatus = authorIsAdmin ? "Waiting Response" : "In Progress";
       await SupportTicket.updateOne({ _id: ticket._id }, {
         $set: { status: nextStatus, resolvedAt: null, closedAt: null }
@@ -367,7 +378,9 @@ function registerAdminOperations(app, {
         action: "SUPPORT_TICKET_REPLIED",
         entity: "SupportTicket",
         entityId: ticket._id,
-        details: { messageId: String(message._id), internal: false, attachmentCount: attachments.length }
+        details: { messageId: String(message._id), internal: false, attachmentCount: attachments.length, previousStatus, nextStatus },
+        oldData: { status: previousStatus },
+        newData: { status: nextStatus, messageId: String(message._id) }
       });
       if (authorIsAdmin) {
         await notifyRestaurant(ticket.restaurantId, `ticket-reply:${message._id}`, "Support replied",
@@ -503,13 +516,21 @@ function registerAdminOperations(app, {
     });
     policy.versionGroupId = policy._id;
     await policy.save();
-    await writeAudit({ user: req.user, action: "POLICY_CREATED", entity: "Policy", entityId: policy._id, details: { category: policy.category, version: policy.version } });
+    await writeAudit({
+      user: req.user,
+      action: "POLICY_CREATED",
+      entity: "Policy",
+      entityId: policy._id,
+      details: { category: policy.category, version: policy.version },
+      newData: policy.toObject()
+    });
     res.status(201).json({ policy });
   }));
 
   app.patch("/api/admin/policies/:id", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
     const current = await Policy.findById(id(req.params.id, "policy"));
     if (!current) fail(404, "Policy not found.");
+    const originalData = current.toObject();
     if (current.status === "Archived") fail(409, "Archived policies cannot be edited.");
     if (Object.hasOwn(req.body, "status")) fail(400, "Use the publish or archive action to change policy status.");
     const audienceFields = ["targetScope", "targetRestaurantIds", "applyToFutureRestaurants"];
@@ -543,7 +564,15 @@ function registerAdminOperations(app, {
       if (copy.effectiveDate && copy.expiresAt && copy.expiresAt <= copy.effectiveDate) fail(400, "Expiration date must be after the effective date.");
       if (!POLICY_CATEGORIES.includes(copy.category)) fail(400, "Select a valid policy category.");
       const policy = await Policy.create(copy);
-      await writeAudit({ user: req.user, action: "POLICY_VERSION_DRAFTED", entity: "Policy", entityId: policy._id, details: { previousPolicyId: String(current._id), version: policy.version } });
+      await writeAudit({
+        user: req.user,
+        action: "POLICY_VERSION_DRAFTED",
+        entity: "Policy",
+        entityId: policy._id,
+        details: { previousPolicyId: String(current._id), version: policy.version },
+        oldData: originalData,
+        newData: policy.toObject()
+      });
       return res.status(201).json({ policy, versionCreated: true });
     }
     if (Object.hasOwn(req.body, "title")) current.title = text(req.body.title, "Title", 180, true);
@@ -562,7 +591,15 @@ function registerAdminOperations(app, {
     }
     if (current.effectiveDate && current.expiresAt && current.expiresAt <= current.effectiveDate) fail(400, "Expiration date must be after the effective date.");
     await current.save();
-    await writeAudit({ user: req.user, action: "POLICY_UPDATED", entity: "Policy", entityId: current._id, details: { fields: contentFields.filter((field) => Object.hasOwn(req.body, field)) } });
+    await writeAudit({
+      user: req.user,
+      action: "POLICY_UPDATED",
+      entity: "Policy",
+      entityId: current._id,
+      details: { fields: contentFields.filter((field) => Object.hasOwn(req.body, field)) },
+      oldData: originalData,
+      newData: current.toObject()
+    });
     res.json({ policy: current, versionCreated: false });
   }));
 
@@ -577,6 +614,7 @@ function registerAdminOperations(app, {
   app.post("/api/admin/policies/:id/publish", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
     const policy = await Policy.findById(id(req.params.id, "policy"));
     if (!policy) fail(404, "Policy not found.");
+    const previousStatus = policy.status;
     if (policy.status === "Archived") fail(409, "Archived policies cannot be published.");
     if (policy.requiresAcceptance && !policy.effectiveDate) fail(400, "An effective date is required for policies requiring acceptance.");
     const groupId = policy.versionGroupId || policy._id;
@@ -584,7 +622,15 @@ function registerAdminOperations(app, {
     policy.status = "Published";
     policy.publishedAt = new Date();
     await policy.save();
-    await writeAudit({ user: req.user, action: "POLICY_PUBLISHED", entity: "Policy", entityId: policy._id, details: { version: policy.version } });
+    await writeAudit({
+      user: req.user,
+      action: "POLICY_PUBLISHED",
+      entity: "Policy",
+      entityId: policy._id,
+      details: { version: policy.version },
+      oldData: { status: previousStatus },
+      newData: { status: policy.status, version: policy.version, publishedAt: policy.publishedAt }
+    });
     const isUpdated = Boolean(policy.supersedesPolicyId);
     await notifyAdmins(`policy-published:${policy._id}`, isUpdated ? "Policy updated" : "Policy published",
       `${policy.title} (${policy.version}) is now published.`, "POLICY", policy._id);
@@ -808,7 +854,14 @@ function registerAdminOperations(app, {
       content: ticket.description
     });
     await addAttachments(ticket, initialMessage, req.files);
-    await writeAudit({ user: req.user, action: "SUPPORT_TICKET_CREATED", entity: "SupportTicket", entityId: ticket._id, details: { ticketNumber, category: ticket.category, priority } });
+    await writeAudit({
+      user: req.user,
+      action: "SUPPORT_TICKET_CREATED",
+      entity: "SupportTicket",
+      entityId: ticket._id,
+      details: { ticketNumber, category: ticket.category, priority },
+      newData: { ticketNumber, subject: ticket.subject, description: ticket.description, category: ticket.category, priority, status: ticket.status }
+    });
     await notifyAdmins(`ticket-created:${ticket._id}`, priority === "Critical" ? "Critical support ticket" : "New support ticket",
       `${restaurant.name} opened ${ticket.ticketNumber}.`, "TICKET", ticket._id);
     await sendEmail("SUPPORT_TICKET_CREATED", `support-created:${ticket._id}`, adminNotificationEmail(), restaurant._id, {
@@ -825,6 +878,7 @@ function registerAdminOperations(app, {
     const ticket = await SupportTicket.findOne({ _id: id(req.params.id, "ticket"), restaurantId: req.user.restaurantId });
     if (!ticket) fail(404, "Support ticket not found.");
     if (ticket.status !== "Open") fail(409, "Only open tickets can be edited.");
+    const oldData = ticket.toObject();
     const fields = [];
     if (Object.hasOwn(req.body, "subject")) { ticket.subject = text(req.body.subject, "Subject", 180, true); fields.push("subject"); }
     if (Object.hasOwn(req.body, "description")) { ticket.description = text(req.body.description, "Description", 12000, true); fields.push("description"); }
@@ -839,7 +893,7 @@ function registerAdminOperations(app, {
       fields.push("priority");
     }
     await ticket.save();
-    await writeAudit({ user: req.user, action: "SUPPORT_TICKET_UPDATED", entity: "SupportTicket", entityId: ticket._id, details: { fields } });
+    await writeAudit({ user: req.user, action: "SUPPORT_TICKET_UPDATED", entity: "SupportTicket", entityId: ticket._id, details: { fields }, oldData, newData: ticket.toObject() });
     res.json({ ticket: await ticketPayload(ticket.toObject(), false) });
   }));
 
@@ -857,7 +911,7 @@ function registerAdminOperations(app, {
 
   app.get("/api/restaurant/tickets/:id", auth(), roles(...RESTAURANT_ROLES), route(async (req, res) => {
     const ticket = await findTicket(req.params.id, req.user, false);
-    res.json({ ticket: await ticketPayload(ticket, false) });
+    res.json({ ticket: await ticketPayload(ticket, false), history: await ticketHistory(ticket._id, false) });
   }));
 
   app.post("/api/restaurant/tickets/:id/messages", auth(), roles(...RESTAURANT_ROLES), attachmentUpload.array("attachments", 5), route(async (req, res) => {
@@ -916,7 +970,7 @@ function registerAdminOperations(app, {
 
   app.get("/api/admin/support/tickets/:id", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
     const ticket = await findTicket(req.params.id, req.user, true);
-    res.json({ ticket: await ticketPayload(ticket, true) });
+    res.json({ ticket: await ticketPayload(ticket, true), history: await ticketHistory(ticket._id, true) });
   }));
 
   app.get("/api/admin/support/metrics", auth(), roles(...ADMIN_ROLES), route(async (_req, res) => {
@@ -963,6 +1017,7 @@ function registerAdminOperations(app, {
   app.patch("/api/admin/support/tickets/:id", auth(), roles(...ADMIN_ROLES), route(async (req, res) => {
     const ticket = await SupportTicket.findById(id(req.params.id, "ticket"));
     if (!ticket) fail(404, "Support ticket not found.");
+    const oldData = ticket.toObject();
     const fields = [];
     const previousPriority = ticket.priority;
     if (Object.hasOwn(req.body, "status")) {
@@ -987,7 +1042,15 @@ function registerAdminOperations(app, {
     }
     await ticket.save();
     if (fields.includes("status")) {
-      await writeAudit({ user: req.user, action: `SUPPORT_TICKET_${ticket.status.toUpperCase().replace(/ /g, "_")}`, entity: "SupportTicket", entityId: ticket._id, details: { status: ticket.status } });
+      await writeAudit({
+        user: req.user,
+        action: `SUPPORT_TICKET_${ticket.status.toUpperCase().replace(/ /g, "_")}`,
+        entity: "SupportTicket",
+        entityId: ticket._id,
+        details: { status: ticket.status, fields, previousStatus: oldData.status },
+        oldData,
+        newData: ticket.toObject()
+      });
       await notifyRestaurant(ticket.restaurantId, `ticket-status:${ticket._id}:${ticket.updatedAt.getTime()}`, "Support ticket updated",
         `${ticket.ticketNumber} is now ${ticket.status}.`, "TICKET", ticket._id);
       if (ticket.status === "Closed" || ticket.status === "Resolved") {
@@ -1000,7 +1063,15 @@ function registerAdminOperations(app, {
         });
       }
     } else {
-      await writeAudit({ user: req.user, action: "SUPPORT_TICKET_ASSIGNED", entity: "SupportTicket", entityId: ticket._id, details: { fields } });
+      await writeAudit({
+        user: req.user,
+        action: "SUPPORT_TICKET_ASSIGNED",
+        entity: "SupportTicket",
+        entityId: ticket._id,
+        details: { fields },
+        oldData,
+        newData: ticket.toObject()
+      });
     }
     if (fields.includes("priority") && previousPriority !== "Critical" && ticket.priority === "Critical") {
       await notifyAdmins(`ticket-critical:${ticket._id}:${ticket.updatedAt.getTime()}`, "Critical support ticket",

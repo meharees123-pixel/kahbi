@@ -226,8 +226,19 @@ test("the outbox deduplicates event keys and delivers with configured sender", a
   let time = new Date("2026-10-29T10:00:00.000Z");
   const model = fakeModel(() => time);
   const sent = [];
+  const historyRecords = [];
   const service = createEmailNotificationService({
     model,
+    historyModel: {
+      async updateOne(filter, update) {
+        let record = historyRecords.find((entry) => entry.eventKey === filter.eventKey);
+        if (!record) {
+          record = { ...update.$setOnInsert };
+          historyRecords.push(record);
+        }
+        Object.assign(record, update.$set);
+      }
+    },
     env: smtpEnv,
     now: () => time,
     sendMail: async (message) => {
@@ -255,6 +266,10 @@ test("the outbox deduplicates event keys and delivers with configured sender", a
   assert.match(sent[0].messageId, /@kahbi/);
   assert.match(sent[0].text, /Environment: development/);
   assert.match(sent[0].text, /IP Address: Not available/);
+  assert.equal(historyRecords.length, 1);
+  assert.equal(historyRecords[0].status, "SENT");
+  assert.equal(historyRecords[0].recipient, "admin@example.test");
+  assert.match(historyRecords[0].emailBody, /Pearl Garden/);
 });
 
 test("SMTP failures remain queued for retry and never escape the business caller", async () => {
@@ -287,7 +302,7 @@ test("SMTP failures remain queued for retry and never escape the business caller
   await new Promise(setImmediate);
   assert.equal(model.records[0].status, "QUEUED");
   assert.equal(model.records[0].attempts, 1);
-  assert.equal(logs.length, 1);
+  assert.equal(logs.filter(([message]) => message === "Email notification delivery failed.").length, 1);
 
   time = new Date(time.getTime() + 60_000);
   await service.processPending();

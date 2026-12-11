@@ -2,7 +2,83 @@ const mongoose = require("mongoose");
 const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env") });
 
+function retentionDays(variable, fallback) {
+  const parsed = Number(process.env[variable] || fallback);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 const performanceIndexes = [
+  {
+    collection: "auditlogs",
+    name: "audit_user_created",
+    key: { userId: 1, createdAt: -1 }
+  },
+  {
+    collection: "auditlogs",
+    name: "audit_timestamp_retention",
+    key: { timestamp: 1 },
+    options: { expireAfterSeconds: retentionDays("AUDIT_LOG_RETENTION_DAYS", 365) * 86400 }
+  },
+  {
+    collection: "ErrorLogs",
+    name: "error_status_created",
+    key: { statusCode: 1, createdAt: -1 }
+  },
+  {
+    collection: "ErrorLogs",
+    name: "error_created_retention",
+    key: { createdAt: 1 },
+    options: { expireAfterSeconds: retentionDays("ERROR_LOG_RETENTION_DAYS", 180) * 86400 }
+  },
+  {
+    collection: "EmailHistory",
+    name: "email_recipient_created",
+    key: { recipient: 1, createdAt: -1 }
+  },
+  {
+    collection: "EmailHistory",
+    name: "email_status_created",
+    key: { status: 1, createdAt: -1 }
+  },
+  {
+    collection: "EmailHistory",
+    name: "email_created_retention",
+    key: { createdAt: 1 },
+    options: { expireAfterSeconds: retentionDays("EMAIL_HISTORY_RETENTION_DAYS", 365) * 86400 }
+  },
+  {
+    collection: "AIChatHistory",
+    name: "ai_history_feature_timestamp",
+    key: { feature: 1, timestamp: -1 }
+  },
+  {
+    collection: "AIChatHistory",
+    name: "ai_history_timestamp_retention",
+    key: { createdAt: 1 },
+    options: { expireAfterSeconds: retentionDays("AI_CHAT_HISTORY_RETENTION_DAYS", 180) * 86400 }
+  },
+  {
+    collection: "SecurityLogs",
+    name: "security_event_timestamp",
+    key: { eventType: 1, timestamp: -1 }
+  },
+  {
+    collection: "SecurityLogs",
+    name: "security_created_retention",
+    key: { createdAt: 1 },
+    options: { expireAfterSeconds: retentionDays("SECURITY_LOG_RETENTION_DAYS", 365) * 86400 }
+  },
+  {
+    collection: "UserActivityHistory",
+    name: "activity_user_timestamp",
+    key: { userId: 1, timestamp: -1 }
+  },
+  {
+    collection: "UserActivityHistory",
+    name: "activity_created_retention",
+    key: { createdAt: 1 },
+    options: { expireAfterSeconds: retentionDays("USER_ACTIVITY_RETENTION_DAYS", 365) * 86400 }
+  },
   {
     collection: "orders",
     name: "order_created_at_report",
