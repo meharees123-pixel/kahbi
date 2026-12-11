@@ -1,8 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { renderEmail } = require("../src/email-templates");
-const { createEmailNotificationService, emailConfiguration } = require("../src/email-notifications");
-const { changedEmailFields, emailEventKey, adminNotificationEmail, RESTAURANT_FIELD_LABELS, MENU_FIELD_LABELS } = require("../src/app");
+const { auditNotificationCategory, createEmailNotificationService, emailConfiguration } = require("../src/email-notifications");
+const { createAuditWriter } = require("../src/services");
+const { changedEmailFields, emailEventKey, adminNotificationEmail, maskLoginIdentifier, RESTAURANT_FIELD_LABELS, MENU_FIELD_LABELS } = require("../src/app");
 
 function fakeModel(currentTime) {
   const records = [];
@@ -62,6 +63,147 @@ test("email templates escape user content and keep header values on one line", (
   assert.match(message.text, /requires review/);
 });
 
+test("administrative audit email includes standard event context and escapes action details", async () => {
+  const time = new Date("2026-10-29T10:00:00.000Z");
+  const model = fakeModel(() => time);
+  const sent = [];
+  const service = createEmailNotificationService({
+    model,
+    env: { ...smtpEnv, ADMIN_NOTIFICATION_EMAIL: "admin@example.test", NODE_ENV: "production" },
+    now: () => time,
+    sendMail: async (message) => {
+      sent.push(message);
+      return { messageId: "audit-message" };
+    },
+    logger: { warn() {}, error() {} }
+  });
+
+  assert.equal(await service.enqueueAuditNotification({
+    audit: {
+      _id: "audit-123",
+      action: "POLICY_CREATED",
+      entity: "Policy",
+      entityId: "policy-456",
+      details: { title: "<script>alert(1)</script>", version: "1.0" },
+      createdAt: time
+    },
+    user: { name: "Admin One", email: "admin-user@example.test", phone: "+974 5555 1234", role: "ADMIN" },
+    context: { ipAddress: "192.0.2.10", requestId: "request-123" }
+  }), true);
+  await new Promise(setImmediate);
+  await service.processPending();
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "admin@example.test");
+  assert.match(sent[0].subject, /POLICY_CREATED/);
+  assert.match(sent[0].text, /User Name: Admin One/);
+  assert.match(sent[0].text, /IP Address: 192\.0\.2\.10/);
+  assert.match(sent[0].text, /Environment: production/);
+  assert.match(sent[0].html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.equal(sent[0].html.includes("<script>"), false);
+});
+
+test("audit email preferences suppress disabled categories and existing direct-email events", async () => {
+  const time = new Date("2026-10-29T10:00:00.000Z");
+  const model = fakeModel(() => time);
+  const service = createEmailNotificationService({
+    model,
+    env: { ...smtpEnv, ADMIN_NOTIFICATION_EMAIL: "admin@example.test", NOTIFY_POLICY_EVENTS: "false" },
+    now: () => time,
+    sendMail: async () => ({ messageId: "unused" }),
+    logger: { warn() {}, error() {} }
+  });
+  const audit = { _id: "audit-1", action: "POLICY_CREATED", details: {}, createdAt: time };
+  assert.equal(await service.enqueueAuditNotification({ audit }), false);
+  assert.equal(await service.enqueueAuditNotification({
+    audit: { ...audit, _id: "audit-2", action: "PARTNER_REGISTRATION_SUBMITTED" }
+  }), false);
+  assert.equal(await service.enqueueAuditNotification({
+    audit: { ...audit, _id: "audit-3", action: "SUPPORT_TICKET_REPLIED" },
+    user: { role: "RESTAURANT_OWNER" }
+  }), false);
+  assert.equal(await service.enqueue({
+    eventKey: "policy-published:policy-4",
+    eventType: "POLICY_PUBLISHED",
+    recipient: "restaurant@example.test",
+    data: { restaurantName: "Pearl Garden", policyTitle: "Food Safety" }
+  }), false);
+  assert.equal(model.records.length, 0);
+});
+
+test("audit notification categories cover order, finance, and security actions", () => {
+  assert.equal(auditNotificationCategory("ORDER_CREATED", "CUSTOMER"), "order");
+  assert.equal(auditNotificationCategory("BILLING_TRANSACTION_RECORDED", "SYSTEM"), "financial");
+  assert.equal(auditNotificationCategory("LOGIN", "ADMIN"), "security");
+  assert.equal(auditNotificationCategory("LOGIN", "RESTAURANT_OWNER"), null);
+  assert.equal(auditNotificationCategory("ADMIN_PERMISSION_DENIED", "RESTAURANT_OWNER"), "security");
+  assert.equal(auditNotificationCategory("POLICY_ACCEPTED", "RESTAURANT_OWNER"), "policy");
+  assert.equal(auditNotificationCategory("SUPPORT_TICKET_ASSIGNED", "ADMIN"), "support");
+  assert.equal(auditNotificationCategory("RESTAURANT_REVIEWED", "ADMIN"), "restaurant");
+  assert.equal(auditNotificationCategory("CUSTOMER_ADDRESS_UPDATED", "CUSTOMER"), "user");
+  assert.equal(auditNotificationCategory("MENU_BULK_IMPORT", "RESTAURANT_OWNER"), null);
+});
+
+test("audit writes enqueue one email event with request context after persistence", async () => {
+  const calls = [];
+  const user = { _id: "user-1", role: "ADMIN" };
+  const context = { ipAddress: "192.0.2.10", requestId: "request-1" };
+  const writeAudit = createAuditWriter({
+    AuditLogModel: {
+      async create(record) {
+        return { ...record, _id: "audit-1", createdAt: new Date("2026-10-29T10:00:00Z") };
+      }
+    },
+    emailNotificationService: {
+      async enqueueAuditNotification(event) {
+        calls.push(event);
+      }
+    },
+    getRequestContext: () => context
+  });
+
+  const audit = await writeAudit({ user, action: "POLICY_CREATED", entity: "Policy", entityId: "policy-1" });
+
+  assert.equal(audit._id, "audit-1");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].audit.action, "POLICY_CREATED");
+  assert.equal(calls[0].user, user);
+  assert.equal(calls[0].context, context);
+});
+
+test("failed admin login alerts deduplicate by source and 15-minute window", async () => {
+  const time = new Date("2026-10-29T10:00:00.000Z");
+  const model = fakeModel(() => time);
+  const service = createEmailNotificationService({
+    model,
+    env: { ...smtpEnv, ADMIN_NOTIFICATION_EMAIL: "admin@example.test" },
+    now: () => time,
+    sendMail: async () => ({ messageId: "login-failed" }),
+    logger: { warn() {}, error() {} }
+  });
+  const audit = { action: "ADMIN_LOGIN_FAILED", details: { identifier: "a***@example.test" }, createdAt: time };
+
+  assert.equal(await service.enqueueAuditNotification({
+    audit: { ...audit, _id: "failed-1" },
+    context: { ipAddress: "192.0.2.10" }
+  }), true);
+  assert.equal(await service.enqueueAuditNotification({
+    audit: { ...audit, _id: "failed-2" },
+    context: { ipAddress: "192.0.2.10" }
+  }), false);
+  assert.equal(await service.enqueueAuditNotification({
+    audit: { ...audit, _id: "denied-1", action: "ADMIN_PERMISSION_DENIED" },
+    context: { ipAddress: "192.0.2.10" }
+  }), true);
+  assert.equal(model.records.length, 2);
+});
+
+test("admin login identifiers are masked before they enter the audit event", () => {
+  assert.equal(maskLoginIdentifier("admin@example.test"), "a***@example.test");
+  assert.equal(maskLoginIdentifier("+974 5555 1234"), "***34");
+  assert.equal(maskLoginIdentifier(""), "Not provided");
+});
+
 test("approval and rejection use saved statuses, include reasons, and omit activation tokens", () => {
   const approval = renderEmail("PARTNER_REGISTRATION_APPROVED", {
     restaurantName: "Pearl Garden",
@@ -111,6 +253,8 @@ test("the outbox deduplicates event keys and delivers with configured sender", a
   assert.equal(sent[0].to, "admin@example.test");
   assert.equal(sent[0].from.address, "notifications@example.test");
   assert.match(sent[0].messageId, /@kahbi/);
+  assert.match(sent[0].text, /Environment: development/);
+  assert.match(sent[0].text, /IP Address: Not available/);
 });
 
 test("SMTP failures remain queued for retry and never escape the business caller", async () => {
@@ -249,6 +393,8 @@ test("menu item addition, update, and deletion notify the admin with proper acti
   });
   assert.match(removed.text, /Action: Removed/);
   assert.match(removed.text, /Menu item: Biryani/);
+  assert.match(removed.text, /Event Type: MENU_UPDATED/);
+  assert.match(removed.text, /IP Address: Not provided/);
 });
 
 test("delivery-radius changes produce dedicated subject and template heading", () => {
@@ -295,6 +441,17 @@ test("Gmail app password whitespace is stripped automatically", () => {
     EMAIL_FROM: "kabhioffical92@gmail.com"
   });
   assert.equal(config.auth.pass, "qadljvfiqapmkcxz");
+});
+
+test("SMTP sender accepts a display name and address in EMAIL_FROM", () => {
+  const config = emailConfiguration({
+    SMTP_HOST: "smtp.example.com",
+    SMTP_PORT: "587",
+    SMTP_USER: "smtp-user",
+    SMTP_PASS: "secret123",
+    EMAIL_FROM: "KABHI <notifications@example.test>"
+  });
+  assert.deepEqual(config.from, { name: "KABHI", address: "notifications@example.test" });
 });
 
 test("emailConfiguration falls back to SMTP_USER or ADMIN_NOTIFICATION_EMAIL if EMAIL_FROM is omitted", () => {

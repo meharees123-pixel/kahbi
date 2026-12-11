@@ -1,9 +1,6 @@
 const path = require("path");
 const dotenv = require("dotenv");
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
-if (!process.env.SMTP_HOST || !process.env.SMTP_USER) {
-  dotenv.config({ path: path.resolve(__dirname, "../../.env.example") });
-}
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -35,6 +32,7 @@ const {
 } = require("./customer-terms");
 const { writeAudit, changeOrderStatus, restaurantAcceptanceSlaMs } = require("./services");
 const { emailNotifications } = require("./email-notifications");
+const { currentRequestContext, runWithRequestContext } = require("./request-context");
 const { PAYMENT_METHODS, validatePartnerRegistration } = require("./partner-registration");
 const {
   MENU_HEADERS, parseMenuFile, parseImageArchive, validateMenuRows,
@@ -110,6 +108,12 @@ app.use((_req, res, next) => {
   res.locals.requestId = crypto.randomUUID();
   res.setHeader("X-Request-ID", res.locals.requestId);
   next();
+});
+app.use((req, res, next) => {
+  runWithRequestContext({
+    ipAddress: req.ip || req.socket.remoteAddress || "",
+    requestId: res.locals.requestId
+  }, next);
 });
 const searchRestaurantsTool = createRestaurantSearchTool({
   RestaurantModel: Restaurant,
@@ -602,6 +606,11 @@ function auth(required = true) {
     }
     const user = await User.findById(decoded.sub);
     if (!user || user.status !== "ACTIVE") return res.status(401).json({ error: "This account is unavailable." });
+    Object.assign(currentRequestContext(), {
+      userName: user.name,
+      userEmail: user.email,
+      userPhone: user.phone || ""
+    });
     if (user.passwordChangedAt && decoded.pwd !== user.passwordChangedAt.getTime()) {
       return res.status(401).json({ error: "Your session is invalid or expired. Sign in again." });
     }
@@ -621,10 +630,21 @@ function auth(required = true) {
 }
 
 function roles(...allowed) {
-  return (req, res, next) => {
-    if (!req.user || !allowed.includes(req.user.role)) return res.status(403).json({ error: "You do not have permission to do that." });
+  return asyncRoute(async (req, res, next) => {
+    if (!req.user || !allowed.includes(req.user.role)) {
+      if (req.user && allowed.some((role) => ["ADMIN", "SUPER_ADMIN"].includes(role))) {
+        await writeAudit({
+          user: req.user,
+          action: "ADMIN_PERMISSION_DENIED",
+          entity: "AdminEndpoint",
+          entityId: req.path,
+          details: { method: req.method, requiredRoles: allowed }
+        });
+      }
+      return res.status(403).json({ error: "You do not have permission to do that." });
+    }
     next();
-  };
+  });
 }
 
 function publicUser(user) {
@@ -1222,6 +1242,7 @@ app.post("/api/partner-registrations", partnerRegistrationRateLimit, asyncRoute(
       restaurantName: details.restaurantName,
       ownerName: details.ownerName,
       email: details.email,
+      phone: details.phone,
       date: registration.createdAt,
       status: registration.status,
       registrationId: registration.registrationId,
@@ -1280,6 +1301,7 @@ app.patch("/api/partner-registrations/:registrationId", asyncRoute(async (req, r
       restaurantName: details.restaurantName,
       ownerName: details.ownerName,
       email: details.email,
+      phone: details.phone,
       date: registration.updatedAt || new Date(),
       status: "RESUBMITTED",
       registrationId: registration.registrationId,
@@ -1651,6 +1673,14 @@ app.post("/api/auth/restaurant-recovery/password/reset", restaurantRecoveryVerif
 
 async function loginToPortal(req, res, portal) {
   const identifier = String(req.body.identifier || req.body.email || "").trim();
+  const recordFailedAdminLogin = async (reason) => {
+    if (portal !== "ADMIN") return;
+    await writeAudit({
+      action: "ADMIN_LOGIN_FAILED",
+      entity: "User",
+      details: { portal, identifier: maskLoginIdentifier(identifier), reason }
+    });
+  };
   let user = await User.findOne({ email: identifier.toLowerCase() }).select("+passwordHash");
   if (!user && portal === "RESTAURANT") {
     const phone = normalizeWhatsappPhone(identifier);
@@ -1660,9 +1690,11 @@ async function loginToPortal(req, res, portal) {
     }
   }
   if (!user || !(await user.verifyPassword(String(req.body.password || "")))) {
+    await recordFailedAdminLogin("INVALID_CREDENTIALS");
     return res.status(401).json({ error: "Login ID, phone number, or password is incorrect." });
   }
   if (user.role === "CUSTOMER") {
+    await recordFailedAdminLogin("PORTAL_MISMATCH");
     return res.status(403).json({ error: "Customer accounts sign in with Firebase phone authentication." });
   }
   if (user.role.startsWith("RESTAURANT_")) {
@@ -1674,10 +1706,26 @@ async function loginToPortal(req, res, portal) {
   const roleMatchesPortal = portal === "RESTAURANT"
     ? user.role.startsWith("RESTAURANT_")
     : ["ADMIN", "SUPER_ADMIN"].includes(user.role);
-  if (!roleMatchesPortal) return res.status(403).json({ error: "This account cannot sign in through the selected portal." });
-  if (user.status !== "ACTIVE") return res.status(403).json({ error: "This account has been suspended or deactivated." });
+  if (!roleMatchesPortal) {
+    await recordFailedAdminLogin("PORTAL_MISMATCH");
+    return res.status(403).json({ error: "This account cannot sign in through the selected portal." });
+  }
+  if (user.status !== "ACTIVE") {
+    await recordFailedAdminLogin("ACCOUNT_INACTIVE");
+    return res.status(403).json({ error: "This account has been suspended or deactivated." });
+  }
   await writeAudit({ user, action: "LOGIN", entity: "User", entityId: user._id });
   res.json({ token: issueToken(user), user: publicUser(user) });
+}
+
+function maskLoginIdentifier(value) {
+  const identifier = String(value || "").trim().slice(0, 254);
+  if (identifier.includes("@")) {
+    const [local, domain] = identifier.split("@");
+    return `${local.slice(0, 1)}***@${domain}`;
+  }
+  const digits = identifier.replace(/\D/g, "");
+  return digits ? `***${digits.slice(-2)}` : "Not provided";
 }
 
 app.post("/api/auth/restaurant/login", asyncRoute(async (req, res) => loginToPortal(req, res, "RESTAURANT")));
@@ -1691,6 +1739,13 @@ app.patch("/api/customer/preferences/language", auth(), roles("CUSTOMER"), async
   }
   req.user.preferredLanguage = req.body.language;
   await req.user.save();
+  await writeAudit({
+    user: req.user,
+    action: "CUSTOMER_PROFILE_UPDATED",
+    entity: "User",
+    entityId: req.user._id,
+    details: { fields: ["preferredLanguage"] }
+  });
   res.json({ language: req.user.preferredLanguage });
 }));
 
@@ -3815,6 +3870,13 @@ function customerAddressRouteHandlers() {
       user.primaryAddressId = saved.isPrimary ? user.addresses[user.addresses.length - 1]._id : user.primaryAddressId;
       await user.save();
       const created = serializeCustomerAddress(user.addresses[user.addresses.length - 1]);
+      await writeAudit({
+        user: req.user,
+        action: "CUSTOMER_ADDRESS_CREATED",
+        entity: "User",
+        entityId: user._id,
+        details: { addressId: String(user.addresses[user.addresses.length - 1]._id), primary: created.isPrimary }
+      });
       res.status(201).json({ address: created, primaryAddress: created.isPrimary ? created : null });
     },
     update: async (req, res) => {
@@ -3833,6 +3895,13 @@ function customerAddressRouteHandlers() {
       }
       user.primaryAddressId = user.addresses.find((item) => item.isPrimary)?._id || null;
       await user.save();
+      await writeAudit({
+        user: req.user,
+        action: "CUSTOMER_ADDRESS_UPDATED",
+        entity: "User",
+        entityId: user._id,
+        details: { addressId: String(entry._id) }
+      });
       res.json({ address: serializeCustomerAddress(entry), primaryAddress: serializeCustomerAddress(user.addresses.find((item) => item.isPrimary) || user.addresses[0] || null) });
     },
     remove: async (req, res) => {
@@ -3852,6 +3921,13 @@ function customerAddressRouteHandlers() {
       }
       if (!remaining.length) user.primaryAddressId = null;
       await user.save();
+      await writeAudit({
+        user: req.user,
+        action: "CUSTOMER_ADDRESS_REMOVED",
+        entity: "User",
+        entityId: user._id,
+        details: { addressId: String(req.params.id) }
+      });
       res.json({ removedId: String(req.params.id), primaryAddressId: user.primaryAddressId ? String(user.primaryAddressId) : null });
     },
     setPrimary: async (req, res) => {
@@ -3862,6 +3938,13 @@ function customerAddressRouteHandlers() {
       user.addresses.forEach((entry) => { entry.isPrimary = String(entry._id) === String(req.params.id); });
       user.primaryAddressId = target._id;
       await user.save();
+      await writeAudit({
+        user: req.user,
+        action: "CUSTOMER_ADDRESS_PRIMARY_CHANGED",
+        entity: "User",
+        entityId: user._id,
+        details: { addressId: String(target._id) }
+      });
       const primary = serializeCustomerAddress(target);
       res.json({ address: primary, primaryAddress: primary });
     }
@@ -5653,6 +5736,9 @@ app.patch("/api/admin/partner-registrations/:registrationId", auth(), roles("ADM
       recipient: registration.details.email,
       data: {
         restaurantName: approvedRestaurant?.name || registration.details.restaurantName,
+        userName: registration.details.ownerName,
+        userEmail: registration.details.email,
+        userPhone: registration.details.phone,
         status: registration.status,
         restaurantStatus: approvedRestaurant?.status || "PENDING_REVIEW",
         date: registration.reviewedAt
@@ -5667,6 +5753,9 @@ app.patch("/api/admin/partner-registrations/:registrationId", auth(), roles("ADM
       recipient: registration.details.email,
       data: {
         restaurantName: registration.details.restaurantName,
+        userName: registration.details.ownerName,
+        userEmail: registration.details.email,
+        userPhone: registration.details.phone,
         status: action === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : registration.status,
         reason: registration.reviewReason,
         correctionAllowed: registration.correctionAllowed,
@@ -5682,6 +5771,9 @@ app.patch("/api/admin/partner-registrations/:registrationId", auth(), roles("ADM
       recipient: registration.details.email,
       data: {
         restaurantName: registration.details.restaurantName,
+        userName: registration.details.ownerName,
+        userEmail: registration.details.email,
+        userPhone: registration.details.phone,
         previousStatus: "APPROVED",
         status: "SUSPENDED",
         reason: registration.reviewReason,
@@ -6071,6 +6163,7 @@ app.queueRestaurantEmail = queueRestaurantEmail;
 app.changedEmailFields = changedEmailFields;
 app.emailEventKey = emailEventKey;
 app.adminNotificationEmail = adminNotificationEmail;
+app.maskLoginIdentifier = maskLoginIdentifier;
 app.RESTAURANT_FIELD_LABELS = RESTAURANT_FIELD_LABELS;
 app.MENU_FIELD_LABELS = MENU_FIELD_LABELS;
 

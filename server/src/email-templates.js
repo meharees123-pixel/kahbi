@@ -32,7 +32,29 @@ function renderEmail(eventType, data = {}) {
   let subject;
   let lines;
 
-  if (eventType === "MARKETPLACE_LEAD_SUBMITTED") {
+  if (eventType === "ADMIN_AUDIT_EVENT") {
+    const category = headerText(data.category) || "operational";
+    const action = headerText(data.auditAction) || "Business event";
+    title = `KABHI ${category} notification`;
+    subject = `[KABHI] ${category}: ${action}`;
+    lines = [
+      `Event Type: ${displayValue(data.auditAction)}`,
+      `Category: ${displayValue(category)}`,
+      `User Name: ${displayValue(data.userName)}`,
+      `User Email: ${displayValue(data.userEmail)}`,
+      `User Phone: ${displayValue(data.userPhone)}`,
+      `User Role: ${displayValue(data.actorRole)}`,
+      `Restaurant Name: ${displayValue(data.restaurantName)}`,
+      `Timestamp: ${dateText(data.timestamp)}`,
+      `Environment: ${displayValue(data.environment)}`,
+      `IP Address: ${displayValue(data.ipAddress)}`,
+      `Entity: ${displayValue(data.entity)} (${displayValue(data.entityId)})`,
+      `Request ID: ${displayValue(data.requestId)}`,
+      "",
+      "Action Details:",
+      displayValue(data.actionDetails)
+    ];
+  } else if (eventType === "MARKETPLACE_LEAD_SUBMITTED") {
     const name = headerText(data.name) || "Website visitor";
     title = "New marketplace inquiry";
     subject = `[KABHI] Website inquiry: ${name}`;
@@ -187,15 +209,51 @@ function renderEmail(eventType, data = {}) {
     throw new Error(`Unknown email notification type: ${eventType}`);
   }
 
-  const html = [
-    "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#202124;line-height:1.5\">",
-    `<h2 style="color:#176b52">${escapeHtml(title)}</h2>`,
-    "<ul>",
-    ...lines.map((line) => `<li>${escapeHtml(line)}</li>`),
-    "</ul>",
-    "<p>KABHI</p>",
-    "</body></html>"
-  ].join("");
+  if (eventType !== "ADMIN_AUDIT_EVENT") {
+    const actionDetails = lines.filter(Boolean).slice(0, 8).join("; ").slice(0, 1200);
+    lines.push(
+      "",
+      `Event Type: ${displayValue(eventType)}`,
+      `User Name: ${displayValue(data.userName)}`,
+      `User Email: ${displayValue(data.userEmail)}`,
+      `User Phone: ${displayValue(data.userPhone)}`,
+      `Restaurant Name: ${displayValue(data.restaurantName)}`,
+      `Timestamp: ${dateText(data.timestamp)}`,
+      `Action Details: ${actionDetails || "Not provided"}`,
+      `Environment: ${displayValue(data.environment)}`,
+      `IP Address: ${displayValue(data.ipAddress)}`
+    );
+  }
+
+  const html = eventType === "ADMIN_AUDIT_EVENT"
+    ? [
+      "<!doctype html><html><body style=\"margin:0;background:#f4f7f5;font-family:Arial,sans-serif;color:#202124;line-height:1.5\">",
+      "<div style=\"max-width:680px;margin:24px auto;background:#fff;border:1px solid #dfe7e2;border-radius:12px;overflow:hidden\">",
+      "<div style=\"background:#176b52;padding:20px 28px;color:#fff;font-size:20px;font-weight:700\">KABHI <span style=\"font-size:13px;font-weight:400\">ADMIN ALERT</span></div>",
+      `<div style="padding:24px 28px"><h2 style="margin:0 0 16px;color:#176b52">${escapeHtml(title)}</h2>`,
+      `<p style="margin:0 0 18px">${escapeHtml(lines[0])}</p>`,
+      "<table role=\"presentation\" style=\"width:100%;border-collapse:collapse\">",
+      ...lines.slice(1, -3).map((line) => {
+        const separator = line.indexOf(":");
+        const label = separator < 0 ? "" : line.slice(0, separator);
+        const value = separator < 0 ? line : line.slice(separator + 1).trim();
+        return `<tr><th align="left" style="width:160px;padding:9px 10px;border-top:1px solid #e8eee9;color:#52635a;font-size:13px">${escapeHtml(label)}</th><td style="padding:9px 10px;border-top:1px solid #e8eee9;overflow-wrap:anywhere">${escapeHtml(value)}</td></tr>`;
+      }),
+      "</table>",
+      `<h3 style="margin:20px 0 6px;font-size:14px;color:#52635a">${escapeHtml(lines[lines.length - 2])}</h3>`,
+      `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f5;padding:12px;border-radius:6px;font:13px Arial,sans-serif">${escapeHtml(lines[lines.length - 1])}</pre>`,
+      "<p style=\"margin:20px 0 0;color:#52635a;font-size:12px\">Automated administrative notification · Asia/Qatar time</p></div></div></body></html>"
+    ].join("")
+    : [
+      "<!doctype html><html><body style=\"margin:0;background:#f4f7f5;font-family:Arial,sans-serif;color:#202124;line-height:1.5\">",
+      "<div style=\"max-width:680px;margin:24px auto;background:#fff;border:1px solid #dfe7e2;border-radius:12px;overflow:hidden\">",
+      "<div style=\"background:#176b52;padding:20px 28px;color:#fff;font-size:20px;font-weight:700\">KABHI</div>",
+      `<div style="padding:24px 28px"><h2 style="margin:0 0 16px;color:#176b52">${escapeHtml(title)}</h2>`,
+      "<ul style=\"padding-left:20px\">",
+      ...lines.map((line) => line ? `<li style="margin:0 0 6px">${escapeHtml(line)}</li>` : "<li style=\"list-style:none;height:8px\"></li>"),
+      "</ul>",
+      "<p style=\"margin:20px 0 0;color:#52635a;font-size:12px\">Automated KABHI notification · Asia/Qatar time</p></div></div></body></html>"
+    ].join("");
 
   return { subject, text: lines.join("\n"), html };
 }

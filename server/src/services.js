@@ -2,17 +2,29 @@ const { Order, Restaurant, AuditLog, MessageLog, BillingTransaction } = require(
 const { canTransition } = require("./rules");
 const { publishOrderStatusEvent } = require("./order-status-events");
 const { createOrderStatusOutboxEntry, notificationService } = require("./notifications");
+const { emailNotifications } = require("./email-notifications");
+const { currentRequestContext } = require("./request-context");
 
-async function writeAudit({ user, action, entity, entityId, details = {} }) {
-  await AuditLog.create({
-    userId: user ? user._id : null,
-    role: user ? user.role : "SYSTEM",
-    action,
-    entity,
-    entityId: String(entityId || ""),
-    details
-  });
+function createAuditWriter({
+  AuditLogModel = AuditLog,
+  emailNotificationService = emailNotifications,
+  getRequestContext = currentRequestContext
+} = {}) {
+  return async function writeAudit({ user, action, entity, entityId, details = {} }) {
+    const audit = await AuditLogModel.create({
+      userId: user ? user._id : null,
+      role: user ? user.role : "SYSTEM",
+      action,
+      entity,
+      entityId: String(entityId || ""),
+      details
+    });
+    await emailNotificationService.enqueueAuditNotification({ audit, user, context: getRequestContext() });
+    return audit;
+  };
 }
+
+const writeAudit = createAuditWriter();
 
 async function logNotification(order, template, recipient) {
   await MessageLog.create({
@@ -106,4 +118,11 @@ async function expirePendingOrders() {
   return expired.length;
 }
 
-module.exports = { writeAudit, logNotification, changeOrderStatus, expirePendingOrders, restaurantAcceptanceSlaMs };
+module.exports = {
+  createAuditWriter,
+  writeAudit,
+  logNotification,
+  changeOrderStatus,
+  expirePendingOrders,
+  restaurantAcceptanceSlaMs
+};

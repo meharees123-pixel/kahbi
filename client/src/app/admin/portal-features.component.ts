@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
-import { Component, Input, OnChanges, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { AnalyticsService } from '../analytics.service';
@@ -507,6 +507,7 @@ export class PortalFeaturesComponent implements OnChanges {
   private readonly http = inject(HttpClient);
   private readonly api = inject(MARKETPLACE_API_BASE_URL);
   private readonly analytics = inject(AnalyticsService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   @Input({ required: true }) section!: PortalFeatureSection;
 
@@ -630,6 +631,7 @@ export class PortalFeaturesComponent implements OnChanges {
     this.error = error instanceof HttpErrorResponse
       ? error.error?.error || 'The request could not be completed. Please try again.'
       : 'The request could not be completed. Please try again.';
+    this.changeDetector.markForCheck();
   }
 
   private loadNotes(): void {
@@ -735,8 +737,14 @@ export class PortalFeaturesComponent implements OnChanges {
     if (this.isAdmin && this.policyStatus) query.set('status', this.policyStatus);
     const endpoint = this.isAdmin ? '/admin/policies' : '/restaurant/policies';
     this.http.get<{ policies: Policy[] }>(`${this.api}${endpoint}?${query}`, { headers: this.headers() })
-      .pipe(finalize(() => this.loading = false)).subscribe({
-        next: ({ policies }) => this.policies = policies,
+      .pipe(finalize(() => {
+        this.loading = false;
+        this.changeDetector.markForCheck();
+      })).subscribe({
+        next: ({ policies }) => {
+          this.policies = policies;
+          this.changeDetector.markForCheck();
+        },
         error: (error) => this.handleError(error)
       });
   }
@@ -747,6 +755,7 @@ export class PortalFeaturesComponent implements OnChanges {
       next: ({ restaurants }) => {
         this.policyRestaurants = restaurants;
         this.policyRestaurantsLoaded = true;
+        this.changeDetector.markForCheck();
       },
       error: (error) => this.handleError(error)
     });
@@ -770,10 +779,14 @@ export class PortalFeaturesComponent implements OnChanges {
       ? this.http.patch<{ policy: Policy; versionCreated: boolean }>(`${this.api}/admin/policies/${this.editingPolicyId}`, payload, { headers: this.headers() })
       : this.http.post<{ policy: Policy }>(`${this.api}/admin/policies`, payload, { headers: this.headers() });
     this.saving = true;
-    request.pipe(finalize(() => this.saving = false)).subscribe({
+    request.pipe(finalize(() => {
+      this.saving = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
       next: (result) => {
         this.success = 'versionCreated' in result && result.versionCreated ? 'A new draft version was created.' : 'Policy draft saved.';
         this.resetPolicy();
+        this.changeDetector.markForCheck();
         this.loadPolicies();
       },
       error: (error) => this.handleError(error)
@@ -824,7 +837,10 @@ export class PortalFeaturesComponent implements OnChanges {
   loadPolicyVersions(policy: Policy): void {
     this.selectedPolicy = policy;
     this.http.get<{ policies: (Policy & { updatedAt: string })[] }>(`${this.api}/admin/policies/${policy._id}/versions`, { headers: this.headers() }).subscribe({
-      next: ({ policies }) => this.policyHistory = policies,
+      next: ({ policies }) => {
+        this.policyHistory = policies;
+        this.changeDetector.markForCheck();
+      },
       error: (error) => this.handleError(error)
     });
   }
@@ -838,6 +854,7 @@ export class PortalFeaturesComponent implements OnChanges {
       next: (result) => {
         this.policyAcceptances = result.acceptances;
         this.restaurantAcceptanceStatus = result.restaurants;
+        this.changeDetector.markForCheck();
       },
       error: (error) => this.handleError(error)
     });
@@ -846,10 +863,14 @@ export class PortalFeaturesComponent implements OnChanges {
   openRestaurantPolicy(policy: Policy): void {
     this.loading = true;
     this.http.get<{ policy: Policy }>(`${this.api}/restaurant/policies/${policy._id}`, { headers: this.headers() })
-      .pipe(finalize(() => this.loading = false)).subscribe({
+      .pipe(finalize(() => {
+        this.loading = false;
+        this.changeDetector.markForCheck();
+      })).subscribe({
         next: ({ policy: fullPolicy }) => {
           this.selectedPolicy = fullPolicy;
           this.analytics.trackEvent('policy_viewed', { policyId: fullPolicy._id, version: fullPolicy.version });
+          this.changeDetector.markForCheck();
         },
         error: (error) => this.handleError(error)
       });
@@ -873,6 +894,7 @@ export class PortalFeaturesComponent implements OnChanges {
         this.success = `Your response was recorded: ${action.toLowerCase()}.`;
         this.analytics.trackEvent('policy_response', { policyId: policy._id, action });
         this.selectedPolicy = null;
+        this.changeDetector.markForCheck();
         this.loadPolicies();
       },
       error: (error) => this.handleError(error)
@@ -923,7 +945,10 @@ export class PortalFeaturesComponent implements OnChanges {
     this.http.get<NonNullable<PortalFeaturesComponent['operationsAnalytics']>>(
       `${this.api}/admin/analytics/operations`, { headers: this.headers() }
     ).subscribe({
-      next: (analytics) => this.operationsAnalytics = analytics,
+      next: (analytics) => {
+        this.operationsAnalytics = analytics;
+        this.changeDetector.markForCheck();
+      },
       error: (error) => this.handleError(error)
     });
   }
@@ -1044,7 +1069,11 @@ export class PortalFeaturesComponent implements OnChanges {
 
   private loadNotifications(): void {
     this.http.get<{ notifications: PortalNotification[]; unreadCount: number }>(`${this.api}/portal-notifications?limit=8`, { headers: this.headers() }).subscribe({
-      next: (result) => { this.notifications = result.notifications; this.unreadCount = result.unreadCount; },
+      next: (result) => {
+        this.notifications = result.notifications;
+        this.unreadCount = result.unreadCount;
+        this.changeDetector.markForCheck();
+      },
       error: (error) => this.handleError(error)
     });
   }
