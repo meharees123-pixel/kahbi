@@ -137,6 +137,16 @@ function validateMarketplaceLead(payload) {
   return { data: { name, email, phone, leadType, businessType, message } };
 }
 
+function responseText(response) {
+  if (typeof response?.output_text === "string") return response.output_text;
+  if (!Array.isArray(response?.output)) return "";
+  const text = response.output
+    .filter((entry) => entry?.type === "message" && Array.isArray(entry.content))
+    .flatMap((entry) => entry.content)
+    .find((entry) => entry?.type === "output_text")?.text;
+  return typeof text === "string" ? text : "";
+}
+
 function tokenize(text) {
   return [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [])];
 }
@@ -159,6 +169,16 @@ function createMarketplaceSupport({ env = process.env, fetchImpl = globalThis.fe
   let knowledgeIndex = null;
   let indexedEmbeddingModel = "";
 
+  function providerFailure(message, stage, model, response, cause) {
+    const error = new Error(message);
+    error.stage = stage;
+    error.model = model;
+    error.providerStatus = response?.status || null;
+    error.providerRequestId = response?.headers?.get?.("x-request-id") || null;
+    if (cause) error.cause = cause;
+    return error;
+  }
+
   async function requestOpenAi({ apiKey, stage, model, endpoint, body }) {
     let response;
     try {
@@ -169,22 +189,21 @@ function createMarketplaceSupport({ env = process.env, fetchImpl = globalThis.fe
         signal: AbortSignal.timeout(20000)
       });
     } catch (cause) {
-      const error = new Error("Marketplace support provider request failed.");
-      error.stage = stage;
-      error.model = model;
-      error.cause = cause;
-      throw error;
+      throw providerFailure("Marketplace support provider request failed.", stage, model, null, cause);
     }
 
     if (!response.ok) {
-      const error = new Error("Marketplace support provider request failed.");
-      error.stage = stage;
-      error.model = model;
-      error.providerStatus = response.status;
-      error.providerRequestId = response.headers.get("x-request-id");
-      throw error;
+      throw providerFailure("Marketplace support provider request failed.", stage, model, response);
     }
     return response;
+  }
+
+  async function readProviderJson(response, stage, model) {
+    try {
+      return await response.json();
+    } catch (cause) {
+      throw providerFailure("Marketplace support provider returned invalid JSON.", stage, model, response, cause);
+    }
   }
 
   async function requestEmbeddings(input, apiKey) {
@@ -196,12 +215,14 @@ function createMarketplaceSupport({ env = process.env, fetchImpl = globalThis.fe
       endpoint: "https://api.openai.com/v1/embeddings",
       body: { model, input }
     });
-    const result = await response.json();
-    if (!Array.isArray(result.data) || result.data.length !== input.length) throw new Error("Marketplace embeddings were incomplete.");
+    const result = await readProviderJson(response, "embeddings", model);
+    if (!Array.isArray(result.data) || result.data.length !== input.length) {
+      throw providerFailure("Marketplace embeddings were incomplete.", "embeddings", model, response);
+    }
     const ordered = [...result.data].sort((left, right) => left.index - right.index);
     if (ordered.some((item, index) => item.index !== index || !Array.isArray(item.embedding) ||
       item.embedding.length === 0 || !item.embedding.every(Number.isFinite))) {
-      throw new Error("Marketplace embeddings were invalid.");
+      throw providerFailure("Marketplace embeddings were invalid.", "embeddings", model, response);
     }
     return ordered.map((item) => item.embedding);
   }
@@ -283,12 +304,13 @@ function createMarketplaceSupport({ env = process.env, fetchImpl = globalThis.fe
         max_output_tokens: 300
       }
     });
-    const result = await response.json();
-    if (typeof result.output_text !== "string" || !result.output_text.trim()) {
-      throw new Error("Marketplace support response was empty.");
+    const result = await readProviderJson(response, "response", model);
+    const reply = responseText(result);
+    if (!reply.trim()) {
+      throw providerFailure("Marketplace support response was empty.", "response", model, response);
     }
     return {
-      reply: result.output_text.trim(),
+      reply: reply.trim(),
       sources: relevantSources.map(({ title, href }) => ({ title, href }))
     };
   }

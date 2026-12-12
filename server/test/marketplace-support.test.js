@@ -93,6 +93,40 @@ test("marketplace support provider failures include safe stage and request diagn
   );
 });
 
+test("marketplace support reads assistant text from the raw Responses API output array", async () => {
+  const service = createMarketplaceSupport({
+    env: { OPENAI_MARKETPLACE_API_KEY: "test-key" },
+    fetchImpl: async (url, options) => {
+      if (url.endsWith("/embeddings")) {
+        const { input } = JSON.parse(options.body);
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "req_embeddings_test" },
+          json: async () => ({
+            data: input.map((_, index) => ({ index, embedding: [1, 0] }))
+          })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "req_response_test" },
+        json: async () => ({
+          output: [{
+            type: "message",
+            content: [{ type: "output_text", text: "KABHI helps customers discover local restaurants." }]
+          }]
+        })
+      };
+    }
+  });
+
+  const result = await service.answer([{ role: "user", content: "What is KABHI?" }]);
+  assert.equal(result.reply, "KABHI helps customers discover local restaurants.");
+  assert.ok(result.sources.length > 0);
+});
+
 test("marketplace contact validation sanitizes, validates, and rejects honeypot submissions", () => {
   assert.deepEqual(validateMarketplaceLead({
     name: "  Noor\nAl-Kuwari ",
