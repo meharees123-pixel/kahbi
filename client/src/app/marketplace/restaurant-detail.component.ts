@@ -1,5 +1,5 @@
 import { CurrencyPipe, DecimalPipe } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { NgIcon } from '@ng-icons/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { RestaurantDetail, MarketplaceApiService, PublicMenuItem, PublicRestaurant } from './marketplace-api.service';
@@ -19,6 +19,7 @@ export class RestaurantDetailComponent implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
   private readonly analytics = inject(AnalyticsService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   detail: RestaurantDetail | null = null;
   loading = true;
@@ -53,6 +54,7 @@ export class RestaurantDetailComponent implements OnInit {
       next: (detail) => {
         this.detail = detail;
         this.loading = false;
+        this.changeDetector.markForCheck();
         this.analytics.trackEvent('restaurant_view', { restaurantId: detail.restaurant._id });
         this.analytics.trackEvent('restaurant_menu_open', { restaurantId: detail.restaurant._id });
         for (const item of detail.items) {
@@ -63,6 +65,7 @@ export class RestaurantDetailComponent implements OnInit {
       error: () => {
         this.failed = true;
         this.loading = false;
+        this.changeDetector.markForCheck();
       }
     });
   }

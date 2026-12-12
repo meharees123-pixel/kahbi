@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -22,6 +22,7 @@ export class RestaurantDirectoryComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   restaurants: PublicRestaurant[] = [];
   loading = true;
@@ -53,6 +54,7 @@ export class RestaurantDirectoryComponent implements OnInit {
     });
     this.route.queryParamMap.subscribe((params) => {
       this.search = (params.get('q') || params.get('search') || '').slice(0, 80);
+      this.changeDetector.markForCheck();
       this.load();
     });
   }
@@ -72,10 +74,12 @@ export class RestaurantDirectoryComponent implements OnInit {
       next: (result) => {
         this.restaurants = result.restaurants;
         this.loading = false;
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.failed = true;
         this.loading = false;
+        this.changeDetector.markForCheck();
       }
     });
   }

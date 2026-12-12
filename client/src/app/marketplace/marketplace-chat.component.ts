@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { NgIcon } from '@ng-icons/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -19,6 +19,7 @@ export class MarketplaceChatComponent implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
   private readonly analytics = inject(AnalyticsService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   messages: (MarketplaceChatMessage & { sources?: MarketplaceChatSource[] })[] = [
     { role: 'assistant', content: 'Hi, I’m your KABHI marketplace guide. Ask me about how KABHI works, restaurant onboarding, AI discovery, or delivery.' }
@@ -51,19 +52,21 @@ export class MarketplaceChatComponent implements OnInit {
     const startedAt = Date.now();
     this.api.sendMarketplaceChat(context).subscribe({
       next: (response) => {
+        const sources = response.sources.filter((source) => source.href.startsWith('/') && !source.href.startsWith('//'));
+        this.messages = [...this.messages, { role: 'assistant', content: response.reply, sources }];
+        this.sending = false;
+        this.changeDetector.markForCheck();
         this.analytics.trackEvent('ai_chat_recommendation_generated', {
           responseType: 'marketplace_support',
           recommendationCount: response.sources.length,
           responseTimeMs: Date.now() - startedAt
         });
-        const sources = response.sources.filter((source) => source.href.startsWith('/') && !source.href.startsWith('//'));
-        this.messages = [...this.messages, { role: 'assistant', content: response.reply, sources }];
-        this.sending = false;
       },
       error: () => {
         this.messages = [...this.messages, { role: 'assistant', content: 'I can’t reach the marketplace guide right now. Please try again in a moment, or browse the FAQs.' }];
         this.error = 'The marketplace help service is temporarily unavailable.';
         this.sending = false;
+        this.changeDetector.markForCheck();
       }
     });
   }

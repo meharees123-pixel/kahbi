@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { NgIcon } from '@ng-icons/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -22,6 +22,7 @@ export class SeoPageComponent implements OnInit {
   private readonly seo = inject(MarketplaceSeoService);
   private readonly api = inject(MarketplaceApiService);
   private readonly analytics = inject(AnalyticsService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   page: PublicSeoPage | null = null;
   path = '';
@@ -131,8 +132,14 @@ export class SeoPageComponent implements OnInit {
     if (this.path.startsWith('cuisine/') || this.path.startsWith('location/')) {
       const filter = this.path.startsWith('cuisine/') ? this.page.title.split(' in ')[0] : this.page.title.replace('Food Delivery in ', '');
       this.api.getRestaurants(filter).subscribe({
-        next: (result) => this.relatedRestaurants = result.restaurants.slice(0, 6),
-        error: () => this.relatedRestaurants = []
+        next: (result) => {
+          this.relatedRestaurants = result.restaurants.slice(0, 6);
+          this.changeDetector.markForCheck();
+        },
+        error: () => {
+          this.relatedRestaurants = [];
+          this.changeDetector.markForCheck();
+        }
       });
     }
   }
@@ -191,9 +198,13 @@ export class SeoPageComponent implements OnInit {
     this.api.submitLead(this.lead).subscribe({
       next: () => {
         this.leadState = 'sent';
+        this.changeDetector.markForCheck();
         this.analytics.trackEvent('contact_sales_clicked', { source: this.path });
       },
-      error: () => this.leadState = 'error'
+      error: () => {
+        this.leadState = 'error';
+        this.changeDetector.markForCheck();
+      }
     });
   }
 
@@ -221,10 +232,12 @@ export class SeoPageComponent implements OnInit {
         this.faqResults = response.results;
         this.faqSearchStatus = response.results.length ? '' : 'No close matches yet. Try another question or contact our team.';
         this.faqSearching = false;
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.faqSearchStatus = 'FAQ search is temporarily unavailable. Please try again or contact our team.';
         this.faqSearching = false;
+        this.changeDetector.markForCheck();
       }
     });
   }

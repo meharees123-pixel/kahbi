@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MarketplaceApiService, PublicDishDetail } from './marketplace-api.service';
@@ -81,6 +81,7 @@ export class DishDetailComponent implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
   private readonly analytics = inject(AnalyticsService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   detail: PublicDishDetail | null = null;
   loading = true;
@@ -101,6 +102,7 @@ export class DishDetailComponent implements OnInit {
       next: (detail) => {
         this.detail = detail;
         this.loading = false;
+        this.changeDetector.markForCheck();
         this.analytics.trackEvent('restaurant_view', { restaurantId: detail.restaurant._id });
         this.analytics.trackEvent('restaurant_menu_open', { restaurantId: detail.restaurant._id });
         this.analytics.trackEvent('menu_item_view', { restaurantId: detail.restaurant._id, menuItemId: detail.item._id });
@@ -109,6 +111,7 @@ export class DishDetailComponent implements OnInit {
       error: () => {
         this.failed = true;
         this.loading = false;
+        this.changeDetector.markForCheck();
         this.seo.update({ title: 'Menu item listing | KABHI', description: 'Menu item details are temporarily unavailable.', path: `dish/${this.slug}` });
       }
     });

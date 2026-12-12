@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
@@ -19,6 +19,7 @@ export class MarketplaceHomeComponent implements OnInit {
   private readonly api = inject(MarketplaceApiService);
   private readonly seo = inject(MarketplaceSeoService);
   private readonly router = inject(Router);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   searchText = '';
   stats: MarketplaceStats | null = null;
@@ -40,8 +41,14 @@ export class MarketplaceHomeComponent implements OnInit {
       schema: [this.seo.organizationSchema(), this.seo.websiteSchema(), this.seo.webApplicationSchema()]
     });
     this.api.getStats().subscribe({
-      next: (stats) => this.stats = stats,
-      error: () => this.statsUnavailable = true
+      next: (stats) => {
+        this.stats = stats;
+        this.changeDetector.markForCheck();
+      },
+      error: () => {
+        this.statsUnavailable = true;
+        this.changeDetector.markForCheck();
+      }
     });
   }
 

@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { NgIcon } from '@ng-icons/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MarketplaceSeoService } from '../marketplace/seo.service';
@@ -18,6 +18,7 @@ export class BlogPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly seo = inject(MarketplaceSeoService);
   private readonly api = inject(MarketplaceApiService);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   readonly articles = blogArticles;
   article = blogArticles[0];
@@ -88,10 +89,12 @@ export class BlogPageComponent implements OnInit {
       next: (result) => {
         this.relatedRestaurants = result.restaurants.slice(0, 3);
         this.relatedRestaurantsLoading = false;
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.relatedRestaurantsError = true;
         this.relatedRestaurantsLoading = false;
+        this.changeDetector.markForCheck();
       }
     });
   }
