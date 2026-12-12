@@ -960,6 +960,11 @@ export class AppComponent implements OnInit, OnDestroy {
   completedRestaurantOrdersTotalPages = 0;
   completedRestaurantOrdersLoading = false;
   restaurantMenu: MenuItem[] = [];
+  readonly menuManagementPageSize = 10;
+  restaurantMenuSearch = '';
+  restaurantMenuCategoryFilter = 'ALL';
+  restaurantMenuAvailabilityFilter = 'ALL';
+  restaurantMenuPage = 1;
   menuItemAvailabilitySaving: Record<string, boolean> = {};
   restaurantServiceRadiusMeters = 5000;
   restaurantServiceRadiusSaving = false;
@@ -981,6 +986,12 @@ export class AppComponent implements OnInit, OnDestroy {
   adminSearchKeywordsDraft = '';
   adminRestaurantSearch = '';
   adminMenu: MenuItem[] = [];
+  adminMenuSearch = '';
+  adminMenuCategoryFilter = 'ALL';
+  adminMenuStatusFilter: 'ALL' | 'ACTIVE' | 'INACTIVE' | 'PENDING_REVIEW' | 'REJECTED' = 'ALL';
+  adminMenuPage = 1;
+  private adminMenuSearchTerms = new Map<string, string>();
+  private adminMenuCategoriesById = new Map<string, string>();
   allOrders: Order[] = [];
   metrics: { [key: string]: number } = {};
   readonly reportMonths = Array.from({ length: 12 }, (_, index) => ({
@@ -1756,6 +1767,153 @@ export class AppComponent implements OnInit, OnDestroy {
 
   menuItemsForCategory(category: string): MenuItem[] {
     return this.menu.filter((item) => (item.category.trim() || 'Other') === category);
+  }
+
+  get restaurantMenuCategories(): string[] {
+    return this.menuCategoriesFor(this.restaurantMenu);
+  }
+
+  get filteredRestaurantMenuItems(): MenuItem[] {
+    return this.filterMenuItems(
+      this.restaurantMenu,
+      this.restaurantMenuSearch,
+      this.restaurantMenuCategoryFilter,
+      this.restaurantMenuAvailabilityFilter
+    );
+  }
+
+  get restaurantMenuPageItems(): MenuItem[] {
+    return this.menuItemsOnPage(this.filteredRestaurantMenuItems, this.restaurantMenuPage);
+  }
+
+  get restaurantMenuTotalPages(): number {
+    return this.menuPageCount(this.filteredRestaurantMenuItems.length);
+  }
+
+  get restaurantMenuCurrentPage(): number {
+    return this.safeMenuPage(this.restaurantMenuPage, this.filteredRestaurantMenuItems.length);
+  }
+
+  get restaurantMenuFirstItem(): number {
+    return this.menuPageFirstItem(this.filteredRestaurantMenuItems.length, this.restaurantMenuPage);
+  }
+
+  get restaurantMenuLastItem(): number {
+    return this.menuPageLastItem(this.filteredRestaurantMenuItems.length, this.restaurantMenuPage);
+  }
+
+  get filteredAdminMenuItems(): MenuItem[] {
+    const query = this.adminMenuSearch.trim().toLowerCase();
+    return this.adminMenu.filter((item) => {
+      const searchTerms = this.adminMenuSearchTerms.get(item._id) || this.menuItemSearchTerms(item);
+      if (query && !searchTerms.includes(query)) return false;
+      const category = this.adminMenuCategoriesById.get(item._id) || item.category.trim() || 'Other';
+      if (this.adminMenuCategoryFilter !== 'ALL' && category !== this.adminMenuCategoryFilter) return false;
+      if (this.adminMenuStatusFilter === 'ACTIVE' && item.active === false) return false;
+      if (this.adminMenuStatusFilter === 'INACTIVE' && item.active !== false) return false;
+      if (this.adminMenuStatusFilter === 'PENDING_REVIEW' && item.approvalStatus !== 'PENDING_REVIEW') return false;
+      if (this.adminMenuStatusFilter === 'REJECTED' && item.approvalStatus !== 'REJECTED') return false;
+      return true;
+    });
+  }
+
+  get adminMenuCategories(): string[] {
+    return [...new Set(this.adminMenu.map((item) =>
+      this.adminMenuCategoriesById.get(item._id) || item.category.trim() || 'Other'
+    ))].sort((left, right) => left.localeCompare(right));
+  }
+
+  get adminMenuPageItems(): MenuItem[] {
+    return this.menuItemsOnPage(this.filteredAdminMenuItems, this.adminMenuPage);
+  }
+
+  get adminMenuTotalPages(): number {
+    return this.menuPageCount(this.filteredAdminMenuItems.length);
+  }
+
+  get adminMenuCurrentPage(): number {
+    return this.safeMenuPage(this.adminMenuPage, this.filteredAdminMenuItems.length);
+  }
+
+  get adminMenuFirstItem(): number {
+    return this.menuPageFirstItem(this.filteredAdminMenuItems.length, this.adminMenuPage);
+  }
+
+  get adminMenuLastItem(): number {
+    return this.menuPageLastItem(this.filteredAdminMenuItems.length, this.adminMenuPage);
+  }
+
+  previousRestaurantMenuPage(): void {
+    this.restaurantMenuPage = Math.max(1, this.restaurantMenuCurrentPage - 1);
+  }
+
+  nextRestaurantMenuPage(): void {
+    this.restaurantMenuPage = Math.min(this.restaurantMenuTotalPages, this.restaurantMenuCurrentPage + 1);
+  }
+
+  previousAdminMenuPage(): void {
+    this.adminMenuPage = Math.max(1, this.adminMenuCurrentPage - 1);
+  }
+
+  nextAdminMenuPage(): void {
+    this.adminMenuPage = Math.min(this.adminMenuTotalPages, this.adminMenuCurrentPage + 1);
+  }
+
+  clearRestaurantMenuFilters(): void {
+    this.restaurantMenuSearch = '';
+    this.restaurantMenuCategoryFilter = 'ALL';
+    this.restaurantMenuAvailabilityFilter = 'ALL';
+    this.restaurantMenuPage = 1;
+  }
+
+  clearAdminMenuFilters(): void {
+    this.adminMenuSearch = '';
+    this.adminMenuCategoryFilter = 'ALL';
+    this.adminMenuStatusFilter = 'ALL';
+    this.adminMenuPage = 1;
+  }
+
+  private menuCategoriesFor(items: MenuItem[]): string[] {
+    return [...new Set(items.map((item) => item.category.trim() || 'Other'))]
+      .sort((left, right) => left.localeCompare(right));
+  }
+
+  private menuItemSearchTerms(item: MenuItem): string {
+    return [item.name, item.category, item.description, item.itemCode, item.customizationOptions, item._id]
+      .filter((value): value is string => typeof value === 'string')
+      .join(' ')
+      .toLowerCase();
+  }
+
+  private filterMenuItems(items: MenuItem[], search: string, category: string, availability: string): MenuItem[] {
+    const query = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (query && !this.menuItemSearchTerms(item).includes(query)) return false;
+      if (category !== 'ALL' && (item.category.trim() || 'Other') !== category) return false;
+      return availability === 'ALL' || item.availability === availability;
+    });
+  }
+
+  private menuPageCount(itemCount: number): number {
+    return Math.max(1, Math.ceil(itemCount / this.menuManagementPageSize));
+  }
+
+  private safeMenuPage(page: number, itemCount: number): number {
+    return Math.min(Math.max(1, page), this.menuPageCount(itemCount));
+  }
+
+  private menuItemsOnPage(items: MenuItem[], page: number): MenuItem[] {
+    const currentPage = this.safeMenuPage(page, items.length);
+    const start = (currentPage - 1) * this.menuManagementPageSize;
+    return items.slice(start, start + this.menuManagementPageSize);
+  }
+
+  private menuPageFirstItem(itemCount: number, page: number): number {
+    return itemCount ? (this.safeMenuPage(page, itemCount) - 1) * this.menuManagementPageSize + 1 : 0;
+  }
+
+  private menuPageLastItem(itemCount: number, page: number): number {
+    return Math.min(this.safeMenuPage(page, itemCount) * this.menuManagementPageSize, itemCount);
   }
 
   get subtotal(): number {
@@ -6969,6 +7127,12 @@ export class AppComponent implements OnInit, OnDestroy {
         this.adminSearchKeywordsDraft = restaurant.searchKeywords?.join(', ') || '';
         this.adminRestaurantImageDraft = '';
         this.adminMenu = [];
+        this.adminMenuSearchTerms.clear();
+        this.adminMenuCategoriesById.clear();
+        this.adminMenuSearch = '';
+        this.adminMenuCategoryFilter = 'ALL';
+        this.adminMenuStatusFilter = 'ALL';
+        this.adminMenuPage = 1;
         this.adminMenuImageDrafts = {};
         this.view = 'adminRestaurantEditor';
         this.notice = `${restaurant.name} added. Add its menu items here.`;
@@ -7015,10 +7179,20 @@ export class AppComponent implements OnInit, OnDestroy {
     this.adminRestaurantImageDraft = '';
     this.adminMenuImageDrafts = {};
     this.adminMenu = [];
+    this.adminMenuSearchTerms.clear();
+    this.adminMenuCategoriesById.clear();
+    this.adminMenuSearch = '';
+    this.adminMenuCategoryFilter = 'ALL';
+    this.adminMenuStatusFilter = 'ALL';
+    this.adminMenuPage = 1;
     if (!this.adminRestaurant) return;
     this.view = 'adminRestaurantEditor';
     this.http.get<{ items: MenuItem[] }>(`${this.api}/admin/restaurants/${this.adminRestaurant._id}/menu`, { headers: this.headers() }).subscribe({
-      next: ({ items }) => (this.adminMenu = items),
+      next: ({ items }) => {
+        this.adminMenu = items;
+        this.adminMenuSearchTerms = new Map(items.map((item) => [item._id, this.menuItemSearchTerms(item)]));
+        this.adminMenuCategoriesById = new Map(items.map((item) => [item._id, item.category.trim() || 'Other']));
+      },
       error: (error) => this.showError(error)
     });
   }
@@ -7152,6 +7326,9 @@ export class AppComponent implements OnInit, OnDestroy {
     }, { headers: this.headers() }).subscribe({
       next: ({ item }) => {
         this.adminMenu = [...this.adminMenu, item];
+        this.adminMenuSearchTerms.set(item._id, this.menuItemSearchTerms(item));
+        this.adminMenuCategoriesById.set(item._id, item.category.trim() || 'Other');
+        this.adminMenuPage = 1;
         this.newAdminItemName = '';
         this.newAdminItemCategory = '';
         this.newAdminItemPrice = 0;
@@ -7177,6 +7354,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.http.patch<{ item: MenuItem }>(`${this.api}/admin/menu/${item._id}`, updates, { headers: this.headers() }).subscribe({
       next: ({ item: updated }) => {
         this.adminMenu = this.adminMenu.map((entry) => entry._id === updated._id ? updated : entry);
+        this.adminMenuSearchTerms.set(updated._id, this.menuItemSearchTerms(updated));
+        this.adminMenuCategoriesById.set(updated._id, updated.category.trim() || 'Other');
         delete this.adminMenuImageDrafts[updated._id];
         this.notice = `${updated.name} updated.`;
       },
