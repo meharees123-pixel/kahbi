@@ -159,15 +159,43 @@ function createMarketplaceSupport({ env = process.env, fetchImpl = globalThis.fe
   let knowledgeIndex = null;
   let indexedEmbeddingModel = "";
 
+  async function requestOpenAi({ apiKey, stage, model, endpoint, body }) {
+    let response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000)
+      });
+    } catch (cause) {
+      const error = new Error("Marketplace support provider request failed.");
+      error.stage = stage;
+      error.model = model;
+      error.cause = cause;
+      throw error;
+    }
+
+    if (!response.ok) {
+      const error = new Error("Marketplace support provider request failed.");
+      error.stage = stage;
+      error.model = model;
+      error.providerStatus = response.status;
+      error.providerRequestId = response.headers.get("x-request-id");
+      throw error;
+    }
+    return response;
+  }
+
   async function requestEmbeddings(input, apiKey) {
     const model = env.OPENAI_MARKETPLACE_EMBEDDING_MODEL || "text-embedding-3-small";
-    const response = await fetchImpl("https://api.openai.com/v1/embeddings", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, input }),
-      signal: AbortSignal.timeout(20000)
+    const response = await requestOpenAi({
+      apiKey,
+      stage: "embeddings",
+      model,
+      endpoint: "https://api.openai.com/v1/embeddings",
+      body: { model, input }
     });
-    if (!response.ok) throw new Error("Marketplace embedding request failed.");
     const result = await response.json();
     if (!Array.isArray(result.data) || result.data.length !== input.length) throw new Error("Marketplace embeddings were incomplete.");
     const ordered = [...result.data].sort((left, right) => left.index - right.index);
@@ -242,18 +270,19 @@ function createMarketplaceSupport({ env = process.env, fetchImpl = globalThis.fe
     }
 
     const instructions = `${CHAT_SYSTEM_INSTRUCTIONS}\n\nVerified reference notes:\n${relevantSources.map((source) => `[${source.title}] (${source.href})\n${source.excerpt}`).join("\n\n")}`;
-    const response = await fetchImpl("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: env.OPENAI_MARKETPLACE_MODEL || "gpt-4.1-mini",
+    const model = env.OPENAI_MARKETPLACE_MODEL || "gpt-4.1-mini";
+    const response = await requestOpenAi({
+      apiKey,
+      stage: "response",
+      model,
+      endpoint: "https://api.openai.com/v1/responses",
+      body: {
+        model,
         instructions,
         input: messages,
         max_output_tokens: 300
-      }),
-      signal: AbortSignal.timeout(20000)
+      }
     });
-    if (!response.ok) throw new Error("Marketplace support response request failed.");
     const result = await response.json();
     if (typeof result.output_text !== "string" || !result.output_text.trim()) {
       throw new Error("Marketplace support response was empty.");

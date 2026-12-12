@@ -4,6 +4,7 @@ const app = require("../src/app");
 const models = require("../src/models");
 const { emailNotifications } = require("../src/email-notifications");
 const {
+  createMarketplaceSupport,
   normalizeChatMessages,
   searchKnowledgeByKeywords,
   validateMarketplaceLead
@@ -37,6 +38,59 @@ test("marketplace FAQ retrieval ranks the verified delivery and pricing notes", 
   assert.match(delivery[0].excerpt, /Restaurants prepare orders and arrange delivery directly/);
   const pricing = searchKnowledgeByKeywords("What commission fees are charged?");
   assert.equal(pricing[0].title, "Restaurant pricing and commission");
+});
+
+test("marketplace support provider failures include safe stage and request diagnostics", async () => {
+  const service = createMarketplaceSupport({
+    env: {
+      OPENAI_MARKETPLACE_API_KEY: "test-key",
+      OPENAI_MARKETPLACE_EMBEDDING_MODEL: "test-embedding-model"
+    },
+    fetchImpl: async (url) => ({
+      ok: false,
+      status: 401,
+      headers: { get: (name) => name === "x-request-id" ? "req_embeddings_test" : null }
+    })
+  });
+
+  await assert.rejects(
+    service.answer([{ role: "user", content: "What is KABHI?" }]),
+    (error) => error.stage === "embeddings"
+      && error.model === "test-embedding-model"
+      && error.providerStatus === 401
+      && error.providerRequestId === "req_embeddings_test"
+  );
+
+  const responseService = createMarketplaceSupport({
+    env: {
+      OPENAI_MARKETPLACE_API_KEY: "test-key",
+      OPENAI_MARKETPLACE_MODEL: "test-response-model"
+    },
+    fetchImpl: async (url, options) => {
+      if (url.endsWith("/embeddings")) {
+        const { input } = JSON.parse(options.body);
+        return {
+          ok: true,
+          json: async () => ({
+            data: input.map((_, index) => ({ index, embedding: [1, 0] }))
+          })
+        };
+      }
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: (name) => name === "x-request-id" ? "req_response_test" : null }
+      };
+    }
+  });
+
+  await assert.rejects(
+    responseService.answer([{ role: "user", content: "What is KABHI?" }]),
+    (error) => error.stage === "response"
+      && error.model === "test-response-model"
+      && error.providerStatus === 429
+      && error.providerRequestId === "req_response_test"
+  );
 });
 
 test("marketplace contact validation sanitizes, validates, and rejects honeypot submissions", () => {

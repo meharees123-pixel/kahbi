@@ -1807,7 +1807,16 @@ app.post("/api/public/marketplace-chat", marketplaceChatRateLimit, asyncRoute(as
     return res.json(await marketplaceSupport.answer(messages));
   } catch (error) {
     const status = Number(error.status) === 503 ? 503 : 502;
-    if (status !== 503) console.error("Marketplace support assistant request failed:", error.name || "Error");
+    if (status !== 503) {
+      console.error("Marketplace support assistant request failed:", JSON.stringify({
+        stage: error.stage || null,
+        model: error.model || null,
+        providerStatus: error.providerStatus || null,
+        providerRequestId: error.providerRequestId || null,
+        causeCode: error.cause?.code || null,
+        errorName: error.name || "Error"
+      }));
+    }
     return res.status(status).json({
       error: status === 503
         ? error.message
