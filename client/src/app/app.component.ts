@@ -2114,12 +2114,14 @@ export class AppComponent implements OnInit, OnDestroy {
   returnFromLegal(): void {
     this.view = 'partnerRegistration';
     window.history.pushState(null, '', '/partner/register');
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   openLegalPage(path: string): void {
     this.legalPage = path.includes('privacy') ? 'privacy' : path.includes('policies') ? 'policies' : path.includes('contact') ? 'contact' : path.includes('about') ? 'about' : 'terms';
     this.view = 'legal';
     window.history.pushState(null, '', path);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   private createPartnerAccessToken(): string {
@@ -2596,6 +2598,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   navigateHome(): void {
     this.authModalOpen = false;
+    window.scrollTo({ top: 0, behavior: 'auto' });
     if (this.user) {
       if (this.user.role === 'CUSTOMER') {
         window.history.pushState(null, '', '/');
@@ -2622,7 +2625,7 @@ export class AppComponent implements OnInit, OnDestroy {
     window.history.pushState(null, '', '/restaurants');
     this.updateOrderingSeo('/restaurants');
     this.loadRestaurants();
-    window.setTimeout(() => document.getElementById('restaurant-grid')?.scrollIntoView({ behavior: 'smooth' }), 0);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   navigateOffers(): void {
@@ -2630,6 +2633,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.search = 'Current offers';
     window.history.pushState(null, '', '/search?search=Current%20offers');
     this.updateOrderingSeo('/search');
+    window.scrollTo({ top: 0, behavior: 'auto' });
     this.searchRestaurants();
   }
 
@@ -2638,7 +2642,8 @@ export class AppComponent implements OnInit, OnDestroy {
     window.history.pushState(null, '', '/search');
     this.updateOrderingSeo('/search');
     this.loadRestaurants();
-    window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    window.setTimeout(() => document.getElementById('restaurant-search')?.focus({ preventScroll: true }), 0);
   }
 
   focusRestaurantSearch(): void {
@@ -2754,9 +2759,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.loadRestaurants();
       if (searchQuery) window.setTimeout(() => this.searchRestaurants(), 0);
       else if (route === '/search' || route === '/app/search') {
-        window.setTimeout(() => document.getElementById('restaurant-search')?.focus(), 0);
-      } else if (route === '/restaurants') {
-        window.setTimeout(() => document.getElementById('restaurant-grid')?.scrollIntoView({ behavior: 'smooth' }), 0);
+        window.setTimeout(() => document.getElementById('restaurant-search')?.focus({ preventScroll: true }), 0);
       }
       return;
     }
@@ -3010,7 +3013,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.notice = '';
         this.error = '';
         this.changeDetector.markForCheck();
-        this.scrollToSearchResults();
+        this.highlightSearchResults();
       },
       error: () => {
         if (requestId !== this.aiSearchRequest) return;
@@ -3077,12 +3080,11 @@ export class AppComponent implements OnInit, OnDestroy {
     this.searchRestaurants();
   }
 
-  private scrollToSearchResults(): void {
+  private highlightSearchResults(): void {
     this.searchResultsHighlighted = false;
     window.setTimeout(() => {
       this.searchResultsHighlighted = true;
       this.changeDetector.markForCheck();
-      document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       window.setTimeout(() => {
         this.searchResultsHighlighted = false;
         this.changeDetector.markForCheck();
@@ -3157,7 +3159,7 @@ export class AppComponent implements OnInit, OnDestroy {
         suggestedAlternatives: ['Popular foods', 'Offers', 'Nearby restaurants', 'Indian food', 'Arabic food'],
         createdAt: new Date()
       }];
-      this.scrollFoodAssistantToLatest();
+      this.scrollFoodAssistantToLatest(true);
       this.changeDetector.markForCheck();
       return;
     }
@@ -3177,7 +3179,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.aiAssistantStatus = this.assistantStatusForQuery(query);
     this.aiAssistantLoading = true;
     const assistantStartedAt = Date.now();
-    this.scrollFoodAssistantToLatest();
+    this.scrollFoodAssistantToLatest(true);
     const requestId = ++this.aiAssistantRequest;
     const restaurantContextId = this.assistantSelectedRestaurant && !requestsGlobalRestaurants
       ? this.assistantSelectedRestaurant._id
@@ -3321,10 +3323,24 @@ export class AppComponent implements OnInit, OnDestroy {
     this.openCart();
   }
 
-  private scrollFoodAssistantToLatest(): void {
+  private scrollFoodAssistantToLatest(force = false): void {
+    const messageList = document.getElementById('food-assistant-messages');
+    if (!messageList) return;
+    const distanceToBottom = messageList.scrollHeight - messageList.scrollTop - messageList.clientHeight;
+    if (!force && distanceToBottom > 96) return;
+
     window.setTimeout(() => {
-      const messageList = document.getElementById('food-assistant-messages');
-      messageList?.scrollTo({ top: messageList.scrollHeight, behavior: 'smooth' });
+      const currentMessageList = document.getElementById('food-assistant-messages');
+      const messages = currentMessageList?.querySelectorAll<HTMLElement>('.food-assistant-message');
+      if (!currentMessageList || !messages?.length) return;
+      const latestMessage = messages.item(messages.length - 1);
+      if (!latestMessage) return;
+      const listTop = currentMessageList.getBoundingClientRect().top;
+      const messageTop = latestMessage.getBoundingClientRect().top;
+      currentMessageList.scrollTo({
+        top: Math.max(0, currentMessageList.scrollTop + messageTop - listTop - 8),
+        behavior: 'smooth'
+      });
     }, 0);
   }
 
