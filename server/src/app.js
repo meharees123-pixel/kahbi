@@ -12,7 +12,9 @@ const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
   Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog, AiSearchEvent,
-  AiConversation, MarketplaceLead, AnalyticsEvent
+  AiFoodSearchEmbedding, AiConversation, MarketplaceLead, AnalyticsEvent, PromotionEvent,
+  AiSearchTrainingRecord, AiSearchDailyAnalytics, AiSearchAutocomplete,
+  AiSearchRecommendationProfile, AiSearchJobRun, AiSearchContent
 } = require("./models");
 const {
   normalizeAnalyticsConfig,
@@ -20,8 +22,40 @@ const {
   hashAnalyticsUserId,
   classifyDevice
 } = require("./analytics");
+const { buildSearchTelemetry, detectLanguage } = require("./ai-search-intelligence");
+const { createEmbeddingService } = require("./food-search-embeddings");
+const { syncCatalogEmbeddings } = require("./index-food-search-embeddings");
+const { createAiSearchPlatform } = require("./ai-search-platform");
 const { canTransition, haversineKm, isValidCoordinate, isValidServiceRadius, isWithinServiceArea } = require("./rules");
 const { validateImageDataUrl } = require("./images");
+const foodSearchEmbeddingService = createEmbeddingService({ embeddingModel: AiFoodSearchEmbedding });
+const aiSearchPlatform = createAiSearchPlatform({
+  models: {
+    AiSearchEvent,
+    AiSearchTrainingRecord,
+    AiSearchDailyAnalytics,
+    AiSearchAutocomplete,
+    AiSearchRecommendationProfile,
+    AiSearchJobRun,
+    AuditLog,
+    MenuItem,
+    Restaurant,
+    Promotion,
+    Order,
+    AnalyticsEvent
+  },
+  embeddingSync: () => process.env.OPENAI_API_KEY
+    ? syncCatalogEmbeddings({ connect: false, disconnect: false })
+    : null,
+  logger: console
+});
+function foodSearchVectorMinimumScore() {
+  const score = Number(process.env.AI_FOOD_VECTOR_MIN_SCORE || 0.55);
+  if (!Number.isFinite(score) || score < 0 || score > 1) {
+    throw new RangeError("AI_FOOD_VECTOR_MIN_SCORE must be a number from 0 to 1.");
+  }
+  return score;
+}
 const { validateFeedbackSubmission, buildFeedbackSummary, attachFeedbackToOrders } = require("./feedback");
 const { buildRestaurantRatingSummary } = require("./ratings");
 const {
@@ -48,7 +82,12 @@ const { recoveryOtpTtlMs, validNewPassword, restaurantRecoveryStatus } = require
 const { verifyFirebasePhoneToken } = require("./firebase-auth");
 const { sendOrderWhatsappMessages } = require("./whatsapp-twilio");
 const { registerAdminOperations } = require("./admin-operations");
-const { SUPPORTED_LANGUAGES, UI_TEXTS, createGoogleTranslationService } = require("./translation-service");
+const {
+  SUPPORTED_LANGUAGES,
+  UI_TEXTS,
+  createGoogleTranslationService,
+  createSearchTranslationService
+} = require("./translation-service");
 const {
   customerAuthMethodAllowed,
   createCustomerPhoneBypassService,
@@ -97,6 +136,7 @@ const { normalizeBannerPayload } = require("./banner-validation");
 const { publishOrderStatusEvent, subscribeToOrderStatus } = require("./order-status-events");
 const { createRestaurantOrderOutboxEntry, notificationService } = require("./notifications");
 const { aggregateOrderReport, buildOrderReportOptions, OrderReportValidationError } = require("./order-reporting");
+const { validatePromotionInput, isPromotionActive, calculatePromotionDiscount } = require("./promotion-engine");
 const {
   whatsappConfiguration,
   requireWhatsAppEnabled,
@@ -231,6 +271,7 @@ const marketplaceLeadRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8,
 const analyticsEventRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
 const translationRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const googleTranslationService = createGoogleTranslationService();
+const searchTranslationService = createSearchTranslationService();
 const extractMenu = createMenuExtractor();
 const aiService = createAiService();
 const marketplaceSupport = createMarketplaceSupport();
@@ -2105,8 +2146,8 @@ app.get("/api/restaurants", auth(false), asyncRoute(async (req, res) => {
   const eligibleOnly = req.query.eligible === "true" || locationProvided;
   const now = new Date();
   const [promotions, advertisements] = await Promise.all([
-    Promotion.find({ active: true, startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] })
-      .select("restaurantId code title description discountType discountValue minimumOrder maximumDiscount")
+    Promotion.find({ active: true, status: { $in: ["APPROVED", null] }, startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] })
+      .select("restaurantId code title description promotionType discountType discountValue minimumOrder maximumDiscount startsAt endsAt activeDays startTime endTime priority featured sponsored status")
       .limit(10)
       .lean(),
     Advertisement.find({ active: true, placement: "HOME_BANNER", startsAt: { $lte: now }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }).sort({ priority: -1 }).limit(3).lean()
@@ -2178,7 +2219,16 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   if (!originalQuery || originalQuery.length > 500) {
     return res.status(400).json({ error: "Enter a food request containing 1 to 500 characters." });
   }
-  const normalizedQuery = normalizeAssistantQuery(originalQuery);
+  const requestedLanguage = req.user?.preferredLanguage || req.body?.language || "en";
+  const detectedLanguage = detectLanguage(originalQuery, requestedLanguage);
+  const translation = await searchTranslationService.translateToEnglish(originalQuery, detectedLanguage);
+  const searchTelemetry = buildSearchTelemetry(originalQuery, {
+    language: req.user?.preferredLanguage || req.body?.language,
+    source: req.body?.source,
+    userAgent: req.get("user-agent"),
+    translatedQuery: translation.text
+  });
+  const normalizedQuery = normalizeAssistantQuery(translation.text);
   let query = normalizedQuery;
   const hasRestaurantContext = req.body?.restaurantContextId !== undefined &&
     req.body.restaurantContextId !== null &&
@@ -2520,6 +2570,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   }
   const keywords = intent.keywords;
   const cuisines = intent.cuisines;
+  const restaurantListingIntent = !searchIntentAllowsMenuResults(searchIntent.type) && !keywords.length;
   const minPrice = intent.minPrice;
   const maxPrice = intent.maxPrice;
   if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
@@ -2556,7 +2607,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       cuisine: cuisines[0] || null,
       location: locationQuery || null,
       restaurant: restaurantSearchTerm || null,
-      openNow: openNowRequested
+      openNow: openNowRequested || !restaurantListingIntent
     });
     const toolResult = await runTrackedAiTask(req, "food_assistant", "food_restaurant_tool", {
       query: normalizedQuery,
@@ -2573,7 +2624,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       cuisine: assistantIntent.cuisine || returnedArguments.cuisine || (cuisines[0] || null),
       location: assistantIntent.location || returnedArguments.location || locationQuery || null,
       restaurant: assistantIntent.restaurant || returnedArguments.restaurant || restaurantSearchTerm || null,
-      open_now: openNowRequested || returnedArguments.open_now,
+      open_now: openNowRequested || !restaurantListingIntent,
       currency: "QAR",
       limit: Math.min(returnedArguments.limit, 50)
     });
@@ -2607,7 +2658,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     restaurantDocuments = await Restaurant.find({
       status: "APPROVED",
       ...restaurantIdConstraint,
-      ...(restaurantNameSearch ? {} : { availability: "OPEN" })
+      ...(openNowRequested || !restaurantListingIntent ? { availability: "OPEN" } : {})
     })
       .select(restaurantProjection)
       .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })
@@ -2638,7 +2689,9 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const activatedPartnerIds = new Set(approvedPartnerRegistrations.map((registration) => String(registration.restaurantId)));
   const publicRestaurantDocuments = restaurantDocuments.filter((restaurant) =>
     (!restaurant.partnerRegistrationId ||
-    (partnersWithAvailableMenus.has(String(restaurant._id)) && activatedPartnerIds.has(String(restaurant._id)))) &&
+    (restaurant.availability === "OPEN" &&
+      partnersWithAvailableMenus.has(String(restaurant._id)) &&
+      activatedPartnerIds.has(String(restaurant._id)))) &&
     !excludedRestaurantIds.has(String(restaurant._id))
   );
   const restaurants = publicRestaurantDocuments.filter((restaurant) => {
@@ -2663,7 +2716,6 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     }
   }
   const restaurantById = new Map(restaurants.map((restaurant) => [String(restaurant._id), restaurant]));
-  const restaurantListingIntent = !searchIntentAllowsMenuResults(searchIntent.type) && !keywords.length;
   if (restaurantListingIntent) {
     const rankedRestaurantMatches = ["RESTAURANT_SEARCH", "FUZZY_SEARCH"].includes(searchIntent.type)
       ? searchQualityV2Enabled
@@ -2697,6 +2749,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     const searchEvent = await AiSearchEvent.create({
       actorId: req.user?._id || null,
       actorRole: req.user?.role || "GUEST",
+      ...searchTelemetry,
       queryKey: searchIntent.type.toLowerCase(),
       intentType: searchIntent.type,
       intentConfidence: searchIntent.confidence,
@@ -2844,19 +2897,27 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     return candidateSearch.limit(2000).lean();
   };
   const localMealTime = qatarHour < 11 ? "BREAKFAST" : qatarHour < 16 ? "LUNCH" : "DINNER";
-  const rankMenuItems = (items) => items
+  const rankMenuItems = (items, rankingIntent = intent, semanticScores = null) => items
     .filter((item) => isMenuItemWithinAvailability(item))
     .map((item) => {
       const restaurant = restaurantById.get(String(item.restaurantId));
-      const relevance = relevanceScore({
+      const baseRelevance = relevanceScore({
         item,
         restaurant,
-        intent: { ...intent, locationProvided: latitude !== null },
+        intent: { ...rankingIntent, locationProvided: latitude !== null },
         query,
         localMealTime,
         qualityFeaturesEnabled: searchQualityV2Enabled,
         availableNow: true
       });
+      const vectorScore = semanticScores?.get(String(item._id));
+      const relevance = baseRelevance && vectorScore !== undefined
+        ? {
+          ...baseRelevance,
+          score: Math.max(baseRelevance.score, Math.round(vectorScore * 100)),
+          reasons: [...new Set([...baseRelevance.reasons, "semantic catalog match"])]
+        }
+        : baseRelevance;
       return { item, restaurant, relevance };
     })
     .filter(({ relevance }) => relevance !== null && (!searchQualityV2Enabled || relevance.score >= 50))
@@ -2876,9 +2937,41 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     search: searchMenuItems,
     rank: rankMenuItems
   });
-  const matchingItemCount = rankedMatches.length;
-  const matchingRestaurantCount = new Set(rankedMatches.map((entry) => String(entry.restaurant._id))).size;
-  const imageCandidates = rankedMatches;
+  let finalRankedMatches = rankedMatches;
+  let semanticSearchUsed = false;
+  if (!finalRankedMatches.length &&
+    process.env.AI_FOOD_VECTOR_SEARCH_ENABLED === "true" &&
+    keywords.length &&
+    restaurants.length) {
+    const vectorMatches = await foodSearchEmbeddingService.search(query, {
+      restaurantIds: restaurants.map((restaurant) => restaurant._id),
+      limit: 50
+    });
+    const minimumScore = foodSearchVectorMinimumScore();
+    const vectorScores = new Map(vectorMatches
+      .filter((match) => match.score >= minimumScore)
+      .map((match) => [String(match.catalogId), match.score]));
+    const candidateIds = [...vectorScores.keys()].filter((id) =>
+      !excludedMenuItemIds.has(id) &&
+      (!menuItemIdsFilter.length || menuItemIdsFilter.includes(id))
+    );
+    if (candidateIds.length) {
+      const semanticItems = await MenuItem.find({ ...menuQuery, _id: { $in: candidateIds } })
+        .select(menuItemProjection)
+        .lean();
+      const semanticIntent = { ...intent, keywords: [] };
+      finalRankedMatches = rankMenuItems(semanticItems, semanticIntent, vectorScores)
+        .filter((match) => vectorScores.get(String(match.item._id)) >= minimumScore)
+        .sort((left, right) =>
+          right.relevance.score - left.relevance.score ||
+          (latitude !== null ? left.restaurant.distanceKm - right.restaurant.distanceKm : 0)
+        );
+      semanticSearchUsed = finalRankedMatches.length > 0;
+    }
+  }
+  const matchingItemCount = finalRankedMatches.length;
+  const matchingRestaurantCount = new Set(finalRankedMatches.map((entry) => String(entry.restaurant._id))).size;
+  const imageCandidates = finalRankedMatches;
   const menuImages = imageCandidates.length
     ? await MenuItem.find({
       _id: { $in: imageCandidates.map(({ item }) => item._id) },
@@ -2960,6 +3053,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const activePromotions = promotionRestaurantScope.length
     ? await Promotion.find({
       active: true,
+      status: { $in: ["APPROVED", null] },
       startsAt: { $lte: new Date() },
       $or: [
         { endsAt: null },
@@ -2993,6 +3087,10 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       discountValue: promotion.discountValue,
       minimumOrder: promotion.minimumOrder,
       maximumDiscount: promotion.maximumDiscount,
+      promotionType: promotion.promotionType,
+      endsAt: promotion.endsAt,
+      featured: promotion.featured,
+      sponsored: promotion.sponsored,
       relevanceReasons: ["Active catalog promotion"],
       restaurantName: promotion.restaurantId
         ? restaurantById.get(String(promotion.restaurantId))?.name || ""
@@ -3030,6 +3128,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const searchEvent = await AiSearchEvent.create({
     actorId: req.user?._id || null,
     actorRole: req.user?.role || "GUEST",
+    ...searchTelemetry,
     queryKey,
     intentType: searchIntent.type,
     intentConfidence: searchIntent.confidence,
@@ -3040,6 +3139,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     maxPrice,
     peopleCount,
     restaurantIds: restaurantResults.map((restaurant) => restaurant._id),
+    menuItemIds: rankedItems.slice(0, 20).map(({ item }) => item._id),
     restaurantCount: restaurantResults.length,
     itemCount: recommendations.length,
     matchingItemCount,
@@ -3049,7 +3149,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
       : (rankedItems[0]?.relevance.score ?? 0) < (searchQualityV2Enabled ? 70 : 40) && !promotionResults.length
         ? "WEAK_MATCH"
         : "GOOD_MATCH",
-    searchMode: assistantResult.model === "rule-based" ? "RULE_BASED" : "OPENAI",
+    searchMode: semanticSearchUsed ? "SEMANTIC" : assistantResult.model === "rule-based" ? "RULE_BASED" : "OPENAI",
     searchDurationMs: Date.now() - searchStartedAt,
     promotionCount: promotionResults.length
   });
@@ -3178,7 +3278,7 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
   const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
   if (query.length < 2 || query.length > 40) return res.json({ suggestions: [] });
   const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const menuItems = await MenuItem.find({
+  let menuItems = await MenuItem.find({
     name: { $regex: escapedQuery, $options: "i" },
     active: true,
     availability: "AVAILABLE",
@@ -3187,7 +3287,38 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
     .select("restaurantId name category price discountPrice currency imageUrl availabilityWindows availabilityStart availabilityEnd")
     .limit(30)
     .lean();
-  const availableItems = menuItems.filter(isMenuItemWithinAvailability);
+  let availableItems = menuItems.filter(isMenuItemWithinAvailability);
+  let semanticSuggestionOrder = new Map();
+  if (!availableItems.length && process.env.AI_FOOD_VECTOR_SEARCH_ENABLED === "true") {
+    const searchableRestaurants = await Restaurant.find({ status: "APPROVED", availability: "OPEN" })
+      .select("_id")
+      .lean();
+    if (searchableRestaurants.length) {
+      const vectorMatches = await foodSearchEmbeddingService.search(query, {
+        restaurantIds: searchableRestaurants.map((restaurant) => restaurant._id),
+        limit: 30
+      });
+      const minimumScore = foodSearchVectorMinimumScore();
+      semanticSuggestionOrder = new Map(vectorMatches
+        .filter((match) => match.score >= minimumScore)
+        .map((match, index) => [match.catalogId, index]));
+      if (semanticSuggestionOrder.size) {
+        menuItems = await MenuItem.find({
+          _id: { $in: [...semanticSuggestionOrder.keys()] },
+          active: true,
+          availability: "AVAILABLE",
+          $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+        })
+          .select("restaurantId name category price discountPrice currency imageUrl availabilityWindows availabilityStart availabilityEnd")
+          .lean();
+        availableItems = menuItems
+          .filter(isMenuItemWithinAvailability)
+          .sort((left, right) =>
+            semanticSuggestionOrder.get(String(left._id)) - semanticSuggestionOrder.get(String(right._id))
+          );
+      }
+    }
+  }
   const imageCandidates = availableItems.filter((item) => !item.imageUrl);
   const menuImages = imageCandidates.length
     ? await MenuItem.find({
@@ -3248,6 +3379,40 @@ app.get("/api/ai/search/suggestions", aiSearchSuggestionRateLimit, asyncRoute(as
       };
     });
   res.json({ suggestions });
+}));
+
+app.get("/api/ai/search/autocomplete", aiSearchSuggestionRateLimit, auth(false), asyncRoute(async (req, res) => {
+  const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const language = ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"].includes(req.query.language)
+    ? req.query.language
+    : "en";
+  const suggestions = await aiSearchPlatform.getAutocomplete(query, {
+    language,
+    limit: 8,
+    actorId: req.user?.role === "CUSTOMER" ? req.user._id : null
+  });
+  res.json({ suggestions });
+}));
+
+app.get("/api/ai/recommendations", aiSearchSuggestionRateLimit, auth(false), asyncRoute(async (req, res) => {
+  const budget = req.query.budget !== undefined && req.query.budget !== ""
+    ? Number(req.query.budget)
+    : null;
+  if (budget !== null && (!Number.isFinite(budget) || budget < 0 || budget > 10000)) {
+    return res.status(400).json({ error: "Choose a valid maximum budget." });
+  }
+  const actorId = req.user?.role === "CUSTOMER" ? req.user._id : null;
+  const recommendations = await aiSearchPlatform.getPersonalizedRecommendations({
+    actorId,
+    language: req.user?.preferredLanguage || req.query.language || "en",
+    budget,
+    location: typeof req.query.location === "string" ? req.query.location.slice(0, 120) : "",
+    timeOfDay: ["morning", "afternoon", "evening", "late-night"].includes(req.query.timeOfDay)
+      ? req.query.timeOfDay
+      : "",
+    limit: 12
+  });
+  res.json({ recommendations });
 }));
 
 app.post("/api/ai/search/:id/click", aiSearchSuggestionRateLimit, auth(false), asyncRoute(async (req, res) => {
@@ -3465,6 +3630,39 @@ async function getAiSearchAnalytics(match = {}) {
 
 app.get("/api/admin/ai/search-analytics", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
   res.json(await getAiSearchAnalytics());
+}));
+
+app.get("/api/admin/ai/search-intelligence", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  res.json(await aiSearchPlatform.getDashboard({ periodDays: 30 }));
+}));
+
+app.post("/api/admin/ai/search-content", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  const sourceKey = typeof req.body?.sourceKey === "string" ? req.body.sourceKey.trim().slice(0, 120) : "";
+  const catalogType = req.body?.catalogType;
+  const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 240) : "";
+  if (!sourceKey || !["BLOG", "MARKETPLACE_LISTING"].includes(catalogType) || !title) {
+    return res.status(400).json({ error: "Choose a source key, supported content type, and title." });
+  }
+  const content = {
+    sourceKey,
+    catalogType,
+    title,
+    description: typeof req.body.description === "string" ? req.body.description.slice(0, 1000) : "",
+    content: typeof req.body.content === "string" ? req.body.content.slice(0, 8000) : "",
+    category: typeof req.body.category === "string" ? req.body.category.slice(0, 120) : "",
+    location: typeof req.body.location === "string" ? req.body.location.slice(0, 120) : "",
+    sourceUrl: typeof req.body.sourceUrl === "string" ? req.body.sourceUrl.slice(0, 500) : "",
+    active: req.body.active !== false
+  };
+  await AiSearchContent.updateOne({ sourceKey }, { $set: content }, { upsert: true });
+  await writeAudit({
+    user: req.user,
+    action: "AI_SEARCH_CONTENT_UPSERTED",
+    entity: "AiSearchContent",
+    entityId: sourceKey,
+    details: { sourceKey, catalogType, title, active: content.active }
+  });
+  res.status(201).json({ sourceKey, catalogType, title, active: content.active });
 }));
 
 app.get("/api/restaurant/ai/search-analytics", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER", "RESTAURANT_STAFF"), asyncRoute(async (req, res) => {
@@ -4082,6 +4280,7 @@ app.post("/api/orders/quote", orderQuoteRateLimit, auth(false), asyncRoute(async
   if (subtotal < restaurant.minOrder) return res.status(400).json({ error: `The minimum order for this restaurant is ${currency} ${restaurant.minOrder.toFixed(2)}.` });
   if (subtotal > restaurant.maxOrder) return res.status(400).json({ error: "This order is above the restaurant's maximum order value." });
   let discount = 0;
+  let freeDelivery = false;
   if (promotionCode) {
     const promotion = await Promotion.findOne({
       code: promotionCode,
@@ -4090,12 +4289,19 @@ app.post("/api/orders/quote", orderQuoteRateLimit, auth(false), asyncRoute(async
       $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }],
       $and: [{ $or: [{ restaurantId: null }, { restaurantId }] }]
     });
-    if (!promotion || subtotal < promotion.minimumOrder || (promotion.usageLimit > 0 && promotion.usageCount >= promotion.usageLimit)) {
+    if (!promotion) {
       return res.status(400).json({ error: "That promotion is not valid for this order." });
     }
-    discount = promotion.discountType === "PERCENTAGE"
-      ? roundMoney(Math.min(subtotal * promotion.discountValue / 100, promotion.maximumDiscount))
-      : roundMoney(Math.min(promotion.discountValue, subtotal));
+    const calculation = calculatePromotionDiscount(promotion, {
+      subtotal,
+      subtotalBeforeDiscount: subtotal,
+      menuItems,
+      quantities,
+      restaurantMinOrder: restaurant.minOrder
+    });
+    if (!calculation.valid) return res.status(400).json({ error: calculation.reason || "That promotion is not valid for this order." });
+    discount = calculation.discount;
+    freeDelivery = calculation.freeDelivery === true;
   }
   const deliveryFee = 0;
   const serviceFee = Math.max(0, Number(process.env.CUSTOMER_ADMIN_FEE || 0));
@@ -4107,7 +4313,8 @@ app.post("/api/orders/quote", orderQuoteRateLimit, auth(false), asyncRoute(async
       serviceFee,
       total: roundMoney(Math.max(0, subtotal - discount) + deliveryFee + serviceFee),
       currency,
-      promotionCode
+      promotionCode,
+      freeDelivery
     }
   });
 }));
@@ -4242,12 +4449,18 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
       $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }],
       $and: [{ $or: [{ restaurantId: null }, { restaurantId }] }]
     });
-    if (!promotion || subtotal < promotion.minimumOrder || (promotion.usageLimit > 0 && promotion.usageCount >= promotion.usageLimit)) {
-      return res.status(400).json({ error: "That promotion is not valid for this order." });
+    if (!promotion) return res.status(400).json({ error: "That promotion is not valid for this order." });
+    const calculation = calculatePromotionDiscount(promotion, {
+      subtotal,
+      subtotalBeforeDiscount: subtotal,
+      menuItems,
+      quantities,
+      restaurantMinOrder: restaurant.minOrder
+    });
+    if (!calculation.valid) {
+      return res.status(400).json({ error: calculation.reason || "That promotion is not valid for this order." });
     }
-    discount = promotion.discountType === "PERCENTAGE"
-      ? roundMoney(Math.min(subtotal * promotion.discountValue / 100, promotion.maximumDiscount))
-      : roundMoney(Math.min(promotion.discountValue, subtotal));
+    discount = calculation.discount;
   }
   const deliveryFee = 0;
   const adminFee = Math.max(0, Number(process.env.CUSTOMER_ADMIN_FEE || 0));
@@ -4281,6 +4494,14 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     total,
     currency,
     promotionCode: promotion ? promotion.code : "",
+    promotionId: promotion ? promotion._id : null,
+    promotionSnapshot: promotion ? {
+      code: promotion.code,
+      title: promotion.title,
+      promotionType: promotion.promotionType,
+      discountType: promotion.discountType,
+      discountValue: promotion.discountValue
+    } : null,
     paymentMethod,
     estimatedPreparationMinutes: restaurant.preparationMinutes,
     customerTermsVersion: customerTerms.version,
@@ -4288,6 +4509,18 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     notificationOutbox: [createRestaurantOrderOutboxEntry(`${idempotencyKey}:NEW_ORDER`, restaurant._id)],
     statusHistory: [{ previousStatus: "", status: "RESTAURANT_PENDING", changedBy: "SYSTEM", role: "SYSTEM" }]
   });
+  if (promotion) {
+    await Promotion.updateOne({ _id: promotion._id }, { $inc: { usageCount: 1 } });
+    await PromotionEvent.create({
+      promotionId: promotion._id,
+      restaurantId: promotion.restaurantId || restaurant._id,
+      customerId: signedCustomer ? signedCustomer._id : null,
+      eventType: "PURCHASE",
+      orderId: order._id,
+      revenue: total,
+      metadata: { subtotal, discount }
+    });
+  }
   if (sourceSearchEventId) {
     try {
       await AiSearchEvent.updateOne(
@@ -4311,10 +4544,6 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
         customerTermsAcceptedAt
       }
     });
-  }
-  if (promotion) {
-    promotion.usageCount += 1;
-    await promotion.save();
   }
   await writeAudit({ user: signedCustomer, action: "ORDER_CREATED", entity: "Order", entityId: order._id, details: { reference, restaurantId: restaurant._id, total } });
   await sendOrderWhatsappMessages(order, restaurant, { MessageLogModel: MessageLog });
@@ -6046,6 +6275,114 @@ app.get("/api/admin/feedback", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute
   res.json({ feedback: feedbackEntries, summary });
 }));
 
+app.get("/api/restaurant/promotions", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  const promotions = await Promotion.find({ restaurantId: restaurant._id }).sort({ priority: -1, createdAt: -1 }).lean();
+  res.json({ promotions });
+}));
+
+app.post("/api/restaurant/promotions", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  let values;
+  try {
+    values = validatePromotionInput(req.body);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (!values.code) return res.status(400).json({ error: "Enter a valid promotion code." });
+  const existing = await Promotion.findOne({ code: values.code });
+  if (existing) return res.status(409).json({ error: "That promotion code is already in use." });
+  const promotion = await Promotion.create({
+    ...values,
+    restaurantId: restaurant._id,
+    status: req.user.role === "RESTAURANT_STAFF" ? "PENDING_APPROVAL" : "APPROVED",
+    active: values.active && req.user.role !== "RESTAURANT_STAFF",
+    createdBy: req.user._id,
+    updatedBy: req.user._id
+  });
+  await writeAudit({ user: req.user, action: "PROMOTION_CREATED", entity: "Promotion", entityId: promotion._id, details: { code: promotion.code, promotionType: promotion.promotionType, restaurantId: restaurant._id } });
+  res.status(201).json({ promotion });
+}));
+
+app.patch("/api/restaurant/promotions/:id", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Promotion not found." });
+  const promotion = await Promotion.findOne({ _id: req.params.id, restaurantId: restaurant._id });
+  if (!promotion) return res.status(404).json({ error: "Promotion not found." });
+  if (typeof req.body.active === "boolean" && Object.keys(req.body).length === 1) {
+    promotion.active = req.body.active;
+  } else {
+    let values;
+    try {
+      values = validatePromotionInput({ ...promotion.toObject(), ...req.body }, { requireCode: true });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    Object.assign(promotion, values, { restaurantId: restaurant._id, updatedBy: req.user._id });
+  }
+  promotion.updatedBy = req.user._id;
+  await promotion.save();
+  await writeAudit({ user: req.user, action: "PROMOTION_UPDATED", entity: "Promotion", entityId: promotion._id, details: { code: promotion.code, active: promotion.active } });
+  res.json({ promotion });
+}));
+
+app.post("/api/promotions/:id/events", auth(false), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Promotion not found." });
+  const allowed = ["VIEW", "CLICK", "OPEN", "RESTAURANT_OPEN", "CART_ADD", "CHECKOUT", "PURCHASE"];
+  const eventType = String(req.body.eventType || "").toUpperCase();
+  if (!allowed.includes(eventType)) return res.status(400).json({ error: "Unsupported promotion event." });
+  const promotion = await Promotion.findById(req.params.id).select("_id restaurantId").lean();
+  if (!promotion) return res.status(404).json({ error: "Promotion not found." });
+  await PromotionEvent.create({
+    promotionId: promotion._id,
+    restaurantId: promotion.restaurantId,
+    customerId: req.user?.role === "CUSTOMER" ? req.user._id : null,
+    eventType,
+    orderId: mongoose.isValidObjectId(String(req.body.orderId || "")) ? req.body.orderId : null,
+    revenue: Number(req.body.revenue || 0),
+    metadata: {}
+  });
+  res.status(201).json({ recorded: true });
+}));
+
+app.get("/api/restaurant/promotions/analytics", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  const promotions = await Promotion.find({ restaurantId: restaurant._id }).select("_id title code").lean();
+  const analytics = await Promise.all(promotions.map(async (promotion) => {
+    const rows = await PromotionEvent.aggregate([
+      { $match: { promotionId: promotion._id } },
+      { $group: { _id: "$eventType", count: { $sum: 1 }, revenue: { $sum: "$revenue" } } }
+    ]);
+    const byType = Object.fromEntries(rows.map((row) => [row._id, row]));
+    const views = byType.VIEW?.count || 0;
+    const clicks = byType.CLICK?.count || 0;
+    const cartAdds = byType.CART_ADD?.count || 0;
+    const orders = byType.PURCHASE?.count || 0;
+    const revenue = byType.PURCHASE?.revenue || 0;
+    return {
+      promotionId: promotion._id,
+      title: promotion.title,
+      code: promotion.code,
+      views,
+      clicks,
+      ctr: views ? roundMoney(clicks / views * 100) : 0,
+      cartAdds,
+      orders,
+      conversionRate: clicks ? roundMoney(orders / clicks * 100) : 0,
+      revenue
+    };
+  }));
+  res.json({ analytics });
+}));
+
+app.get("/api/admin/promotions/analytics", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  const rows = await PromotionEvent.aggregate([
+    { $group: { _id: { promotionId: "$promotionId", eventType: "$eventType" }, count: { $sum: 1 }, revenue: { $sum: "$revenue" } } },
+    { $sort: { "_id.promotionId": 1 } }
+  ]);
+  res.json({ analytics: rows });
+}));
+
 app.get("/api/admin/marketing", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
   const [promotions, advertisements] = await Promise.all([
     Promotion.find().sort({ createdAt: -1 }).limit(100).lean(),
@@ -6146,39 +6483,39 @@ app.delete("/api/admin/banners/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), asyn
 }));
 
 app.post("/api/admin/promotions", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
-  const code = String(req.body.code || "").trim().toUpperCase();
-  const title = String(req.body.title || "").trim();
-  const discountValue = Number(req.body.discountValue);
-  const discountType = String(req.body.discountType || "PERCENTAGE");
-  const minimumOrder = Number(req.body.minimumOrder || 0);
-  const maximumDiscount = Number(req.body.maximumDiscount || 1000);
-  if (!/^[A-Z0-9_-]{3,24}$/.test(code) || !title || !Number.isFinite(discountValue) || discountValue <= 0 ||
-      !Number.isFinite(minimumOrder) || minimumOrder < 0 || !Number.isFinite(maximumDiscount) || maximumDiscount < 0 ||
-      !["PERCENTAGE", "FIXED_AMOUNT"].includes(discountType) || (discountType === "PERCENTAGE" && discountValue > 100)) {
-    return res.status(400).json({ error: "Enter a valid code, title and discount (percentages must be 1–100)." });
+  let values;
+  try {
+    values = validatePromotionInput(req.body);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
   }
+  if (await Promotion.findOne({ code: values.code })) return res.status(409).json({ error: "That promotion code is already in use." });
+  const restaurantId = mongoose.isValidObjectId(String(req.body.restaurantId || "")) ? req.body.restaurantId : null;
   const promotion = await Promotion.create({
-    code,
-    title,
-    description: String(req.body.description || "").slice(0, 500),
-    discountType,
-    discountValue,
-    minimumOrder,
-    maximumDiscount,
-    active: true
+    ...values,
+    restaurantId,
+    status: "APPROVED",
+    createdBy: req.user._id,
+    updatedBy: req.user._id
   });
-  await writeAudit({ user: req.user, action: "PROMOTION_CREATED", entity: "Promotion", entityId: promotion._id, details: { code, discountType, discountValue } });
+  await writeAudit({ user: req.user, action: "PROMOTION_CREATED", entity: "Promotion", entityId: promotion._id, details: { code: values.code, discountType: values.discountType, discountValue: values.discountValue } });
   res.status(201).json({ promotion });
 }));
 
 app.patch("/api/admin/promotions/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
-  if (typeof req.body.active !== "boolean") return res.status(400).json({ error: "An active true/false value is required." });
   const promotion = await Promotion.findById(req.params.id);
   if (!promotion) return res.status(404).json({ error: "Promotion not found." });
   const previous = promotion.active;
-  promotion.active = req.body.active;
+  if (typeof req.body.active === "boolean") promotion.active = req.body.active;
+  if (typeof req.body.featured === "boolean") promotion.featured = req.body.featured;
+  if (typeof req.body.sponsored === "boolean") promotion.sponsored = req.body.sponsored;
+  if (typeof req.body.status === "string" && ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED", "EXPIRED"].includes(req.body.status)) {
+    promotion.status = req.body.status;
+  }
+  if (promotion.status === "SUSPENDED" || promotion.status === "REJECTED") promotion.active = false;
+  promotion.updatedBy = req.user._id;
   await promotion.save();
-  await writeAudit({ user: req.user, action: "PROMOTION_STATUS_CHANGED", entity: "Promotion", entityId: promotion._id, details: { previous, active: promotion.active } });
+  await writeAudit({ user: req.user, action: "PROMOTION_STATUS_CHANGED", entity: "Promotion", entityId: promotion._id, details: { previous, active: promotion.active, status: promotion.status, featured: promotion.featured, sponsored: promotion.sponsored } });
   res.json({ promotion });
 }));
 
@@ -6260,4 +6597,5 @@ app.maskLoginIdentifier = maskLoginIdentifier;
 app.RESTAURANT_FIELD_LABELS = RESTAURANT_FIELD_LABELS;
 app.MENU_FIELD_LABELS = MENU_FIELD_LABELS;
 
+app.aiSearchPlatform = aiSearchPlatform;
 module.exports = app;

@@ -144,6 +144,33 @@ test("the complete requested query matrix resolves common filters without OpenAI
   }
 });
 
+test("conversational dinner, health, combo, spicy, and value prompts parse deterministically", () => {
+  const promptCases = [
+    ["what i will eat for dinner", { mealTime: "DINNER", genericQuery: true }, "MEAL_SEARCH"],
+    ["Looking ofr healthy foods", { dietaryTerms: ["HEALTHY"] }, "MENU_ITEM_SEARCH"],
+    ["best combo in the qatar", { keywords: ["combo"], popularity: true }, "MENU_ITEM_SEARCH"],
+    ["Best spicy food", { dietaryTerms: ["SPICY"], popularity: true }, "MENU_ITEM_SEARCH"],
+    ["cheep and best foods", { valueMode: "VALUE", popularity: true }, "MENU_ITEM_SEARCH"]
+  ];
+
+  for (const [query, expected, expectedIntent] of promptCases) {
+    const intent = parseRuleBasedIntent(query);
+    assert.equal(intent.needsAi, false, `${query} should be understood without OpenAI`);
+    for (const [key, value] of Object.entries(expected)) {
+      assert.deepEqual(intent[key], value, `${query} should parse ${key}`);
+    }
+    assert.equal(classifySearchIntent(query, intent).type, expectedIntent, query);
+  }
+
+  const comboQuery = "best combo in the qatar";
+  assert.ok(relevanceScore({
+    item: { name: "Family Chicken Combo Meal", category: "Combos", price: 35, bestSeller: true },
+    restaurant,
+    intent: mergeSearchIntent(comboQuery),
+    query: comboQuery
+  }));
+});
+
 test("restaurant and food queries are routed to separate search intents", () => {
   const intentCases = [
     ["Search for Paradise Restaurant", "RESTAURANT_SEARCH", "paradise"],

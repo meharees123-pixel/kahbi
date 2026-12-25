@@ -108,8 +108,75 @@ function createGoogleTranslationService({
   return { translate };
 }
 
+function createSearchTranslationService({
+  apiKey = process.env.GOOGLE_TRANSLATE_API_KEY || "",
+  fetcher = globalThis.fetch,
+  logger = console,
+  cacheLimit = 5000
+} = {}) {
+  const cache = new Map();
+  async function translateToEnglish(text, sourceLanguage) {
+    const source = String(text || "").trim().slice(0, 500);
+    if (!source || sourceLanguage === "en") {
+      return { text: source, sourceLanguage: sourceLanguage || "en", configured: true, translated: false };
+    }
+    if (!SUPPORTED_LANGUAGES.includes(sourceLanguage)) {
+      const error = new Error("Select a supported search language.");
+      error.status = 400;
+      throw error;
+    }
+    const cacheKey = `${sourceLanguage}:${source}`;
+    if (cache.has(cacheKey)) {
+      return { text: cache.get(cacheKey), sourceLanguage, configured: true, translated: true };
+    }
+    if (!apiKey) {
+      logger.warn("Search translation is not configured; using the original query.", { sourceLanguage });
+      return { text: source, sourceLanguage, configured: false, translated: false };
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetcher(`https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(apiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: source, source: sourceLanguage, target: "en", format: "text" }),
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        const error = new Error("Search translation provider rejected the request.");
+        error.status = 502;
+        error.code = "SEARCH_TRANSLATION_PROVIDER_FAILED";
+        throw error;
+      }
+      const payload = await response.json();
+      const translated = payload?.data?.translations?.[0]?.translatedText;
+      if (typeof translated !== "string" || !translated.trim()) {
+        const error = new Error("Search translation provider returned an invalid response.");
+        error.status = 502;
+        error.code = "SEARCH_TRANSLATION_INVALID_RESPONSE";
+        throw error;
+      }
+      cache.set(cacheKey, translated.trim());
+      while (cache.size > cacheLimit) cache.delete(cache.keys().next().value);
+      return { text: translated.trim(), sourceLanguage, configured: true, translated: true };
+    } catch (error) {
+      if (error.name === "AbortError") {
+        const timeoutError = new Error("Search translation timed out.");
+        timeoutError.status = 504;
+        timeoutError.code = "SEARCH_TRANSLATION_TIMEOUT";
+        throw timeoutError;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return { translateToEnglish };
+}
+
 module.exports = {
   SUPPORTED_LANGUAGES,
   UI_TEXTS,
-  createGoogleTranslationService
+  createGoogleTranslationService,
+  createSearchTranslationService
 };

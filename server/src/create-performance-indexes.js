@@ -142,6 +142,16 @@ const performanceIndexes = [
     key: { active: 1, restaurantId: 1, startsAt: 1, endsAt: 1 }
   },
   {
+    collection: "promotions",
+    name: "promotion_status_featured_priority",
+    key: { status: 1, featured: -1, sponsored: -1, priority: -1 }
+  },
+  {
+    collection: "promotionevents",
+    name: "promotion_event_promotion_type_created",
+    key: { promotionId: 1, eventType: 1, createdAt: -1 }
+  },
+  {
     collection: "aiusagelogs",
     name: "ai_usage_feature_status_created",
     key: { feature: 1, status: 1, createdAt: -1 }
@@ -150,6 +160,88 @@ const performanceIndexes = [
     collection: "aisearchevents",
     name: "ai_search_quality_created",
     key: { qualitySignal: 1, createdAt: -1 }
+  },
+  {
+    collection: "aisearchevents",
+    name: "ai_search_detected_intent_created",
+    key: { detectedIntent: 1, createdAt: -1 }
+  },
+  {
+    collection: "aisearchevents",
+    name: "ai_search_language_created",
+    key: { language: 1, createdAt: -1 }
+  },
+  {
+    collection: "aisearchtrainingrecords",
+    name: "ai_training_record_hash",
+    key: { recordHash: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aisearchtrainingrecords",
+    name: "ai_training_intent_language_review",
+    key: { intent: 1, language: 1, reviewStatus: 1 }
+  },
+  {
+    collection: "aisearchtrainingrecords",
+    name: "ai_training_query_text",
+    key: { query: "text", normalizedQuery: "text" }
+  },
+  {
+    collection: "aisearchdailyanalytics",
+    name: "ai_search_daily_date",
+    key: { dateKey: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aisearchautocomplete",
+    name: "ai_search_autocomplete_entity",
+    key: { language: 1, type: 1, normalizedTerm: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aisearchautocomplete",
+    name: "ai_search_autocomplete_prefix",
+    key: { normalizedTerm: 1, language: 1, active: 1, popularity: -1 }
+  },
+  {
+    collection: "aisearchrecommendationprofiles",
+    name: "ai_search_recommendation_actor",
+    key: { actorId: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aisearchjobruns",
+    name: "ai_search_job_key",
+    key: { jobKey: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aisearchjobruns",
+    name: "ai_search_job_status_started",
+    key: { status: 1, startedAt: -1 }
+  },
+  {
+    collection: "aifoodsearchembeddings",
+    name: "ai_food_embedding_catalog_entity",
+    key: { catalogType: 1, catalogId: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aifoodsearchembeddings",
+    name: "ai_food_embedding_catalog_filter",
+    key: { catalogType: 1, restaurantId: 1, active: 1, approved: 1 }
+  },
+  {
+    collection: "aisearchcontents",
+    name: "ai_search_content_source",
+    key: { sourceKey: 1 },
+    options: { unique: true }
+  },
+  {
+    collection: "aisearchcontents",
+    name: "ai_search_content_catalog_active",
+    key: { catalogType: 1, active: 1, updatedAt: -1 }
   },
   {
     collection: "aiconversations",

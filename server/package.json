@@ -7,6 +7,8 @@
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "seed": "node src/seed.js",
+    "ai:dataset": "node src/generate-ai-search-dataset.js",
+    "ai:embeddings": "node src/index-food-search-embeddings.js",
     "db:indexes": "node src/create-performance-indexes.js",
     "test": "node --test"
   },

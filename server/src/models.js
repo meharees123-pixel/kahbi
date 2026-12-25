@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
 const { Schema } = mongoose;
+const { SEARCH_INTENTS, SEARCH_LANGUAGES } = require("./ai-search-intelligence");
 
 const CustomerAddressSchema = new Schema({
   labelType: { type: String, enum: ["HOME", "OFFICE", "OTHER"], default: "HOME" },
@@ -186,6 +187,8 @@ const OrderSchema = new Schema(
     total: { type: Number, required: true },
     currency: { type: String, default: "QAR" },
     promotionCode: { type: String, default: "" },
+    promotionId: { type: Schema.Types.ObjectId, ref: "Promotion", default: null },
+    promotionSnapshot: { type: Schema.Types.Mixed, default: null },
     paymentMethod: { type: String, enum: ["CASH_TO_RESTAURANT", "POS_MACHINE"], default: "CASH_TO_RESTAURANT" },
     paymentStatus: { type: String, enum: ["NOT_REQUIRED", "PENDING", "PAID", "FAILED", "REFUNDED", "PARTIALLY_REFUNDED"], default: "NOT_REQUIRED" },
     status: { type: String, default: "RESTAURANT_PENDING", index: true },
@@ -253,17 +256,60 @@ const PromotionSchema = new Schema({
   restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
   title: { type: String, required: true },
   description: { type: String, default: "" },
-  discountType: { type: String, enum: ["PERCENTAGE", "FIXED_AMOUNT"], default: "PERCENTAGE" },
+  promotionType: {
+    type: String,
+    enum: ["PERCENTAGE", "FIXED_AMOUNT", "BUY_X_GET_Y", "COMBO", "HAPPY_HOUR", "DAY_BASED", "WEEKEND", "FREE_DELIVERY", "FIRST_ORDER", "LOYALTY", "FLASH_SALE", "RESTAURANT_WIDE", "CATEGORY", "SPONSORED", "FEATURED"],
+    default: "PERCENTAGE"
+  },
+  discountType: { type: String, enum: ["PERCENTAGE", "FIXED_AMOUNT", "FREE_DELIVERY", "BUY_X_GET_Y", "COMBO"], default: "PERCENTAGE" },
   discountValue: { type: Number, required: true, min: 0 },
   minimumOrder: { type: Number, default: 0 },
   maximumDiscount: { type: Number, default: 1000 },
+  originalPrice: { type: Number, default: null, min: 0 },
+  promotionalPrice: { type: Number, default: null, min: 0 },
+  applicableItems: [{ type: Schema.Types.ObjectId, ref: "MenuItem", default: [] }],
+  applicableCategories: [{ type: String, trim: true, maxlength: 80, default: [] }],
+  comboItems: [{ type: Schema.Types.ObjectId, ref: "MenuItem", default: [] }],
+  buyQuantity: { type: Number, default: null, min: 1, max: 100 },
+  getQuantity: { type: Number, default: null, min: 1, max: 100 },
+  offerBanner: { type: String, default: "", maxlength: 350100 },
+  offerImage: { type: String, default: "", maxlength: 350100 },
   usageLimit: { type: Number, default: 0 },
   usageCount: { type: Number, default: 0 },
   startsAt: { type: Date, default: Date.now },
   endsAt: { type: Date, default: null },
+  activeDays: [{ type: Number, min: 0, max: 6, default: [] }],
+  startTime: { type: String, default: "" },
+  endTime: { type: String, default: "" },
+  priority: { type: Number, default: 0, min: 0 },
+  featured: { type: Boolean, default: false },
+  sponsored: { type: Boolean, default: false },
+  status: { type: String, enum: ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED", "EXPIRED"], default: "APPROVED" },
+  createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  updatedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   active: { type: Boolean, default: true },
   demo: { type: Boolean, default: false }
 }, { timestamps: true });
+PromotionSchema.index({ active: 1, restaurantId: 1, startsAt: 1, endsAt: 1, status: 1 });
+PromotionSchema.index({ status: 1, featured: -1, sponsored: -1, priority: -1 });
+PromotionSchema.index({ title: "text", description: "text", code: "text" });
+
+const PromotionEventSchema = new Schema({
+  promotionId: { type: Schema.Types.ObjectId, ref: "Promotion", required: true, index: true },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null, index: true },
+  customerId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  eventType: {
+    type: String,
+    enum: ["VIEW", "CLICK", "OPEN", "RESTAURANT_OPEN", "CART_ADD", "CHECKOUT", "PURCHASE"],
+    required: true,
+    index: true
+  },
+  orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },
+  revenue: { type: Number, default: 0, min: 0 },
+  metadata: { type: Schema.Types.Mixed, default: {} }
+}, { timestamps: { createdAt: true, updatedAt: false }, versionKey: false });
+PromotionEventSchema.index({ promotionId: 1, eventType: 1, createdAt: -1 });
+PromotionEventSchema.index({ restaurantId: 1, createdAt: -1 });
 
 const AdvertisementSchema = new Schema({
   title: { type: String, required: true, trim: true, maxlength: 120 },
@@ -484,6 +530,14 @@ AiUsageLogSchema.index({ feature: 1, status: 1, createdAt: -1 });
 const AiSearchEventSchema = new Schema({
   actorId: { type: Schema.Types.ObjectId, ref: "User", default: null },
   actorRole: { type: String, default: "GUEST" },
+  originalQuery: { type: String, default: "", maxlength: 500 },
+  normalizedQuery: { type: String, default: "", maxlength: 500 },
+  detectedIntent: { type: String, enum: [...SEARCH_INTENTS], default: "FOOD_SEARCH" },
+  detectedIntentConfidence: { type: Number, default: 0, min: 0, max: 1 },
+  entities: { type: Schema.Types.Mixed, default: {} },
+  language: { type: String, enum: ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"], default: "en" },
+  deviceType: { type: String, enum: ["mobile", "tablet", "desktop", "Other"], default: "Other" },
+  source: { type: String, enum: ["TEXT", "VOICE"], default: "TEXT" },
   queryKey: { type: String, default: "", maxlength: 120 },
   intentType: {
     type: String,
@@ -498,21 +552,146 @@ const AiSearchEventSchema = new Schema({
   maxPrice: { type: Number, default: null },
   peopleCount: { type: Number, default: null },
   restaurantIds: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }],
+  menuItemIds: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }],
   restaurantCount: { type: Number, required: true, min: 0 },
   itemCount: { type: Number, required: true, min: 0 },
   matchingItemCount: { type: Number, default: 0, min: 0 },
   topRelevanceScore: { type: Number, default: null, min: 0, max: 100 },
   qualitySignal: { type: String, enum: ["NO_RESULTS", "WEAK_MATCH", "GOOD_MATCH"], default: "NO_RESULTS" },
-  searchMode: { type: String, enum: ["RULE_BASED", "OPENAI"], default: "OPENAI" },
+  searchMode: { type: String, enum: ["RULE_BASED", "OPENAI", "SEMANTIC"], default: "OPENAI" },
   searchDurationMs: { type: Number, default: null, min: 0 },
   promotionCount: { type: Number, default: 0, min: 0 },
   clickedAt: { type: Date, default: null },
   clickedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  dishClickedAt: { type: Date, default: null },
+  clickedMenuItemId: { type: Schema.Types.ObjectId, ref: "MenuItem", default: null },
   convertedOrderCount: { type: Number, default: 0, min: 0 }
 }, { timestamps: true, versionKey: false });
 AiSearchEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
 AiSearchEventSchema.index({ restaurantIds: 1, createdAt: -1 });
 AiSearchEventSchema.index({ qualitySignal: 1, createdAt: -1 });
+AiSearchEventSchema.index({ detectedIntent: 1, createdAt: -1 });
+AiSearchEventSchema.index({ language: 1, createdAt: -1 });
+
+const AiSearchTrainingRecordSchema = new Schema({
+  recordHash: { type: String, required: true, maxlength: 64 },
+  datasetVersion: { type: String, required: true, maxlength: 30 },
+  query: { type: String, required: true, maxlength: 500 },
+  normalizedQuery: { type: String, required: true, maxlength: 500 },
+  intent: { type: String, enum: [...SEARCH_INTENTS], required: true },
+  confidence: { type: Number, required: true, min: 0, max: 1 },
+  language: { type: String, enum: [...SEARCH_LANGUAGES], required: true },
+  source: { type: String, enum: ["CATALOG_SYNTHETIC", "DOMAIN_SYNTHETIC", "LIVE_NO_RESULT"], required: true },
+  queryStyle: { type: String, enum: ["TEXT", "VOICE"], default: "TEXT" },
+  reviewStatus: { type: String, enum: ["NEEDS_REVIEW", "APPROVED", "REJECTED"], default: "NEEDS_REVIEW" },
+  entities: { type: Schema.Types.Mixed, default: {} },
+  catalogRefs: [{
+    type: { type: String, required: true, maxlength: 30 },
+    id: { type: String, default: "", maxlength: 100 },
+    restaurantId: { type: String, default: "", maxlength: 100 }
+  }]
+}, { timestamps: true, versionKey: false });
+AiSearchTrainingRecordSchema.index({ recordHash: 1 }, { unique: true, name: "ai_training_record_hash" });
+AiSearchTrainingRecordSchema.index({ intent: 1, language: 1, reviewStatus: 1 });
+AiSearchTrainingRecordSchema.index({ query: "text", normalizedQuery: "text" }, { name: "ai_training_query_text" });
+
+const AiSearchDailyAnalyticsSchema = new Schema({
+  dateKey: { type: String, required: true, maxlength: 10 },
+  searchCount: { type: Number, required: true, min: 0 },
+  noResultCount: { type: Number, required: true, min: 0 },
+  resultClickCount: { type: Number, required: true, min: 0 },
+  orderCount: { type: Number, required: true, min: 0 },
+  averageLatencyMs: { type: Number, default: null, min: 0 },
+  topSearches: { type: Schema.Types.Mixed, default: [] },
+  topCuisines: { type: Schema.Types.Mixed, default: [] },
+  topAreas: { type: Schema.Types.Mixed, default: [] },
+  intentBreakdown: { type: Schema.Types.Mixed, default: [] }
+}, { timestamps: true, versionKey: false });
+AiSearchDailyAnalyticsSchema.index({ dateKey: 1 }, { unique: true, name: "ai_search_daily_date" });
+
+const AiSearchAutocompleteSchema = new Schema({
+  term: { type: String, required: true, maxlength: 120 },
+  normalizedTerm: { type: String, required: true, maxlength: 120 },
+  type: { type: String, enum: ["FOOD", "RESTAURANT", "AREA", "OFFER", "CUISINE", "POPULAR_SEARCH"], required: true },
+  language: { type: String, enum: [...SEARCH_LANGUAGES], required: true },
+  catalogId: { type: String, default: "", maxlength: 100 },
+  popularity: { type: Number, default: 0, min: 0 },
+  active: { type: Boolean, default: true },
+  lastUsedAt: { type: Date, default: null }
+}, { timestamps: true, versionKey: false });
+AiSearchAutocompleteSchema.index(
+  { language: 1, type: 1, normalizedTerm: 1 },
+  { unique: true, name: "ai_search_autocomplete_entity" }
+);
+AiSearchAutocompleteSchema.index(
+  { normalizedTerm: 1, language: 1, active: 1, popularity: -1 },
+  { name: "ai_search_autocomplete_prefix" }
+);
+
+const AiSearchRecommendationProfileSchema = new Schema({
+  actorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  preferredLanguage: { type: String, enum: [...SEARCH_LANGUAGES], default: "en" },
+  preferredBudget: { type: Number, default: null, min: 0 },
+  preferredLocation: { type: String, default: "", maxlength: 120 },
+  preferredTime: { type: String, enum: ["", "morning", "afternoon", "evening", "late-night"], default: "" },
+  orderMenuItemIds: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }],
+  orderRestaurantIds: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }],
+  favoriteRestaurantIds: [{ type: Schema.Types.ObjectId, ref: "Restaurant" }],
+  recentSearchTerms: { type: [String], default: [] },
+  recommendations: { type: Schema.Types.Mixed, default: [] }
+}, { timestamps: true, versionKey: false });
+AiSearchRecommendationProfileSchema.index({ actorId: 1 }, { unique: true, name: "ai_search_recommendation_actor" });
+
+const AiSearchJobRunSchema = new Schema({
+  jobKey: { type: String, required: true, maxlength: 120 },
+  jobName: { type: String, required: true, maxlength: 100 },
+  status: { type: String, enum: ["RUNNING", "SUCCEEDED", "FAILED"], required: true },
+  startedAt: { type: Date, default: Date.now },
+  completedAt: { type: Date, default: null },
+  metrics: { type: Schema.Types.Mixed, default: {} },
+  error: { type: String, default: "", maxlength: 1000 }
+}, { timestamps: false, versionKey: false });
+AiSearchJobRunSchema.index({ jobKey: 1 }, { unique: true, name: "ai_search_job_key" });
+AiSearchJobRunSchema.index({ status: 1, startedAt: -1 });
+
+const AiFoodSearchEmbeddingSchema = new Schema({
+  catalogType: {
+    type: String,
+    enum: ["MENU_ITEM", "RESTAURANT", "PROMOTION", "CATEGORY", "BLOG", "MARKETPLACE_LISTING"],
+    required: true
+  },
+  catalogId: { type: String, required: true, maxlength: 100 },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
+  content: { type: String, required: true, maxlength: 8000 },
+  contentHash: { type: String, required: true, maxlength: 64 },
+  model: { type: String, required: true, maxlength: 100 },
+  dimensions: { type: Number, required: true, min: 1 },
+  embedding: { type: [Number], required: true },
+  active: { type: Boolean, default: true },
+  approved: { type: Boolean, default: true }
+}, { timestamps: true, versionKey: false });
+AiFoodSearchEmbeddingSchema.index(
+  { catalogType: 1, catalogId: 1 },
+  { unique: true, name: "ai_food_embedding_catalog_entity" }
+);
+AiFoodSearchEmbeddingSchema.index(
+  { catalogType: 1, restaurantId: 1, active: 1, approved: 1 },
+  { name: "ai_food_embedding_catalog_filter" }
+);
+
+const AiSearchContentSchema = new Schema({
+  sourceKey: { type: String, required: true, maxlength: 120 },
+  catalogType: { type: String, enum: ["BLOG", "MARKETPLACE_LISTING"], required: true },
+  title: { type: String, required: true, maxlength: 240 },
+  description: { type: String, default: "", maxlength: 1000 },
+  content: { type: String, default: "", maxlength: 8000 },
+  category: { type: String, default: "", maxlength: 120 },
+  location: { type: String, default: "", maxlength: 120 },
+  sourceUrl: { type: String, default: "", maxlength: 500 },
+  active: { type: Boolean, default: true }
+}, { timestamps: true, versionKey: false });
+AiSearchContentSchema.index({ sourceKey: 1 }, { unique: true, name: "ai_search_content_source" });
+AiSearchContentSchema.index({ catalogType: 1, active: 1, updatedAt: -1 });
 
 const AiConversationSnapshotSchema = new Schema({
   currentIntent: { type: String, default: "" },
@@ -796,6 +975,7 @@ module.exports = {
   Notification: mongoose.model("Notification", NotificationSchema),
   BillingTransaction: mongoose.model("BillingTransaction", BillingTransactionSchema),
   Promotion: mongoose.model("Promotion", PromotionSchema),
+  PromotionEvent: mongoose.model("PromotionEvent", PromotionEventSchema),
   Advertisement: mongoose.model("Advertisement", AdvertisementSchema),
   Banner: mongoose.model("Banner", BannerSchema),
   AdvertisementEvent: mongoose.model("AdvertisementEvent", AdvertisementEventSchema),
@@ -809,6 +989,13 @@ module.exports = {
   UserActivity: mongoose.model("UserActivity", UserActivitySchema, "UserActivityHistory"),
   AiUsageLog: mongoose.model("AiUsageLog", AiUsageLogSchema),
   AiSearchEvent: mongoose.model("AiSearchEvent", AiSearchEventSchema),
+  AiSearchTrainingRecord: mongoose.model("AiSearchTrainingRecord", AiSearchTrainingRecordSchema),
+  AiSearchDailyAnalytics: mongoose.model("AiSearchDailyAnalytics", AiSearchDailyAnalyticsSchema),
+  AiSearchAutocomplete: mongoose.model("AiSearchAutocomplete", AiSearchAutocompleteSchema),
+  AiSearchRecommendationProfile: mongoose.model("AiSearchRecommendationProfile", AiSearchRecommendationProfileSchema),
+  AiSearchJobRun: mongoose.model("AiSearchJobRun", AiSearchJobRunSchema),
+  AiFoodSearchEmbedding: mongoose.model("AiFoodSearchEmbedding", AiFoodSearchEmbeddingSchema),
+  AiSearchContent: mongoose.model("AiSearchContent", AiSearchContentSchema),
   AiConversation: mongoose.model("AiConversation", AiConversationSchema),
   MessageLog: mongoose.model("MessageLog", MessageLogSchema),
   EmailNotification: mongoose.model("EmailNotification", EmailNotificationSchema),

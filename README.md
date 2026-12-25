@@ -20,6 +20,32 @@ The existing HTTPS reverse proxy should continue to point at the Compose `web` s
 
 The separate marketplace guide uses `POST /api/public/marketplace-chat` and FAQ retrieval at `/api/public/marketplace-chat/search`. Configure `OPENAI_MARKETPLACE_API_KEY`, `OPENAI_MARKETPLACE_MODEL`, and `OPENAI_MARKETPLACE_EMBEDDING_MODEL` in the ignored root `.env`; these are independent from the ordering assistant key. Its vector retrieval uses a curated marketplace knowledge base and it has no tools or access to carts, orders, customer accounts, payments, menus, or restaurant operations. Conversation context is limited to the recent turns sent by the browser. The contact form stores inquiries and queues an email notification to `MARKETPLACE_CONTACT_EMAIL` (or the admin notification address). Chat and contact endpoints report configuration and delivery failures explicitly.
 
+### Semantic food search (opt-in)
+
+The ordering assistant and autocomplete can fall back to Atlas Vector Search when the normal catalog search has no matches. Results are still loaded from approved, active menu records and pass the existing availability, location, budget, cuisine, and dietary checks; embeddings never generate menu items or prices. The vector index stores embeddings for approved restaurant/menu content and current offers in the additive `AiFoodSearchEmbedding` collection. Changed content is re-embedded; stale records are marked inactive rather than deleted.
+
+Configure `OPENAI_API_KEY`, then run `npm run ai:embeddings --prefix server` against the intended MongoDB database to create or update catalog vectors. This uses the OpenAI `text-embedding-3-small` model by default. In MongoDB Atlas, create a Vector Search index named `food_catalog_vector_v1` on `aifoodsearchembeddings` with this definition (the index is Atlas-managed and is not created by `npm run db:indexes`):
+
+```json
+{
+  "fields": [
+    { "type": "vector", "path": "embedding", "numDimensions": 1536, "similarity": "cosine" },
+    { "type": "filter", "path": "catalogType" },
+    { "type": "filter", "path": "restaurantId" },
+    { "type": "filter", "path": "active" },
+    { "type": "filter", "path": "approved" }
+  ]
+}
+```
+
+### AI search intelligence platform
+
+The server also provides catalog-grounded training dataset generation, intent/entity telemetry, cross-language translation, autocomplete, personalization, daily analytics, and scheduled pipeline jobs. Configure `GOOGLE_TRANSLATE_API_KEY` for arbitrary search-query translation; if it is absent, the original query remains available for deterministic and semantic search. Run `npm run ai:dataset --prefix server` to generate 100,000+ catalog-grounded prompts, or `npm run ai:embeddings --prefix server` to refresh vectors. The API starts a Qatar-midnight daily pipeline that aggregates the prior day, creates live no-result training records, refreshes autocomplete popularity, persists daily analytics, refreshes embeddings when `OPENAI_API_KEY` is configured, and records job/audit results.
+
+New additive collections are `AiSearchTrainingRecord`, `AiSearchDailyAnalytics`, `AiSearchAutocomplete`, `AiSearchRecommendationProfile`, `AiSearchJobRun`, and `AiSearchContent`. Public APIs are `GET /api/ai/search/autocomplete`, `GET /api/ai/recommendations`, and `GET /api/admin/ai/search-intelligence`; admins can upsert blog or marketplace-listing content with `POST /api/admin/ai/search-content`. Existing search and analytics APIs remain unchanged. Run `npm run db:indexes --prefix server` after deployment to create the additive indexes.
+
+Keep `AI_FOOD_VECTOR_SEARCH_ENABLED=false` until Atlas reports that the index is ready and the collection has been indexed. Then enable the flag for the API (on Cloud Run, set the GitHub Actions repository variable `AI_FOOD_VECTOR_SEARCH_ENABLED=true` and deploy). The default minimum vector score is `0.55`; deployments can adjust it with `AI_FOOD_VECTOR_MIN_SCORE`. If vector search or OpenAI is unavailable after explicitly enabling the feature, the API reports an error instead of silently presenting an empty semantic result. To roll back, disable the flag and redeploy; the conventional catalog search remains available.
+
 The homepage displays restaurant, menu, and rating statistics from the API without substituting invented counts or delivery estimates when data is unavailable. Restaurants prepare orders and arrange delivery directly; KABHI does not dispatch couriers.
 
 ## Homepage campaign banners

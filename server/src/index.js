@@ -14,6 +14,7 @@ const { assertCustomerOtpConfiguration } = require("./customer-auth");
 const { assertJwtSecretConfiguration } = require("./jwt-config");
 const { ErrorLog } = require("./models");
 const { recordBackgroundError } = require("./history-logging");
+const { scheduleAiSearchDailyPipeline } = require("./ai-search-scheduler");
 
 const port = Number(process.env.PORT || 3000);
 const mongoUri = process.env.MONGODB_URI;
@@ -47,6 +48,15 @@ async function start() {
     expirePendingOrders().catch((error) => reportBackgroundFailure(error, "Order timeout processing"));
   }, 60 * 1000);
   timer.unref();
+  scheduleAiSearchDailyPipeline({
+    run: () => app.aiSearchPlatform.runDailyPipeline(),
+    logger: {
+      error: (message, metadata) => reportBackgroundFailure(
+        new Error(metadata?.error || message),
+        "Scheduled AI search pipeline"
+      )
+    }
+  });
 }
 
 start().catch((error) => {

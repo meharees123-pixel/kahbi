@@ -50,6 +50,7 @@ const FOOD_ALIASES = [
   ["grill", ["grill", "grills", "grilled", "bbq", "barbecue", "kebab", "kebabs", "kofta", "tandoor", "tandoori", "shish", "tikka", "charcoal grilled"]],
   ["noodles", ["noodle", "noodles", "chow mein"]],
   ["pasta", ["pasta", "spaghetti", "macaroni"]],
+  ["combo", ["combo", "combos", "meal combo", "meal combos", "combo meal", "combo meals"]],
   ["sandwich", ["sandwich", "sandwiches", "toast", "wrap", "wraps"]],
   ["salad", ["salad", "salads"]],
   ["fries", ["fries", "french fries"]],
@@ -89,6 +90,10 @@ function normalizeFoodText(value) {
     .toLowerCase()
     .replace(/\bi['’]m\b/g, "i am")
     .replace(/\bwhat['’]s\b/g, "what is")
+    .replace(/\bcheepest\b/g, "cheapest")
+    .replace(/\bcheeper\b/g, "cheaper")
+    .replace(/\bcheep\b/g, "cheap")
+    .replace(/\bofr\b/g, "for")
     .replace(/&/g, " and ")
     .replace(/\bi m\b/g, "i am")
     .replace(/\bwhat s\b/g, "what is")
@@ -264,7 +269,7 @@ function parseRuleBasedIntent(query) {
   const openNow = /\b(?:open now|currently open|open restaurants)\b/.test(text);
   const closest = /\b(closest|nearest|nearest to me|nearby|near me)\b/.test(text);
   const genericQuery = !text ||
-    /\b(i am hungry|what should i eat|what should i have|what is popular nearby|nearby restaurants|best food|popular food|what to eat)\b/.test(text);
+    /\b(i am hungry|what should i eat|what should i have|what (?:(?:will|can) i|i (?:will|can)) (?:eat|have)|what is popular nearby|nearby restaurants|best food|popular food|what to eat)\b/.test(text);
   const hasBeverageKeyword = keywords.some((term) => ["juice", "coffee", "tea"].includes(term));
   const foodOnly = !hasBeverageKeyword && (
     /\b(food|meal|dish|dishes)\b/.test(text) || genericQueryText(text) ||
@@ -279,6 +284,7 @@ function parseRuleBasedIntent(query) {
     ...CUISINE_ALIASES.flatMap(([, aliases]) => aliases),
     ...LOCATION_NAMES,
     "morning", "afternoon", "evening", "brunch", "midday", "supper", "midnight",
+    "looking", "will", "foods", "qatar",
     "family", "families", "kids", "kid", "children", "child", "office", "team",
     "party", "celebration", "today", "spicy", "sweet", "something", "what", "hungry",
     "people", "person", "two", "three", "four", "five", "six", "one", "seven", "eight",
@@ -575,7 +581,7 @@ function resolveRestaurantEntity(restaurants, query, limit = 5) {
 }
 
 function genericQueryText(text) {
-  return !text || /\b(i am hungry|what should i eat|what should i have|what to eat)\b/.test(text);
+  return !text || /\b(i am hungry|what should i eat|what should i have|what (?:(?:will|can) i|i (?:will|can)) (?:eat|have)|what to eat)\b/.test(text);
 }
 
 function mergeSearchIntent(query, aiIntent = {}) {

@@ -2,7 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   UI_TEXTS,
-  createGoogleTranslationService
+  createGoogleTranslationService,
+  createSearchTranslationService
 } = require("../src/translation-service");
 
 test("Google translation service translates only whitelisted UI text and caches results", async () => {
@@ -37,4 +38,27 @@ test("English needs no provider and missing Google credentials fail explicitly",
   const service = createGoogleTranslationService({ apiKey: "" });
   assert.deepEqual(await service.translate("en", [UI_TEXTS[0]]), { [UI_TEXTS[0]]: UI_TEXTS[0] });
   await assert.rejects(service.translate("ar", [UI_TEXTS[0]]), { status: 503, code: "TRANSLATION_NOT_CONFIGURED" });
+});
+
+test("search translation translates arbitrary natural-language queries and caches them", async () => {
+  let calls = 0;
+  const service = createSearchTranslationService({
+    apiKey: "test-key",
+    fetcher: async (_url, options) => {
+      calls += 1;
+      assert.equal(JSON.parse(options.body).source, "ar");
+      return {
+        ok: true,
+        json: async () => ({ data: { translations: [{ translatedText: "biryani under 20" }] } })
+      };
+    }
+  });
+  assert.deepEqual(await service.translateToEnglish("برياني أقل من 20", "ar"), {
+    text: "biryani under 20",
+    sourceLanguage: "ar",
+    configured: true,
+    translated: true
+  });
+  await service.translateToEnglish("برياني أقل من 20", "ar");
+  assert.equal(calls, 1);
 });

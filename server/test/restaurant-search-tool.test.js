@@ -69,5 +69,49 @@ test("empty first-pass menu lookup preserves candidates for the existing semanti
   });
 
   assert.deepEqual(result.map((restaurant) => restaurant._id), ["restaurant-a"]);
+  assert.equal(Object.hasOwn(restaurantQueries[0], "availability"), false);
+});
+
+test("restaurant listing can include closed restaurants when open-now is not requested", async () => {
+  const restaurantQueries = [];
+  const searchRestaurants = createRestaurantSearchTool({
+    RestaurantModel: modelReturning([
+      ...restaurants,
+      { _id: "restaurant-closed", name: "Closed Kitchen", cuisine: ["Arabic"], address: "Doha, Qatar", availability: "CLOSED" }
+    ], restaurantQueries),
+    MenuItemModel: modelReturning([], [])
+  });
+
+  const result = await searchRestaurants({
+    food_item: null,
+    cuisine: null,
+    location: null,
+    restaurant: null,
+    open_now: false,
+    currency: "QAR",
+    limit: 50
+  });
+
+  assert.deepEqual(result.map((restaurant) => restaurant._id), ["restaurant-a", "restaurant-b", "restaurant-closed"]);
+  assert.equal(Object.hasOwn(restaurantQueries[0], "availability"), false);
+});
+
+test("open-now restaurant listings only query open restaurants", async () => {
+  const restaurantQueries = [];
+  const searchRestaurants = createRestaurantSearchTool({
+    RestaurantModel: modelReturning(restaurants, restaurantQueries),
+    MenuItemModel: modelReturning([], [])
+  });
+
+  await searchRestaurants({
+    food_item: null,
+    cuisine: null,
+    location: null,
+    restaurant: null,
+    open_now: true,
+    currency: "QAR",
+    limit: 50
+  });
+
   assert.equal(restaurantQueries[0].availability, "OPEN");
 });

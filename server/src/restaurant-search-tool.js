@@ -9,12 +9,10 @@ function createRestaurantSearchTool({ RestaurantModel, MenuItemModel }) {
     if (!searchArguments) {
       throw new AiServiceError("The AI service returned invalid restaurant-search arguments.", 502, "INVALID_TOOL_ARGUMENTS");
     }
-    const restaurantNameOnly = searchArguments.restaurant &&
-      !searchArguments.food_item && !searchArguments.cuisine && !searchArguments.location;
     const projection = "name hotelName searchAliases searchKeywords cuisine description address latitude longitude serviceRadiusKm category preparationMinutes minOrder maxOrder status availability ratingAverage ratingCount partnerRegistrationId";
     let candidates = await RestaurantModel.find({
       status: "APPROVED",
-      ...(!restaurantNameOnly || searchArguments.open_now ? { availability: "OPEN" } : {})
+      ...(searchArguments.open_now ? { availability: "OPEN" } : {})
     })
       .select(projection)
       .sort({ ratingAverage: -1, ratingCount: -1, name: 1 })

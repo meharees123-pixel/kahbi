@@ -124,6 +124,11 @@ jobs:
             CURRENCY=QAR
             CLIENT_ORIGIN=${{ env.CLIENT_ORIGIN }}
             OPENAI_MODEL=gpt-4.1-mini
+            OPENAI_FOOD_EMBEDDING_MODEL=text-embedding-3-small
+            OPENAI_FOOD_EMBEDDING_DIMENSIONS=1536
+            MONGODB_ATLAS_FOOD_VECTOR_INDEX=food_catalog_vector_v1
+            AI_FOOD_VECTOR_SEARCH_ENABLED=${{ vars.AI_FOOD_VECTOR_SEARCH_ENABLED || 'false' }}
+            AI_FOOD_VECTOR_MIN_SCORE=0.55
             ADMIN_NOTIFICATION_EMAIL=${{ env.ADMIN_NOTIFICATION_EMAIL }}
             SMTP_HOST=${{ env.SMTP_HOST }}
             SMTP_PORT=${{ env.SMTP_PORT }}

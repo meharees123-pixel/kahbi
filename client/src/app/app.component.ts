@@ -279,11 +279,25 @@ interface AiSearchAnalytics {
     searchesWithOrders: number;
     attributedOrders: number;
     orderConversionRate: number | null;
+    searchSuccessRate?: number | null;
+    autocompleteUsage?: number;
+    recommendationClickRate?: number | null;
+    averageLatencyMs?: number | null;
+    averageResultCount?: number | null;
+    dailySearchVolume?: { date: string; searches: number }[];
+    weeklySearchVolume?: number;
+    monthlySearchVolume?: number;
   };
   topFoods: { term: string; searches: number }[];
   topCuisines: { term: string; searches: number }[];
   popularQueries: { term: string; searches: number }[];
   trendingFoods: { term: string; searches: number }[];
+  topRestaurants?: { term: string; searches: number }[];
+  topDishes?: { term: string; searches: number }[];
+  topAreas?: { term: string; searches: number }[];
+  trendingCuisines?: { term: string; searches: number }[];
+  trendingAreas?: { term: string; searches: number }[];
+  noResultQueries?: { term: string; searches: number }[];
   intentBreakdown: { intent: string; searches: number; averageConfidence: number | null }[];
 }
 
@@ -515,6 +529,18 @@ interface Promotion {
   title: string;
   description: string;
   active?: boolean;
+  promotionType?: string;
+  discountType?: string;
+  discountValue?: number;
+  minimumOrder?: number;
+  maximumDiscount?: number;
+  startTime?: string;
+  endTime?: string;
+  startsAt?: string;
+  endsAt?: string | null;
+  featured?: boolean;
+  sponsored?: boolean;
+  status?: string;
 }
 
 interface Advertisement {
@@ -653,7 +679,7 @@ type AdminWorkspaceSection =
   | 'policies'
   | 'support'
   | 'settings';
-type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'ai-menu' | 'ai-center' | 'analytics' | 'finance' | 'policies' | 'support' | 'settings';
+type RestaurantWorkspaceSection = 'dashboard' | 'orders' | 'menu' | 'marketing' | 'ai-menu' | 'ai-center' | 'analytics' | 'finance' | 'policies' | 'support' | 'settings';
 type PhoneVerificationFlow = 'LOGIN' | 'ORDER';
 
 @Component({
@@ -669,6 +695,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private static readonly defaultMapPoint: MapPoint = { lat: 25.2854, lng: 51.531 };
   private static readonly mapLanguageKey = 'kahbi.map.language';
   private static readonly customerLanguageKey = 'kahbi.customer.language';
+  private static readonly recentSearchesKey = 'kahbi.search.recent';
   private static readonly mapRestoreKey = 'kahbi.map.restore';
   private readonly maxImageBytes = 256 * 1024;
   private readonly maxSourceImageBytes = 10 * 1024 * 1024;
@@ -876,6 +903,7 @@ export class AppComponent implements OnInit, OnDestroy {
     { label: 'Dashboard', section: 'dashboard', icon: 'lucideLayoutDashboard' },
     { label: 'Orders', section: 'orders', icon: 'lucideReceiptText' },
     { label: 'Menu', section: 'menu', icon: 'lucideUtensils' },
+    { label: 'Marketing & Promotions', section: 'marketing', icon: 'lucideMegaphone' },
     { label: 'AI Menu Studio', section: 'ai-menu', icon: 'lucideSparkles' },
     { label: 'AI Center', section: 'ai-center', icon: 'lucideBrainCircuit' },
     { label: 'Analytics', section: 'analytics', icon: 'lucideChartNoAxesCombined' },
@@ -909,6 +937,7 @@ export class AppComponent implements OnInit, OnDestroy {
   menu: MenuItem[] = [];
   selectedRestaurant: Restaurant | null = null;
   promotions: Promotion[] = [];
+  restaurantPromotions: Promotion[] = [];
   advertisements: Advertisement[] = [];
   banners: MarketingBanner[] = this.defaultMarketingBanners;
   hasManagedBanners = false;
@@ -1501,6 +1530,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.restoreRecentSearches();
     this.acceptanceCountdownTimer = window.setInterval(() => {
       this.countdownNow = Date.now();
       if (this.view === 'restaurantPortal') {
@@ -2631,6 +2661,7 @@ export class AppComponent implements OnInit, OnDestroy {
       '/restaurant/ai-menu': 'ai-menu',
       '/restaurant/ai-center': 'ai-center',
       '/restaurant/analytics': 'analytics',
+      '/restaurant/marketing': 'marketing',
       '/restaurant/finance': 'finance',
       '/restaurant/settings': 'settings',
       '/partner': 'dashboard',
@@ -2640,6 +2671,7 @@ export class AppComponent implements OnInit, OnDestroy {
       '/partner/ai-menu': 'ai-menu',
       '/partner/ai-center': 'ai-center',
       '/partner/analytics': 'analytics',
+      '/partner/marketing': 'marketing',
       '/partner/finance': 'finance',
       '/partner/policies': 'policies',
       '/partner/support': 'support',
@@ -2700,6 +2732,7 @@ export class AppComponent implements OnInit, OnDestroy {
     window.history.pushState(null, '', section === 'dashboard' ? '/partner/dashboard' : `/partner/${section}`);
     if (section === 'ai-center') this.loadAiUsage();
     if (section === 'dashboard' || section === 'analytics') this.loadRestaurantOrderReport();
+    if (section === 'marketing') this.loadRestaurantPortal();
     this.changeDetector.markForCheck();
   }
 
@@ -3120,7 +3153,10 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.searchSuggestionTimer) window.clearTimeout(this.searchSuggestionTimer);
     this.searchSuggestionRequest += 1;
     this.searchSuggestions = [];
-    if (query) this.recentSearches = [query, ...this.recentSearches.filter((recent) => recent.toLowerCase() !== query.toLowerCase())].slice(0, 5);
+    if (query) {
+      this.recentSearches = [query, ...this.recentSearches.filter((recent) => recent.toLowerCase() !== query.toLowerCase())].slice(0, 5);
+      localStorage.setItem(AppComponent.recentSearchesKey, JSON.stringify(this.recentSearches));
+    }
     this.searchFocused = false;
     this.aiSearchResult = null;
     this.aiSearchLoading = true;
@@ -3775,7 +3811,7 @@ export class AppComponent implements OnInit, OnDestroy {
   loadAiSearchAnalytics(): void {
     if (!this.isAdminUser && !this.isRestaurantUser) return;
     this.aiSearchAnalyticsLoading = true;
-    const endpoint = this.isAdminUser ? '/admin/ai/search-analytics' : '/restaurant/ai/search-analytics';
+    const endpoint = this.isAdminUser ? '/admin/ai/search-intelligence' : '/restaurant/ai/search-analytics';
     this.http.get<AiSearchAnalytics>(`${this.api}${endpoint}`, { headers: this.headers() }).pipe(finalize(() => {
       this.aiSearchAnalyticsLoading = false;
       this.changeDetector.markForCheck();
@@ -3827,6 +3863,25 @@ export class AppComponent implements OnInit, OnDestroy {
 
   clearRecentSearches(): void {
     this.recentSearches = [];
+    localStorage.removeItem(AppComponent.recentSearchesKey);
+  }
+
+  private restoreRecentSearches(): void {
+    const stored = localStorage.getItem(AppComponent.recentSearchesKey);
+    if (!stored) return;
+    try {
+      const recentSearches: unknown = JSON.parse(stored);
+      this.recentSearches = Array.isArray(recentSearches)
+        ? recentSearches
+          .filter((query): query is string => typeof query === 'string' && query.trim().length > 0 && query.length <= 120)
+          .map((query) => query.trim())
+          .slice(0, 5)
+        : [];
+    } catch (error) {
+      console.warn('Saved recent searches could not be restored.', error);
+      this.recentSearches = [];
+      localStorage.removeItem(AppComponent.recentSearchesKey);
+    }
   }
 
   deferSearchSuggestionClose(): void {
@@ -5840,6 +5895,15 @@ export class AppComponent implements OnInit, OnDestroy {
     this.view = 'restaurantPortal';
     if (this.restaurantWorkspaceSection === 'ai-center') this.loadAiUsage();
     if (this.restaurantWorkspaceSection === 'dashboard' || this.restaurantWorkspaceSection === 'analytics') this.loadRestaurantOrderReport();
+    if (this.restaurantWorkspaceSection === 'marketing') {
+      this.http.get<{ promotions: Promotion[] }>(`${this.api}/restaurant/promotions`, { headers: this.headers() }).subscribe({
+        next: ({ promotions }) => {
+          this.restaurantPromotions = promotions;
+          this.changeDetector.markForCheck();
+        },
+        error: (error) => this.showError(error)
+      });
+    }
     this.http.get<{ restaurant: Restaurant }>(`${this.api}/restaurant/me`, { headers: this.headers() }).subscribe({
       next: ({ restaurant }) => {
         this.selectedRestaurant = restaurant;
@@ -7482,6 +7546,33 @@ export class AppComponent implements OnInit, OnDestroy {
         this.newPromotionTitle = '';
         this.loadAdmin();
       },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  createRestaurantPromotion(): void {
+    this.http.post<{ promotion: Promotion }>(`${this.api}/restaurant/promotions`, {
+      code: this.newPromotionCode,
+      title: this.newPromotionTitle,
+      discountValue: this.newPromotionDiscount,
+      minimumOrder: this.newPromotionMinimum,
+      discountType: 'PERCENTAGE',
+      promotionType: 'PERCENTAGE',
+      active: true
+    }, { headers: this.headers() }).subscribe({
+      next: () => {
+        this.newPromotionCode = '';
+        this.newPromotionTitle = '';
+        this.loadRestaurantPortal();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  toggleRestaurantPromotion(promotion: Promotion): void {
+    if (!promotion._id) return;
+    this.http.patch(`${this.api}/restaurant/promotions/${promotion._id}`, { active: !promotion.active }, { headers: this.headers() }).subscribe({
+      next: () => this.loadRestaurantPortal(),
       error: (error) => this.showError(error)
     });
   }
