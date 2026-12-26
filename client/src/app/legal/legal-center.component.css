@@ -10,13 +10,16 @@
 
 .legal-hero {
   padding: clamp(64px, 8vw, 112px) max(24px, calc((100vw - 1180px) / 2));
-  background: #15151a;
-  color: #fff;
+  border-bottom: 1px solid #eadfd8;
+  background:
+    radial-gradient(circle at 88% 20%, rgb(233 197 107 / 26%), transparent 28%),
+    linear-gradient(135deg, #fffaf5, #f6f1ed);
+  color: #15151a;
 }
 
 .legal-eyebrow {
   margin: 0 0 18px;
-  color: #f1c978;
+  color: #8a1538;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: .16em;
@@ -26,6 +29,7 @@
 .legal-hero h1 {
   max-width: 880px;
   margin: 0;
+  color: #15151a;
   font: 700 clamp(42px, 7vw, 84px)/.98 Georgia, serif;
   letter-spacing: -.04em;
 }
@@ -33,7 +37,7 @@
 .legal-hero > p:not(.legal-eyebrow) {
   max-width: 760px;
   margin: 24px 0 0;
-  color: #d5d7d8;
+  color: #4f5c57;
   font-size: clamp(16px, 2vw, 20px);
   line-height: 1.7;
 }
@@ -41,7 +45,7 @@
 .legal-hero small {
   display: block;
   margin-top: 28px;
-  color: #9fa6ac;
+  color: #65736a;
 }
 
 .legal-notice {

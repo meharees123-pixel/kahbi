@@ -6371,27 +6371,27 @@ app.get("/api/whatsapp/test-popup-config", auth(), roles("ADMIN", "SUPER_ADMIN")
   res.json({
     enabled: configuration.enabled && configuration.testMode && configuration.popupEnabled
   });
-
-  app.get("/api/whatsapp/webhook", (req, res) => {
-    const result = webhookVerification({
-      mode: req.query["hub.mode"],
-      verifyToken: req.query["hub.verify_token"],
-      challenge: req.query["hub.challenge"],
-      configuredToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || ""
-    });
-    if (!result.verified) return res.status(403).end();
-    res.status(200).send(result.challenge);
-  });
-
-  app.post("/api/whatsapp/webhook", asyncRoute(async (req, res) => {
-    const signature = req.get("x-hub-signature-256");
-    if (!verifyWebhookSignature(req.rawBody, signature, process.env.WHATSAPP_APP_SECRET || "")) {
-      return res.status(403).json({ error: "Invalid webhook signature." });
-    }
-    await processWebhookPayload(req.body || {}, MessageLog);
-    res.status(200).json({ received: true });
-  }));
 });
+
+app.get("/api/whatsapp/webhook", (req, res) => {
+  const result = webhookVerification({
+    mode: req.query["hub.mode"],
+    verifyToken: req.query["hub.verify_token"],
+    challenge: req.query["hub.challenge"],
+    configuredToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || ""
+  });
+  if (!result.verified) return res.status(403).end();
+  res.status(200).send(result.challenge);
+});
+
+app.post("/api/whatsapp/webhook", asyncRoute(async (req, res) => {
+  const signature = req.get("x-hub-signature-256");
+  if (!verifyWebhookSignature(req.rawBody, signature, process.env.WHATSAPP_APP_SECRET || "")) {
+    return res.status(403).json({ error: "Invalid webhook signature." });
+  }
+  await processWebhookPayload(req.body || {}, MessageLog);
+  res.status(200).json({ received: true });
+}));
 
 app.post(
   "/api/whatsapp/setup",

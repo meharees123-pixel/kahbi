@@ -184,3 +184,24 @@ test("WhatsApp setup, registration, popup configuration, and send routes reject 
     assert.equal((await response.json()).error, "Sign in to continue.");
   }
 });
+
+test("WhatsApp webhook verification route is publicly registered", async (t) => {
+  const originalVerifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+  process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN = "test-webhook-token";
+  t.after(() => {
+    if (originalVerifyToken === undefined) delete process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+    else process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN = originalVerifyToken;
+  });
+
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+
+  const response = await fetch(
+    `http://127.0.0.1:${server.address().port}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=test-webhook-token&hub.challenge=meta-challenge`
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "meta-challenge");
+});
