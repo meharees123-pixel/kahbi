@@ -27,6 +27,10 @@ const UserSchema = new Schema(
     phone: { type: String, trim: true, default: "" },
     whatsappVerifiedAt: { type: Date, default: null },
     phoneVerifiedAt: { type: Date, default: null },
+    notificationPreferences: {
+      whatsappOrderUpdates: { type: Boolean, default: true },
+      whatsappPromotions: { type: Boolean, default: false }
+    },
     preferredLanguage: { type: String, enum: ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"], default: "en" },
     customerTermsVersion: { type: String, default: "" },
     customerTermsAcceptedAt: { type: Date, default: null },
@@ -68,6 +72,11 @@ const RestaurantSchema = new Schema(
     serviceRadiusKm: { type: Number, default: null },
     phone: { type: String, default: "" },
     whatsapp: { type: String, default: "" },
+    notificationPreferences: {
+      whatsappNewOrders: { type: Boolean, default: true },
+      whatsappCancellations: { type: Boolean, default: true },
+      whatsappOperationalAlerts: { type: Boolean, default: true }
+    },
     email: { type: String, default: "" },
     preparationMinutes: { type: Number, default: 35, min: 1 },
     minOrder: { type: Number, default: 0, min: 0 },
@@ -149,10 +158,16 @@ const OrderNotificationOutboxSchema = new Schema({
   recipientId: { type: Schema.Types.ObjectId, required: true },
   recipientRole: { type: String, enum: ["CUSTOMER", "RESTAURANT"], required: true },
   notificationType: { type: String, enum: ["NEW_ORDER", "ORDER_STATUS_CHANGED"], required: true },
+  channel: { type: String, enum: ["IN_APP", "WHATSAPP"], default: "IN_APP" },
+  template: { type: String, default: "", maxlength: 128 },
+  provider: { type: String, enum: ["META", "TWILIO", "DISABLED", ""], default: "" },
+  recipientType: { type: String, enum: ["CUSTOMER", "RESTAURANT", ""], default: "" },
   status: { type: String, default: "" },
   createdAt: { type: Date, default: Date.now },
   processedAt: { type: Date, default: null },
   attempts: { type: Number, default: 0 },
+  nextAttemptAt: { type: Date, default: Date.now },
+  processingLeaseUntil: { type: Date, default: null },
   lastError: { type: String, default: "" }
 });
 
@@ -748,13 +763,31 @@ AiConversationSchema.index({ conversationId: 1 }, { unique: true, name: "ai_conv
 AiConversationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "ai_conversation_expiry" });
 const MessageLogSchema = new Schema({
   orderId: { type: Schema.Types.ObjectId, ref: "Order", default: null },
+  eventKey: { type: String, default: undefined, maxlength: 160 },
   recipient: { type: String, required: true },
+  recipientType: { type: String, enum: ["CUSTOMER", "RESTAURANT", "ADMIN", ""], default: "" },
+  recipientReference: { type: String, default: "", maxlength: 100 },
   direction: { type: String, default: "OUTBOUND" },
+  channel: { type: String, enum: ["WHATSAPP"], default: "WHATSAPP" },
+  provider: { type: String, enum: ["META", "TWILIO", "UNKNOWN"], default: "UNKNOWN" },
   template: { type: String, required: true },
-  status: { type: String, enum: ["NOT_CONFIGURED", "QUEUED", "SENT", "DELIVERED", "READ", "FAILED"], default: "NOT_CONFIGURED" },
+  templateLanguage: { type: String, default: "en_US", maxlength: 20 },
+  status: { type: String, enum: ["NOT_CONFIGURED", "QUEUED", "PROCESSING", "SENT", "DELIVERED", "READ", "FAILED"], default: "NOT_CONFIGURED" },
   providerMessageId: { type: String, default: "", index: true },
+  attemptCount: { type: Number, default: 0, min: 0 },
+  lastAttemptAt: { type: Date, default: null },
+  nextAttemptAt: { type: Date, default: null },
+  lockUntil: { type: Date, default: null },
+  deliveredAt: { type: Date, default: null },
+  readAt: { type: Date, default: null },
+  failedAt: { type: Date, default: null },
+  failureCategory: { type: String, default: "", maxlength: 60 },
+  webhookEventIds: { type: [String], default: [] },
   error: { type: String, default: "WhatsApp provider is not configured; demo mode only." }
 }, { timestamps: true });
+MessageLogSchema.index({ eventKey: 1 }, { unique: true, sparse: true, name: "whatsapp_message_event_key" });
+MessageLogSchema.index({ status: 1, nextAttemptAt: 1, createdAt: 1 });
+MessageLogSchema.index({ recipientType: 1, createdAt: -1 });
 
 const EmailNotificationSchema = new Schema({
   eventKey: { type: String, required: true, unique: true },
@@ -777,12 +810,28 @@ EmailNotificationSchema.index({ status: 1, nextAttemptAt: 1, createdAt: 1 });
 
 const PhoneAuthChallengeSchema = new Schema({
   phone: { type: String, required: true, index: true },
-  purpose: { type: String, enum: ["RESTAURANT_LOGIN_ID_RECOVERY", "RESTAURANT_PASSWORD_RECOVERY"], required: true },
+  purpose: {
+    type: String,
+    enum: [
+      "RESTAURANT_LOGIN_ID_RECOVERY",
+      "RESTAURANT_PASSWORD_RECOVERY",
+      "CUSTOMER_WHATSAPP_LOGIN",
+      "CUSTOMER_WHATSAPP_REGISTRATION"
+    ],
+    required: true
+  },
   attempts: { type: Number, default: 0 },
   expiresAt: { type: Date, required: true },
   consumedAt: { type: Date, default: null },
   verifiedAt: { type: Date, default: null },
   recoveryTokenHash: { type: String, default: "", select: false },
+  otpHash: { type: String, default: "", select: false },
+  lastSentAt: { type: Date, default: null },
+  resendAt: { type: Date, default: null },
+  maxAttempts: { type: Number, default: 5, min: 1, max: 10 },
+  providerMessageId: { type: String, default: "", maxlength: 120 },
+  deliveryMode: { type: String, enum: ["WHATSAPP", "DEVELOPMENT", "SUPPRESSED"], default: "WHATSAPP" },
+  requestIpHash: { type: String, default: "", maxlength: 64 },
   deleteAt: { type: Date, required: true }
 }, { timestamps: true });
 PhoneAuthChallengeSchema.index({ phone: 1, purpose: 1, createdAt: -1 });
@@ -828,6 +877,27 @@ const MarketplaceLeadSchema = new Schema({
   status: { type: String, enum: ["NEW", "CONTACTED", "CLOSED"], default: "NEW" }
 }, { timestamps: true });
 MarketplaceLeadSchema.index({ status: 1, createdAt: -1 });
+
+const PrivacyRequestSchema = new Schema({
+  requestId: { type: String, required: true, unique: true, maxlength: 40 },
+  requestType: {
+    type: String,
+    enum: ["ACCESS", "CORRECT", "DELETE", "OTHER"],
+    required: true
+  },
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  email: { type: String, required: true, lowercase: true, trim: true, maxlength: 254 },
+  phone: { type: String, default: "", trim: true, maxlength: 30 },
+  accountPhone: { type: String, default: "", trim: true, maxlength: 30 },
+  details: { type: String, required: true, trim: true, maxlength: 2000 },
+  verificationAcknowledged: { type: Boolean, required: true },
+  status: {
+    type: String,
+    enum: ["NEW", "VERIFICATION_REQUIRED", "CONTACTED", "CLOSED"],
+    default: "NEW"
+  }
+}, { timestamps: true });
+PrivacyRequestSchema.index({ status: 1, createdAt: -1 });
 
 const AnalyticsEventSchema = new Schema({
   eventType: { type: String, required: true, maxlength: 80, index: true },
@@ -1003,6 +1073,7 @@ module.exports = {
   RestaurantRegistration: mongoose.model("RestaurantRegistration", RestaurantRegistrationSchema),
   PlatformSetting: mongoose.model("PlatformSetting", PlatformSettingSchema),
   MarketplaceLead: mongoose.model("MarketplaceLead", MarketplaceLeadSchema),
+  PrivacyRequest: mongoose.model("PrivacyRequest", PrivacyRequestSchema),
   AnalyticsEvent: mongoose.model("AnalyticsEvent", AnalyticsEventSchema),
   AdminNote: mongoose.model("AdminNote", AdminNoteSchema),
   Policy: mongoose.model("Policy", PolicySchema),

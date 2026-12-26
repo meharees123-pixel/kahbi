@@ -254,24 +254,6 @@ export const publicSeoPages: PublicSeoPage[] = [
       ['What commission does KABHI charge?', 'Current fees and commissions are discussed directly with prospective partners and confirmed in writing before onboarding.']
     ]
   },
-  {
-    slug: 'privacy',
-    title: 'KABHI Privacy',
-    description: 'Read about privacy and information handling on the KABHI public marketplace website.',
-    keywords: ['KABHI privacy', 'marketplace privacy'],
-    intro: 'KABHI uses the information you provide to respond to your inquiry and improve the public marketplace experience.',
-    sections: [{ heading: 'Contact us about privacy', text: 'For privacy questions or requests, use the contact form and tell us how we can help.' }],
-    faqs: []
-  },
-  {
-    slug: 'terms',
-    title: 'KABHI Terms',
-    description: 'Terms for using the KABHI public marketplace and marketing website.',
-    keywords: ['KABHI terms', 'marketplace website terms'],
-    intro: 'Use this website lawfully and provide accurate information when contacting KABHI.',
-    sections: [{ heading: 'Marketplace information', text: 'Restaurant listings and menu details are supplied by businesses and may change. Confirm prices, ingredients, availability, and service details with the restaurant.' }],
-    faqs: []
-  }
 ];
 
 export const cuisinePages = [

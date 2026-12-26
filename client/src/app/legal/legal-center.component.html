@@ -1,0 +1,104 @@
+<kahbi-public-header></kahbi-public-header>
+<main class="legal-center" [attr.aria-labelledby]="notFound ? 'legal-not-found-title' : 'legal-title'">
+  @if (notFound) {
+    <section class="legal-hero">
+      <p class="legal-eyebrow">KABHI · LEGAL & PRIVACY</p>
+      <h1 id="legal-not-found-title">This legal page could not be found.</h1>
+      <p>Use the platform policy overview or contact KABHI for help.</p>
+      <a class="legal-button" routerLink="/platform-policies">View platform policies</a>
+    </section>
+  } @else if (page) {
+    <section class="legal-hero">
+      <p class="legal-eyebrow">KABHI · LEGAL & PRIVACY</p>
+      <h1 id="legal-title">{{ page.title }}</h1>
+      <p>{{ page.intro }}</p>
+      <small>Current public version · {{ page.updatedAt }}</small>
+    </section>
+
+    @if (page.notice) {
+      <aside class="legal-notice" aria-label="Legal review notice">
+        <strong>Legal review recommended</strong>
+        <p>{{ page.notice }}</p>
+      </aside>
+    }
+
+    <div class="legal-layout">
+      <nav class="legal-nav" aria-label="On this page">
+        <strong>On this page</strong>
+        @for (section of page.sections; track section.heading) {
+          <a [href]="'#' + sectionId(section.heading)">{{ section.heading }}</a>
+        }
+      </nav>
+
+      <article class="legal-document">
+        @for (section of page.sections; track section.heading) {
+          <section [id]="sectionId(section.heading)">
+            <h2>{{ section.heading }}</h2>
+            @for (paragraph of section.paragraphs; track paragraph) {
+              <p>{{ paragraph }}</p>
+            }
+            @if (section.bullets?.length) {
+              <ul>
+                @for (bullet of section.bullets; track bullet) {
+                  <li>{{ bullet }}</li>
+                }
+              </ul>
+            }
+          </section>
+        }
+
+        @if (path === 'data-deletion') {
+          <section id="submit-a-request" class="privacy-request-section">
+            <h2>Submit a privacy request</h2>
+            <p>This form creates a request for review. It does not automatically delete an account or record. KABHI may need to verify your identity and account before acting.</p>
+            @if (requestState === 'sent') {
+              <div class="request-success" role="status">
+                <strong>Request submitted</strong>
+                <p>Your request reference is {{ requestId }}. Keep it for follow-up.</p>
+              </div>
+            } @else {
+              <form class="privacy-request-form" (ngSubmit)="submitPrivacyRequest()">
+                <label>Request type
+                  <select name="requestType" [(ngModel)]="request.requestType" required>
+                    <option value="DELETE">Delete my information</option>
+                    <option value="ACCESS">Access my information</option>
+                    <option value="CORRECT">Correct my information</option>
+                    <option value="OTHER">Other privacy request</option>
+                  </select>
+                </label>
+                <label>Your name<input name="name" [(ngModel)]="request.name" maxlength="100" autocomplete="name" required></label>
+                <label>Email<input name="email" type="email" [(ngModel)]="request.email" maxlength="254" autocomplete="email" required></label>
+                <label>Contact phone<input name="phone" type="tel" [(ngModel)]="request.phone" maxlength="30" autocomplete="tel"></label>
+                <label>Account phone number<input name="accountPhone" type="tel" [(ngModel)]="request.accountPhone" maxlength="30" [required]="request.requestType === 'DELETE'" autocomplete="tel"></label>
+                <label class="request-details">Request details<textarea name="details" [(ngModel)]="request.details" maxlength="2000" rows="5" required></textarea></label>
+                <label class="request-checkbox"><input name="verificationAcknowledged" type="checkbox" [(ngModel)]="request.verificationAcknowledged" required><span>I understand that KABHI may need to verify my identity and account before processing this request.</span></label>
+                @if (requestState === 'error') {
+                  <p class="request-error" role="alert">{{ requestError }}</p>
+                }
+                <button type="submit" class="legal-button" [disabled]="requestState === 'sending'">{{ requestState === 'sending' ? 'Submitting…' : 'Submit privacy request' }}</button>
+              </form>
+            }
+          </section>
+        }
+
+        @if (page.related?.length) {
+          <section class="legal-related">
+            <h2>Related legal pages</h2>
+            <div>
+              @for (link of page.related; track link.path) {
+                <a [routerLink]="link.path">{{ link.label }}</a>
+              }
+            </div>
+          </section>
+        }
+
+        <section class="legal-contact">
+          <h2>Questions or a privacy request?</h2>
+          <p>Use the official contact route for a question. For an access, correction, or deletion request, use the data-deletion form.</p>
+          <div><a routerLink="/contact">Contact KABHI</a><a routerLink="/data-deletion">Submit a privacy request</a></div>
+        </section>
+      </article>
+    </div>
+  }
+</main>
+<kahbi-public-footer></kahbi-public-footer>

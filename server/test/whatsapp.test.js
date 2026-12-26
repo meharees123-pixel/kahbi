@@ -8,6 +8,7 @@ const {
   encryptWhatsappConfiguration,
   decryptWhatsappConfiguration,
   otpSigningSecret,
+  whatsappOtpSigningSecret,
   resolveOtpSigningSecret,
   developmentOtpMode,
   whatsappOtpConfiguration,
@@ -80,6 +81,14 @@ test("OTP signing secret is required and must be at least 32 characters", () => 
   assert.equal(otpSigningSecret({ OTP_SIGNING_SECRET: "a".repeat(32) }), "a".repeat(32));
 });
 
+test("WhatsApp OTP uses a dedicated HMAC secret", () => {
+  assert.throws(
+    () => whatsappOtpSigningSecret({}),
+    (error) => error.status === 503 && /WHATSAPP_OTP_HMAC_SECRET/.test(error.message)
+  );
+  assert.equal(whatsappOtpSigningSecret({ WHATSAPP_OTP_HMAC_SECRET: "w".repeat(32) }), "w".repeat(32));
+});
+
 test("local development can use an ephemeral OTP signing key when none is configured", () => {
   const first = resolveOtpSigningSecret({}, "development");
   const second = resolveOtpSigningSecret({}, "development");
@@ -99,9 +108,9 @@ test("WhatsApp Cloud OTP configuration rejects missing credentials and weak sign
       WHATSAPP_ACCESS_TOKEN: "token",
       WHATSAPP_PHONE_NUMBER_ID: "phone-id",
       WHATSAPP_OTP_TEMPLATE: "kahbi_customer_otp",
-      OTP_SIGNING_SECRET: "short"
+      WHATSAPP_OTP_HMAC_SECRET: "short"
     }),
-    (error) => error.status === 503 && error.expose === true && /OTP_SIGNING_SECRET/.test(error.message)
+    (error) => error.status === 503 && error.expose === true && /WHATSAPP_OTP_HMAC_SECRET/.test(error.message)
   );
 });
 

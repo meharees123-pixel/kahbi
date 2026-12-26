@@ -12,7 +12,7 @@ const multer = require("multer");
 const {
   User, Restaurant, MenuItem, CustomerCart, Order, Promotion, Rating, Feedback, AuditLog, MessageLog, BillingTransaction,
   Advertisement, AdvertisementEvent, Banner, PhoneAuthChallenge, RestaurantRegistration, PlatformSetting, AiUsageLog, AiSearchEvent,
-  AiFoodSearchEmbedding, AiConversation, MarketplaceLead, AnalyticsEvent, PromotionEvent,
+  AiFoodSearchEmbedding, AiConversation, MarketplaceLead, PrivacyRequest, AnalyticsEvent, PromotionEvent,
   AiSearchTrainingRecord, AiSearchDailyAnalytics, AiSearchAutocomplete,
   AiSearchRecommendationProfile, AiSearchJobRun, AiSearchContent
 } = require("./models");
@@ -78,9 +78,14 @@ const {
   normalizeWhatsappPhone,
   customerPhoneQuery
 } = require("./whatsapp");
+const { createWhatsAppOtpService } = require("./whatsapp-otp");
+const {
+  verifyWebhookSignature,
+  webhookVerification,
+  processWebhookPayload
+} = require("./whatsapp-webhooks");
 const { recoveryOtpTtlMs, validNewPassword, restaurantRecoveryStatus } = require("./restaurant-recovery");
 const { verifyFirebasePhoneToken } = require("./firebase-auth");
-const { sendOrderWhatsappMessages } = require("./whatsapp-twilio");
 const { registerAdminOperations } = require("./admin-operations");
 const {
   SUPPORTED_LANGUAGES,
@@ -97,6 +102,7 @@ const { createMenuExtractor } = require("./menu-extractor");
 const { createAiService, AiServiceError } = require("./ai-service");
 const { createRestaurantSearchTool } = require("./restaurant-search-tool");
 const { createMarketplaceSupport, normalizeChatMessages, validateMarketplaceLead } = require("./marketplace-support");
+const { validatePrivacyRequest } = require("./privacy-request");
 const {
   normalizeAssistantQuery,
   isCheapestQuery,
@@ -135,10 +141,17 @@ const {
 const { normalizeBannerPayload } = require("./banner-validation");
 const { publishOrderStatusEvent, subscribeToOrderStatus } = require("./order-status-events");
 const { createRestaurantOrderOutboxEntry, notificationService } = require("./notifications");
+const {
+  createWhatsAppOrderOutboxEntries,
+  createWhatsAppNotificationService
+} = require("./whatsapp-notifications");
 const { aggregateOrderReport, buildOrderReportOptions, OrderReportValidationError } = require("./order-reporting");
 const { validatePromotionInput, isPromotionActive, calculatePromotionDiscount } = require("./promotion-engine");
 const {
   whatsappConfiguration,
+  whatsappOtpEnabled,
+  whatsappProviderMode,
+  whatsappNotificationsEnabled,
   requireWhatsAppEnabled,
   getPhoneNumberSetup,
   registerPhoneNumber,
@@ -147,6 +160,20 @@ const {
 } = require("./whatsapp-cloud");
 
 const app = express();
+const whatsappNotificationService = createWhatsAppNotificationService({
+  OrderModel: Order,
+  MessageLogModel: MessageLog,
+  RestaurantModel: Restaurant,
+  UserModel: User,
+  logger: console
+});
+const whatsappOtpService = createWhatsAppOtpService({
+  PhoneAuthChallengeModel: PhoneAuthChallenge,
+  UserModel: User,
+  issueToken,
+  writeAudit,
+  logger: console
+});
 app.use((_req, res, next) => {
   res.locals.requestId = crypto.randomUUID();
   res.setHeader("X-Request-ID", res.locals.requestId);
@@ -249,9 +276,16 @@ app.use(createHistoryMiddleware({
   UserActivity: require("./models").UserActivity,
   AIChatHistory: require("./models").AIChatHistory
 }));
-app.use(express.json({ limit: "4mb" }));
+app.use(express.json({
+  limit: "4mb",
+  verify: (req, _res, buffer) => {
+    req.rawBody = buffer;
+  }
+}));
 app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 const customerPhoneAuthRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
+const customerWhatsAppOtpRequestRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
+const customerWhatsAppOtpVerifyRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 const restaurantRecoveryRequestRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const restaurantRecoveryVerifyRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 const partnerRegistrationRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
@@ -268,6 +302,7 @@ const aiSearchSuggestionRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit:
 const aiContentRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false });
 const marketplaceChatRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const marketplaceLeadRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
+const privacyRequestRateLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const analyticsEventRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
 const translationRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const googleTranslationService = createGoogleTranslationService();
@@ -672,7 +707,7 @@ function auth(required = true) {
       return res.status(401).json({ error: "Your session is invalid or expired. Sign in again." });
     }
     if (user.role === "CUSTOMER" && !customerAuthMethodAllowed(decoded.amr)) {
-      return res.status(401).json({ error: "Customer sessions must be verified with Firebase phone authentication. Sign in again." });
+      return res.status(401).json({ error: "Customer sessions must be verified with phone authentication. Sign in again." });
     }
     req.user = user;
     req.authMethod = decoded.amr || "password";
@@ -1143,6 +1178,7 @@ app.get("/api/config", (_req, res) => {
   res.json({
     googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY || "",
     customerOtpEnabled: customerOtpConfiguration().otpEnabled,
+    whatsappOtpEnabled: whatsappOtpEnabled(),
     ...analyticsConfig,
     clarityProjectId: process.env.CLARITY_PROJECT_ID || ""
   });
@@ -1436,6 +1472,44 @@ app.post("/api/auth/activate-restaurant", asyncRoute(async (req, res) => {
   await writeAudit({ user, action: "PARTNER_ACCOUNT_ACTIVATED", entity: "RestaurantRegistration", entityId: registration.registrationId });
   res.status(201).json({ token: issueToken(user), user: publicUser(user) });
 }));
+
+app.post(
+  "/api/auth/customer-whatsapp/request",
+  customerWhatsAppOtpRequestRateLimit,
+  asyncRoute(async (req, res) => {
+    const requestIpHash = crypto.createHash("sha256").update(req.ip || "").digest("hex");
+    const result = await whatsappOtpService.request({
+      phone: req.body?.phone,
+      purpose: req.body?.purpose,
+      requestIpHash
+    });
+    res.set("Cache-Control", "no-store");
+    res.json({
+      challengeId: result.challengeId,
+      expiresAt: result.expiresAt,
+      resendAt: result.resendAt,
+      retryAfterSeconds: result.retryAfterSeconds
+    });
+  })
+);
+
+app.post(
+  "/api/auth/customer-whatsapp/verify",
+  customerWhatsAppOtpVerifyRateLimit,
+  asyncRoute(async (req, res) => {
+    const result = await whatsappOtpService.verify({
+      challengeId: req.body?.challengeId,
+      code: req.body?.code,
+      purpose: req.body?.purpose
+    });
+    res.set("Cache-Control", "no-store");
+    res.json({
+      token: result.token,
+      user: publicUser(result.user),
+      purpose: result.purpose
+    });
+  })
+);
 
 app.post("/api/auth/customer-phone/verify", customerPhoneAuthRateLimit, asyncRoute(async (req, res) => {
   const purpose = String(req.body.purpose || "LOGIN").toUpperCase();
@@ -1837,6 +1911,28 @@ app.patch("/api/customer/preferences/language", auth(), roles("CUSTOMER"), async
   res.json({ language: req.user.preferredLanguage });
 }));
 
+app.patch("/api/customer/preferences/notifications", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const updates = {};
+  for (const key of ["whatsappOrderUpdates", "whatsappPromotions"]) {
+    if (req.body?.[key] !== undefined) {
+      if (typeof req.body[key] !== "boolean") {
+        return res.status(400).json({ error: "Notification preferences must be true or false." });
+      }
+      updates[`notificationPreferences.${key}`] = req.body[key];
+    }
+  }
+  if (!Object.keys(updates).length) return res.status(400).json({ error: "Choose a notification preference to update." });
+  const user = await User.findByIdAndUpdate(req.user._id, { $set: updates }, { new: true, runValidators: true });
+  await writeAudit({
+    user,
+    action: "CUSTOMER_NOTIFICATION_PREFERENCES_UPDATED",
+    entity: "User",
+    entityId: user._id,
+    details: { updates }
+  });
+  res.json({ notificationPreferences: user.notificationPreferences });
+}));
+
 app.post("/api/public/marketplace-chat", marketplaceChatRateLimit, asyncRoute(async (req, res) => {
   if (!req.is("application/json")) return res.status(415).json({ error: "Send a JSON request." });
   if (Number(req.get("content-length") || 0) > 12000) {
@@ -1905,6 +2001,37 @@ app.post("/api/public/marketplace-leads", marketplaceLeadRateLimit, asyncRoute(a
     console.error("Marketplace lead notification could not be queued:", error.name || "Error");
   }
   return res.status(201).json({ ok: true, notificationQueued });
+}));
+
+app.post("/api/public/privacy-requests", privacyRequestRateLimit, asyncRoute(async (req, res) => {
+  if (!req.is("application/json")) return res.status(415).json({ error: "Send a JSON request." });
+  if (Number(req.get("content-length") || 0) > 8000) {
+    return res.status(413).json({ error: "Your request is too long. Please shorten it and try again." });
+  }
+  const validation = validatePrivacyRequest(req.body);
+  if (validation.error) return res.status(400).json({ error: validation.error });
+
+  const requestId = `KPR-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
+  const request = await PrivacyRequest.create({ requestId, ...validation.data });
+  await writeAudit({
+    action: "PRIVACY_REQUEST_SUBMITTED",
+    entity: "PrivacyRequest",
+    entityId: request._id,
+    details: { requestId, requestType: request.requestType }
+  });
+
+  try {
+    await queueRestaurantEmail({
+      eventType: "PRIVACY_REQUEST_SUBMITTED",
+      eventId: request._id,
+      timestamp: request.createdAt,
+      recipient: process.env.MARKETPLACE_CONTACT_EMAIL || adminNotificationEmail(),
+      data: request.toObject()
+    });
+  } catch (error) {
+    console.error("Privacy request notification could not be queued:", error.name || "Error");
+  }
+  return res.status(201).json({ ok: true, requestId });
 }));
 
 app.get("/api/public/seo/index", asyncRoute(async (req, res) => {
@@ -4474,7 +4601,14 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
   }
   const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10).replaceAll("-", "");
   const reference = `KAB-${today}-${require("crypto").randomBytes(4).toString("hex").toUpperCase()}`;
+  const orderId = new mongoose.Types.ObjectId();
+  const whatsappOutboxEntries = createWhatsAppOrderOutboxEntries(
+    orderId,
+    signedCustomer?._id,
+    restaurant._id
+  );
   const order = await Order.create({
+    _id: orderId,
     reference,
     idempotencyKey,
     customerId: signedCustomer ? signedCustomer._id : null,
@@ -4506,7 +4640,10 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     estimatedPreparationMinutes: restaurant.preparationMinutes,
     customerTermsVersion: customerTerms.version,
     customerTermsAcceptedAt,
-    notificationOutbox: [createRestaurantOrderOutboxEntry(`${idempotencyKey}:NEW_ORDER`, restaurant._id)],
+    notificationOutbox: [
+      createRestaurantOrderOutboxEntry(`${idempotencyKey}:NEW_ORDER`, restaurant._id),
+      ...whatsappOutboxEntries
+    ],
     statusHistory: [{ previousStatus: "", status: "RESTAURANT_PENDING", changedBy: "SYSTEM", role: "SYSTEM" }]
   });
   if (promotion) {
@@ -4546,7 +4683,6 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
     });
   }
   await writeAudit({ user: signedCustomer, action: "ORDER_CREATED", entity: "Order", entityId: order._id, details: { reference, restaurantId: restaurant._id, total } });
-  await sendOrderWhatsappMessages(order, restaurant, { MessageLogModel: MessageLog });
   publishOrderStatusEvent(order, "", "ORDER_CREATED");
   res.status(201).json({ order: await orderWithRestaurantDetails(order) });
 }));
@@ -4726,6 +4862,32 @@ app.patch("/api/restaurant/me", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MA
     });
   }
   res.json({ restaurant });
+}));
+
+app.patch("/api/restaurant/preferences/notifications", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER"), asyncRoute(async (req, res) => {
+  const updates = {};
+  for (const key of ["whatsappNewOrders", "whatsappCancellations", "whatsappOperationalAlerts"]) {
+    if (req.body?.[key] !== undefined) {
+      if (typeof req.body[key] !== "boolean") {
+        return res.status(400).json({ error: "Notification preferences must be true or false." });
+      }
+      updates[`notificationPreferences.${key}`] = req.body[key];
+    }
+  }
+  if (!Object.keys(updates).length) return res.status(400).json({ error: "Choose a notification preference to update." });
+  const restaurant = await Restaurant.findOneAndUpdate(
+    { _id: req.user.restaurantId },
+    { $set: updates },
+    { new: true, runValidators: true }
+  );
+  await writeAudit({
+    user: req.user,
+    action: "RESTAURANT_NOTIFICATION_PREFERENCES_UPDATED",
+    entity: "Restaurant",
+    entityId: restaurant._id,
+    details: { updates }
+  });
+  res.json({ notificationPreferences: restaurant.notificationPreferences });
 }));
 
 app.get("/api/restaurant/orders", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
@@ -6095,9 +6257,26 @@ app.patch("/api/admin/partner-registrations/:registrationId", auth(), roles("ADM
   res.json({ registration: publicRegistration(registration, true), activationUrl });
 }));
 
-app.get("/api/admin/messages", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
-  const messages = await MessageLog.find().sort({ createdAt: -1 }).limit(100).lean();
-  res.json({ messages });
+app.get("/api/admin/messages", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  const page = Math.max(1, Number(req.query.page || 1));
+  const limit = Math.max(1, Math.min(100, Number(req.query.limit || 25)));
+  const filter = {};
+  if (typeof req.query.status === "string" && req.query.status) filter.status = req.query.status;
+  if (typeof req.query.template === "string" && req.query.template) filter.template = req.query.template;
+  if (["CUSTOMER", "RESTAURANT", "ADMIN"].includes(req.query.recipientType)) {
+    filter.recipientType = req.query.recipientType;
+  }
+  const [total, messages] = await Promise.all([
+    MessageLog.countDocuments(filter),
+    MessageLog.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean()
+  ]);
+  res.json({
+    messages: messages.map((message) => ({ ...message, recipient: maskPhone(message.recipient) })),
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit)
+  });
 }));
 
 async function configuredWhatsAppPhoneNumberId() {
@@ -6114,6 +6293,66 @@ async function saveWhatsAppPhoneNumberId(phoneNumberId, user) {
   );
   process.env.WHATSAPP_PHONE_NUMBER_ID = String(phoneNumberId);
 }
+
+app.get("/api/admin/whatsapp/status", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (_req, res) => {
+  const configuration = whatsappConfiguration();
+  const phoneNumberId = await configuredWhatsAppPhoneNumberId();
+  res.set("Cache-Control", "no-store");
+  res.json({
+    provider: whatsappProviderMode(),
+    notificationsEnabled: whatsappNotificationsEnabled(),
+    otpEnabled: whatsappOtpEnabled(),
+    wabaId: configuration.wabaId,
+    businessPhoneNumber: maskPhone(configuration.businessPhoneNumber),
+    phoneNumberId,
+    graphVersion: configuration.graphVersion,
+    templatesConfigured: Boolean(process.env.WHATSAPP_ORDER_PLACED_CUSTOMER_TEMPLATE ||
+      process.env.WHATSAPP_ORDER_PLACED_RESTAURANT_TEMPLATE ||
+      process.env.WHATSAPP_OTP_TEMPLATE)
+  });
+}));
+
+app.post("/api/admin/whatsapp/retry/:id", auth(), roles("ADMIN", "SUPER_ADMIN"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Message not found." });
+  const message = await MessageLog.findOne({ _id: req.params.id, status: "FAILED" }).lean();
+  if (!message) return res.status(404).json({ error: "Failed message not found." });
+  if (message.orderId && message.eventKey) {
+    await Order.updateOne(
+      { _id: message.orderId, notificationOutbox: { $elemMatch: { eventKey: message.eventKey } } },
+      {
+        $set: {
+          "notificationOutbox.$.attempts": 0,
+          "notificationOutbox.$.nextAttemptAt": new Date(),
+          "notificationOutbox.$.processingLeaseUntil": null,
+          "notificationOutbox.$.processedAt": null,
+          "notificationOutbox.$.lastError": ""
+        }
+      }
+    );
+  }
+  await MessageLog.updateOne(
+    { _id: message._id },
+    {
+      $set: {
+        status: "QUEUED",
+        attemptCount: 0,
+        nextAttemptAt: new Date(),
+        lockUntil: null,
+        failedAt: null,
+        failureCategory: "",
+        error: ""
+      }
+    }
+  );
+  await writeAudit({
+    user: req.user,
+    action: "WHATSAPP_MESSAGE_RETRY_REQUESTED",
+    entity: "MessageLog",
+    entityId: message._id,
+    details: { eventKey: message.eventKey, template: message.template }
+  });
+  res.json({ retried: true });
+}));
 
 function whatsappFailureResponse(res, error, timestamp = new Date(), loggingWarning = false) {
   const status = Number(error.status) || 502;
@@ -6132,6 +6371,26 @@ app.get("/api/whatsapp/test-popup-config", auth(), roles("ADMIN", "SUPER_ADMIN")
   res.json({
     enabled: configuration.enabled && configuration.testMode && configuration.popupEnabled
   });
+
+  app.get("/api/whatsapp/webhook", (req, res) => {
+    const result = webhookVerification({
+      mode: req.query["hub.mode"],
+      verifyToken: req.query["hub.verify_token"],
+      challenge: req.query["hub.challenge"],
+      configuredToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || ""
+    });
+    if (!result.verified) return res.status(403).end();
+    res.status(200).send(result.challenge);
+  });
+
+  app.post("/api/whatsapp/webhook", asyncRoute(async (req, res) => {
+    const signature = req.get("x-hub-signature-256");
+    if (!verifyWebhookSignature(req.rawBody, signature, process.env.WHATSAPP_APP_SECRET || "")) {
+      return res.status(403).json({ error: "Invalid webhook signature." });
+    }
+    await processWebhookPayload(req.body || {}, MessageLog);
+    res.status(200).json({ received: true });
+  }));
 });
 
 app.post(
@@ -6598,4 +6857,5 @@ app.RESTAURANT_FIELD_LABELS = RESTAURANT_FIELD_LABELS;
 app.MENU_FIELD_LABELS = MENU_FIELD_LABELS;
 
 app.aiSearchPlatform = aiSearchPlatform;
+app.whatsappNotificationService = whatsappNotificationService;
 module.exports = app;

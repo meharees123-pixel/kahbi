@@ -1041,7 +1041,17 @@ export class AppComponent implements OnInit, OnDestroy {
   restaurantOrderReportError = '';
   private adminOrderReportRequest = 0;
   private restaurantOrderReportRequest = 0;
-  messageLogs: { template: string; status: string; recipient: string }[] = [];
+  messageLogs: { _id: string; template: string; status: string; recipient: string; provider: string; attemptCount: number; createdAt: string }[] = [];
+  whatsappIntegrationStatus: {
+    provider: string;
+    notificationsEnabled: boolean;
+    otpEnabled: boolean;
+    wabaId: string;
+    businessPhoneNumber: string;
+    phoneNumberId: string;
+    graphVersion: string;
+    templatesConfigured: boolean;
+  } | null = null;
   auditLogs: { action: string; entity: string; createdAt: string }[] = [];
   billingTransactions: BillingRecord[] = [];
   restaurantBilling: BillingRecord[] = [];
@@ -1132,6 +1142,10 @@ export class AppComponent implements OnInit, OnDestroy {
   guestCountryCode = '+974';
   customerAuthCountryCode = '+974';
   customerOtpEnabled = true;
+  whatsappOtpEnabled = false;
+  customerOtpMethod: 'SMS' | 'WHATSAPP' = 'SMS';
+  customerWhatsappExpiresAt = '';
+  customerWhatsappResendAt = '';
   restaurantRecoveryCountryCode = '+974';
   readonly phoneCountryCodes = [
     { country: 'Qatar', code: '+974' },
@@ -1974,6 +1988,11 @@ export class AppComponent implements OnInit, OnDestroy {
     return /^\d{6}$/.test(this.whatsappRegistrationPin);
   }
 
+  get customerWhatsAppResendAvailable(): boolean {
+    return !this.customerWhatsappResendAt ||
+      Date.now() >= Date.parse(this.customerWhatsappResendAt);
+  }
+
   get whatsappTestRecipientValid(): boolean {
     const recipient = this.whatsappTestRecipient.trim().replace(/[().\s-]/g, '');
     return /^\+?[1-9]\d{7,14}$/.test(recipient) || /^00[1-9]\d{7,14}$/.test(recipient);
@@ -2253,9 +2272,10 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private loadCustomerOtpConfiguration(): void {
-    this.http.get<{ customerOtpEnabled: boolean }>(`${this.api}/config`).subscribe({
-      next: ({ customerOtpEnabled }) => {
+    this.http.get<{ customerOtpEnabled: boolean; whatsappOtpEnabled: boolean }>(`${this.api}/config`).subscribe({
+      next: ({ customerOtpEnabled, whatsappOtpEnabled }) => {
         this.customerOtpEnabled = customerOtpEnabled !== false;
+        this.whatsappOtpEnabled = whatsappOtpEnabled === true;
         this.changeDetector.markForCheck();
       },
       error: (error) => this.showError(error)
@@ -5341,6 +5361,34 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  async requestCustomerWhatsAppOtp(purpose: 'LOGIN'): Promise<void> {
+      const phone = this.phoneWithCountryCode(this.customerAuthPhone, this.customerAuthCountryCode);
+      this.loading = true;
+      this.error = '';
+      try {
+        const result = await firstValueFrom(this.http.post<{
+          challengeId: string;
+          expiresAt: string;
+          resendAt: string;
+        }>(`${this.api}/auth/customer-whatsapp/request`, { phone, purpose }));
+        this.customerOtpChallengeId = result.challengeId;
+        this.customerOtpPurpose = purpose;
+        this.customerOtpMethod = 'WHATSAPP';
+        this.customerOtpCode = '';
+        this.customerWhatsappExpiresAt = result.expiresAt;
+        this.customerWhatsappResendAt = result.resendAt;
+        this.notice = `A WhatsApp verification code was sent to ${phone}.`;
+      } catch (error) {
+        this.customerOtpChallengeId = '';
+        this.customerOtpMethod = 'SMS';
+        this.notice = 'WhatsApp verification is currently unavailable. Continue with SMS.';
+        this.error = '';
+      } finally {
+        this.loading = false;
+        this.changeDetector.markForCheck();
+    }
+  }
+
   async loginCustomerWithoutOtp(): Promise<void> {
     if (this.customerOtpEnabled) return;
     this.loading = true;
@@ -5380,6 +5428,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.customerOtpCode.trim()
         );
       }
+
       const phone = purpose === 'ORDER'
         ? this.phoneWithCountryCode(this.guestPhone, this.guestCountryCode)
         : this.phoneWithCountryCode(this.customerAuthPhone, this.customerAuthCountryCode);
@@ -5411,6 +5460,34 @@ export class AppComponent implements OnInit, OnDestroy {
       }
     } catch (error) {
       this.showError(error instanceof Error ? error : new Error('Could not verify your Firebase phone-authentication session.'));
+    } finally {
+      this.loading = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  async verifyCustomerWhatsAppOtp(purpose: 'LOGIN'): Promise<void> {
+    this.loading = true;
+    this.error = '';
+    try {
+      const { token, user } = await firstValueFrom(this.http.post<{
+        token: string;
+        user: User;
+        purpose: 'LOGIN';
+      }>(`${this.api}/auth/customer-whatsapp/verify`, {
+        challengeId: this.customerOtpChallengeId,
+        code: this.customerOtpCode.trim(),
+        purpose
+      }));
+      localStorage.setItem(this.tokenKey, token);
+      this.user = user;
+      this.customerOtpChallengeId = '';
+      this.customerOtpCode = '';
+      this.customerOtpMethod = 'SMS';
+      this.notice = 'Your phone number is verified. Welcome to KABHI.';
+      this.loadRoleLanding();
+    } catch (error) {
+      this.showError(error instanceof Error ? error : new Error('That WhatsApp verification code is invalid or expired.'));
     } finally {
       this.loading = false;
       this.changeDetector.markForCheck();
@@ -7122,8 +7199,12 @@ export class AppComponent implements OnInit, OnDestroy {
       },
       error: (error) => this.showError(error)
     });
-    this.http.get<{ messages: { template: string; status: string; recipient: string }[] }>(`${this.api}/admin/messages`, { headers: this.headers() }).subscribe({
+    this.http.get<{ messages: { _id: string; template: string; status: string; recipient: string; provider: string; attemptCount: number; createdAt: string }[] }>(`${this.api}/admin/messages`, { headers: this.headers() }).subscribe({
       next: ({ messages }) => (this.messageLogs = messages),
+      error: (error) => this.showError(error)
+    });
+    this.http.get<typeof this.whatsappIntegrationStatus>(`${this.api}/admin/whatsapp/status`, { headers: this.headers() }).subscribe({
+      next: (status) => (this.whatsappIntegrationStatus = status),
       error: (error) => this.showError(error)
     });
     this.http.get<{ feedback: FeedbackEntry[]; summary: FeedbackSummary }>(`${this.api}/admin/feedback`, { headers: this.headers() }).subscribe({
@@ -7146,6 +7227,17 @@ export class AppComponent implements OnInit, OnDestroy {
       next: (data) => {
         this.promotions = data.promotions;
         this.advertisements = data.advertisements;
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  retryWhatsAppMessage(messageId: string): void {
+    if (!messageId) return;
+    this.http.post<{ retried: boolean }>(`${this.api}/admin/whatsapp/retry/${messageId}`, {}, { headers: this.headers() }).subscribe({
+      next: () => {
+        this.notice = 'WhatsApp message queued for retry.';
+        this.loadAdmin();
       },
       error: (error) => this.showError(error)
     });

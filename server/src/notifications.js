@@ -164,7 +164,7 @@ function createNotificationService({
     let processed = 0;
     for (const order of orders) {
       for (const event of order.notificationOutbox || []) {
-        if (event.processedAt) continue;
+        if (event.processedAt || event.channel === "WHATSAPP") continue;
         try {
           const { title, message } = notificationContent(order, event);
           let notification;

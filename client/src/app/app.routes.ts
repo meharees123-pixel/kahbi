@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 const orderingComponent = () => import('./app.component').then((module) => module.OrderingAppComponent);
+const legalComponent = () => import('./legal/legal-center.component').then((module) => module.LegalCenterComponent);
 
 export const appRoutes: Routes = [
   { path: 'app', loadChildren: () => import('./ordering/ordering.module').then((module) => module.OrderingModule) },
@@ -20,6 +21,14 @@ export const appRoutes: Routes = [
   { path: 'terms/restaurant-partner', loadComponent: orderingComponent },
   { path: 'policies', loadComponent: orderingComponent },
   { path: 'about', loadComponent: orderingComponent },
+  { path: 'privacy-policy', loadComponent: legalComponent },
+  { path: 'terms-and-conditions', loadComponent: legalComponent },
+  { path: 'platform-policies', loadComponent: legalComponent },
+  { path: 'cookie-policy', loadComponent: legalComponent },
+  { path: 'data-deletion', loadComponent: legalComponent },
+  { path: 'whatsapp-policy', loadComponent: legalComponent },
+  { path: 'restaurant-partner-terms', loadComponent: legalComponent },
+  { path: 'refund-cancellation-policy', loadComponent: legalComponent },
   { path: '', loadComponent: orderingComponent, pathMatch: 'full' },
   { path: '', loadChildren: () => import('./marketplace/marketplace.module').then((module) => module.MarketplaceModule) },
   { path: '', loadChildren: () => import('./seo-pages/seo-page.module').then((module) => module.SEOPageModule) },

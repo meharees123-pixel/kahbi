@@ -148,9 +148,14 @@ export class PublicHeaderComponent {
       <nav class="footer-links" aria-label="Footer navigation">
         <a routerLink="/about">About KABHI</a>
         <a routerLink="/contact">Contact Us</a>
-        <a routerLink="/terms/restaurant-partner">Terms</a>
-        <a routerLink="/privacy">Privacy</a>
-        <a routerLink="/policies">Platform policies</a>
+        <a routerLink="/terms-and-conditions">Terms</a>
+        <a routerLink="/privacy-policy">Privacy</a>
+        <a routerLink="/platform-policies">Platform policies</a>
+        <a routerLink="/cookie-policy">Cookies</a>
+        <a routerLink="/data-deletion">Data deletion</a>
+        <a routerLink="/whatsapp-policy">WhatsApp</a>
+        <a routerLink="/restaurant-partner-terms">Partner terms</a>
+        <a routerLink="/refund-cancellation-policy">Refunds & cancellation</a>
       </nav>
       <span class="footer-currency">QATAR · QAR</span>
     </footer>

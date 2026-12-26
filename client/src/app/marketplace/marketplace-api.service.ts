@@ -122,4 +122,16 @@ export class MarketplaceApiService {
   submitLead(data: Record<string, string>): Observable<{ ok: boolean }> {
     return this.http.post<{ ok: boolean }>(`${this.apiBaseUrl}/public/marketplace-leads`, data);
   }
+
+  submitPrivacyRequest(data: {
+    requestType: string;
+    name: string;
+    email: string;
+    phone: string;
+    accountPhone: string;
+    details: string;
+    verificationAcknowledged: boolean;
+  }): Observable<{ ok: boolean; requestId: string }> {
+    return this.http.post<{ ok: boolean; requestId: string }>(`${this.apiBaseUrl}/public/privacy-requests`, data);
+  }
 }

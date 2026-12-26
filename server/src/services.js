@@ -2,6 +2,7 @@ const { Order, Restaurant, AuditLog, MessageLog, BillingTransaction } = require(
 const { canTransition } = require("./rules");
 const { publishOrderStatusEvent } = require("./order-status-events");
 const { createOrderStatusOutboxEntry, notificationService } = require("./notifications");
+const { createWhatsAppStatusOutboxEntries } = require("./whatsapp-notifications");
 const { emailNotifications } = require("./email-notifications");
 const { currentRequestContext } = require("./request-context");
 
@@ -102,8 +103,14 @@ async function changeOrderStatus(order, nextStatus, user, reason = "") {
     reason
   };
   const notificationOutboxEntry = createOrderStatusOutboxEntry(order, previousStatus, nextStatus, user);
+  const whatsappOutboxEntries = createWhatsAppStatusOutboxEntries(order, previousStatus, nextStatus);
   const update = { $set: values, $push: { statusHistory: statusEvent } };
   if (notificationOutboxEntry) update.$push.notificationOutbox = notificationOutboxEntry;
+  if (whatsappOutboxEntries.length) {
+    update.$push.notificationOutbox = notificationOutboxEntry
+      ? { $each: [notificationOutboxEntry, ...whatsappOutboxEntries] }
+      : { $each: whatsappOutboxEntries };
+  }
   const updatedOrder = await Order.findOneAndUpdate(
     { _id: order._id, status: previousStatus },
     update,

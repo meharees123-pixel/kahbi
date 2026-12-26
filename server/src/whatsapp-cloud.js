@@ -1,4 +1,5 @@
 const { normalizeWhatsappPhone } = require("./whatsapp");
+const { buildTemplatePayload } = require("./whatsapp-templates");
 
 const DEFAULT_GRAPH_API_VERSION = "v23.0";
 const DEFAULT_BUSINESS_PHONE_NUMBER = "97431278062";
@@ -9,6 +10,7 @@ function whatsappConfiguration(env = process.env, phoneNumberId = env.WHATSAPP_P
   if (!/^v\d+\.\d+$/.test(graphVersion)) {
     throw configurationError("WHATSAPP_GRAPH_API_VERSION must use the format vNN.0.");
   }
+
   return {
     enabled: env.WHATSAPP_ENABLED === "true",
     testMode: env.WHATSAPP_TEST_MODE === "true",
@@ -19,6 +21,25 @@ function whatsappConfiguration(env = process.env, phoneNumberId = env.WHATSAPP_P
     businessPhoneNumber: normalizeWhatsappPhone(env.WHATSAPP_BUSINESS_PHONE_NUMBER || DEFAULT_BUSINESS_PHONE_NUMBER),
     accessToken: env.WHATSAPP_ACCESS_TOKEN || ""
   };
+}
+
+function whatsappProviderMode(env = process.env) {
+  const explicit = String(env.WHATSAPP_PROVIDER || "").trim().toUpperCase();
+  if (["META", "TWILIO", "DISABLED"].includes(explicit)) return explicit;
+  if (env.WHATSAPP_ENABLED === "true" && env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID) return "META";
+  if (env.TWILIO_WHATSAPP_ENABLED === "true") return "TWILIO";
+  return "DISABLED";
+}
+
+function whatsappNotificationsEnabled(env = process.env) {
+  if (env.WHATSAPP_NOTIFICATIONS_ENABLED !== undefined) {
+    return env.WHATSAPP_NOTIFICATIONS_ENABLED === "true";
+  }
+  return env.WHATSAPP_ENABLED === "true" || env.TWILIO_WHATSAPP_ENABLED === "true";
+}
+
+function whatsappOtpEnabled(env = process.env) {
+  return env.WHATSAPP_OTP_ENABLED === "true";
 }
 
 function configurationError(message, status = 503) {
@@ -53,6 +74,9 @@ function providerError(response, body, accessToken) {
     : `Meta Graph API request failed (HTTP ${response.status}).`;
   const message = accessToken ? providerMessage.split(accessToken).join("[redacted]") : providerMessage;
   const error = configurationError(message, 502);
+  const code = Number(details.code);
+  error.retryable = response.status === 429 || response.status >= 500 ||
+    [1, 2, 4, 5, 80007].includes(code);
   error.providerResponse = {
     httpStatus: response.status,
     error: {
@@ -67,6 +91,10 @@ function providerError(response, body, accessToken) {
     }
   };
   return error;
+}
+
+function isRetryableWhatsAppError(error) {
+  return Boolean(error?.retryable || error?.status === 429 || error?.status >= 500);
 }
 
 async function graphRequest(path, { configuration, method = "GET", body } = {}) {
@@ -242,6 +270,7 @@ async function sendTestMessage(configuration, phoneNumberId, request) {
   if (!phoneNumberId || !/^\d+$/.test(String(phoneNumberId))) {
     throw configurationError("WhatsApp Phone Number ID is missing. Verify the Cloud API setup first.");
   }
+
   const message = buildTestMessagePayload(request);
   const providerResponse = await graphRequest(
     `${encodeURIComponent(phoneNumberId)}/messages`,
@@ -255,15 +284,42 @@ async function sendTestMessage(configuration, phoneNumberId, request) {
   };
 }
 
+async function sendTemplateMessage(configuration, phoneNumberId, request) {
+  if (!configuration.enabled) {
+    throw configurationError("WhatsApp Cloud API is disabled. Set WHATSAPP_ENABLED=true on the backend.");
+  }
+  if (!configuration.accessToken) {
+    throw configurationError("WhatsApp Cloud API is not configured. Set WHATSAPP_ACCESS_TOKEN on the backend.");
+  }
+  if (!phoneNumberId || !/^\d+$/.test(String(phoneNumberId))) {
+    throw configurationError("WhatsApp Phone Number ID is missing. Verify the Cloud API setup first.");
+  }
+  const payload = buildTemplatePayload(request);
+  const providerResponse = await graphRequest(
+    `${encodeURIComponent(phoneNumberId)}/messages`,
+    { configuration: { ...configuration, phoneNumberId }, method: "POST", body: payload }
+  );
+  return {
+    recipient: `+${payload.to}`,
+    messageId: providerResponse?.messages?.[0]?.id || "",
+    providerResponse
+  };
+}
+
 module.exports = {
   DEFAULT_GRAPH_API_VERSION,
   DEFAULT_BUSINESS_PHONE_NUMBER,
   DEFAULT_WABA_ID,
   whatsappConfiguration,
+  whatsappProviderMode,
+  whatsappNotificationsEnabled,
+  whatsappOtpEnabled,
   requireWhatsAppEnabled,
   graphRequest,
+  isRetryableWhatsAppError,
   getPhoneNumberSetup,
   registerPhoneNumber,
   buildTestMessagePayload,
-  sendTestMessage
+  sendTestMessage,
+  sendTemplateMessage
 };

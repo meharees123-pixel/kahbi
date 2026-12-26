@@ -68,6 +68,21 @@ function renderEmail(eventType, data = {}) {
       "",
       displayValue(data.message)
     ];
+  } else if (eventType === "PRIVACY_REQUEST_SUBMITTED") {
+    const name = headerText(data.name) || "Privacy requester";
+    title = "New privacy request";
+    subject = `[KABHI] Privacy request: ${name}`;
+    lines = [
+      "A new privacy request was submitted through the KABHI website.",
+      `Request ID: ${displayValue(data.requestId)}`,
+      `Request type: ${displayValue(data.requestType)}`,
+      `Name: ${displayValue(data.name)}`,
+      `Email: ${displayValue(data.email)}`,
+      `Contact phone: ${displayValue(data.phone)}`,
+      `Account phone: ${displayValue(data.accountPhone)}`,
+      "",
+      displayValue(data.details)
+    ];
   } else if (eventType === "PARTNER_REGISTRATION_SUBMITTED") {
     title = "New restaurant application";
     subject = `[KABHI] Restaurant application: ${restaurantName}`;

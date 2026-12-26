@@ -31,7 +31,7 @@ function assertCustomerOtpConfiguration(env = process.env) {
 }
 
 function customerAuthMethodAllowed(authMethod, env = process.env) {
-  if (authMethod === "firebase_phone") return true;
+  if (authMethod === "firebase_phone" || authMethod === "whatsapp_phone") return true;
   return authMethod === CUSTOMER_TEST_AUTH_METHOD &&
     customerOtpConfiguration(env).phoneOnlyLoginEnabled;
 }

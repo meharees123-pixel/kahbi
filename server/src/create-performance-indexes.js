@@ -222,6 +222,33 @@ const performanceIndexes = [
     key: { status: 1, startedAt: -1 }
   },
   {
+    collection: "messagelogs",
+    name: "whatsapp_message_event_key",
+    key: { eventKey: 1 },
+    options: { unique: true, sparse: true }
+  },
+  {
+    collection: "messagelogs",
+    name: "whatsapp_message_status_next_attempt",
+    key: { status: 1, nextAttemptAt: 1, createdAt: 1 }
+  },
+  {
+    collection: "messagelogs",
+    name: "whatsapp_message_recipient_created",
+    key: { recipientType: 1, createdAt: -1 }
+  },
+  {
+    collection: "phoneauthchallenges",
+    name: "phone_auth_challenge_phone_purpose_created",
+    key: { phone: 1, purpose: 1, createdAt: -1 }
+  },
+  {
+    collection: "phoneauthchallenges",
+    name: "phone_auth_challenge_delete_at",
+    key: { deleteAt: 1 },
+    options: { expireAfterSeconds: 0 }
+  },
+  {
     collection: "aifoodsearchembeddings",
     name: "ai_food_embedding_catalog_entity",
     key: { catalogType: 1, catalogId: 1 },

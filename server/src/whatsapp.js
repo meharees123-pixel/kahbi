@@ -76,7 +76,18 @@ function otpSigningSecret(env = process.env) {
     error.expose = true;
     throw error;
   }
+
   return env.OTP_SIGNING_SECRET;
+}
+
+function whatsappOtpSigningSecret(env = process.env) {
+  if (!env.WHATSAPP_OTP_HMAC_SECRET || env.WHATSAPP_OTP_HMAC_SECRET.length < 32) {
+    const error = new Error("WhatsApp OTP is not configured. Set WHATSAPP_OTP_HMAC_SECRET to a random value of at least 32 characters.");
+    error.status = 503;
+    error.expose = true;
+    throw error;
+  }
+  return env.WHATSAPP_OTP_HMAC_SECRET;
 }
 
 function resolveOtpSigningSecret(env = process.env, nodeEnv = process.env.NODE_ENV) {
@@ -117,7 +128,7 @@ function whatsappOtpConfiguration(env = process.env) {
     error.expose = true;
     throw error;
   }
-  otpSigningSecret(env);
+  whatsappOtpSigningSecret(env);
   return configuration;
 }
 
@@ -163,6 +174,13 @@ async function sendWhatsappOtp(phone, code, env = process.env) {
     error.expose = true;
     throw error;
   }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = {};
+  }
+  return { providerMessageId: payload?.messages?.[0]?.id || "" };
 }
 
 module.exports = {
@@ -173,6 +191,7 @@ module.exports = {
   encryptWhatsappConfiguration,
   decryptWhatsappConfiguration,
   otpSigningSecret,
+  whatsappOtpSigningSecret,
   resolveOtpSigningSecret,
   developmentOtpMode,
   whatsappOtpConfiguration,

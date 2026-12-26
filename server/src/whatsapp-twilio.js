@@ -73,6 +73,43 @@ async function recordMessage(MessageLogModel, entry, logger, order, audience) {
   }
 }
 
+async function sendOrderWhatsappMessage(order, restaurant, recipientType, {
+  env = process.env,
+  client
+} = {}) {
+    const configuration = twilioWhatsappConfiguration(env);
+    const recipient = recipientType === "RESTAURANT"
+      ? { audience: "RESTAURANT", phone: restaurant.whatsapp || restaurant.phone, contentSid: configuration.restaurantContentSid, contentSidEnv: "TWILIO_WHATSAPP_RESTAURANT_CONTENT_SID" }
+      : { audience: "CUSTOMER", phone: order.guest?.phone, contentSid: configuration.customerContentSid, contentSidEnv: "TWILIO_WHATSAPP_CUSTOMER_CONTENT_SID" };
+    if (!configuration.enabled || configuration.configurationError) {
+      const error = new Error(!configuration.enabled ? "Twilio WhatsApp order notifications are disabled." : configuration.configurationError);
+      error.status = 503;
+      error.retryable = false;
+      throw error;
+    }
+    if (!recipient.contentSid || !CONTENT_SID_PATTERN.test(recipient.contentSid)) {
+      const error = new Error(`${recipient.contentSidEnv} must be configured with a valid Twilio Content SID.`);
+      error.status = 503;
+      error.retryable = false;
+      throw error;
+    }
+    const phone = normalizeWhatsappPhone(recipient.phone);
+    if (!phone) {
+      const error = new Error(`The ${recipient.audience.toLowerCase()} WhatsApp number is missing or invalid.`);
+      error.status = 400;
+      error.retryable = false;
+      throw error;
+    }
+    const twilioClient = client || twilio(configuration.accountSid, configuration.authToken);
+    const response = await twilioClient.messages.create({
+      contentSid: recipient.contentSid,
+      contentVariables: JSON.stringify(buildOrderWhatsappContentVariables(order, restaurant, recipient.audience)),
+      from: configuration.sender,
+      to: `whatsapp:${phone}`
+    });
+  return { providerMessageId: response.sid || "", recipient: `whatsapp:${phone}` };
+}
+
 async function sendOrderWhatsappMessages(order, restaurant, {
   env = process.env,
   MessageLogModel,
@@ -204,5 +241,6 @@ async function sendOrderWhatsappMessages(order, restaurant, {
 module.exports = {
   twilioWhatsappConfiguration,
   buildOrderWhatsappContentVariables,
+  sendOrderWhatsappMessage,
   sendOrderWhatsappMessages
 };

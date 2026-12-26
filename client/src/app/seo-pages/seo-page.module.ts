@@ -23,8 +23,8 @@ const routes: Routes = [
   { path: 'success-stories', component: SeoPageComponent },
   { path: 'contact', component: SeoPageComponent },
   { path: 'faq', component: SeoPageComponent },
-  { path: 'privacy', component: SeoPageComponent },
-  { path: 'terms', component: SeoPageComponent },
+  { path: 'privacy', redirectTo: '/privacy-policy', pathMatch: 'full' },
+  { path: 'terms', redirectTo: '/terms-and-conditions', pathMatch: 'full' },
   { path: 'cuisine/:slug', component: SeoPageComponent },
   { path: 'location/:slug', component: SeoPageComponent },
   { path: 'south-indian-restaurants-qatar', redirectTo: 'south-indian-food-qatar', pathMatch: 'full' }

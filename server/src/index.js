@@ -38,6 +38,7 @@ async function start() {
   notificationService.processPendingNotifications().catch((error) => {
     reportBackgroundFailure(error, "In-app notification outbox");
   });
+  app.whatsappNotificationService.startWorker();
   const notificationTimer = setInterval(() => {
     notificationService.processPendingNotifications().catch((error) => {
       reportBackgroundFailure(error, "In-app notification outbox");
