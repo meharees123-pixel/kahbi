@@ -94,6 +94,7 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
     } else if (directMenuRequest) {
       clarification = "Which restaurant would you like to see the menu for?";
     }
+
   } else if (asksOffers && (refersToRestaurant || restaurantContextId || resultRestaurantIds.length)) {
     action = "PROMOTION_DISCOVERY";
     restaurantContextId = restaurantContextId ||
@@ -149,6 +150,42 @@ function resolveConversationTurn(message, context = {}, explicitRestaurantId = n
   };
 }
 
+function requiresDeliveryLocation(query, intent = {}, searchIntent = {}) {
+  const text = String(query || "").trim();
+  const normalized = normalizeAssistantQuery(text);
+  const generalFoodQuestion = /^(?:what|which|how|why|tell me|explain|describe|define|list the ingredients|how do you make|what are the ingredients|how many calories)/i.test(normalized);
+  const recommendationRequest = /\b(?:show|find|search|recommend|suggest|looking for|want|need|order|buy|nearby|available|affordable|cheap|cheapest|offer|offers|deal|deals|delivery|should i eat)\b/i.test(normalized);
+  const hasStructuredSearch = Boolean(
+    intent.keywords?.length ||
+    intent.cuisines?.length ||
+    intent.mealTime ||
+    intent.promotionSearch ||
+    intent.valueMode ||
+    intent.minPrice !== null ||
+    intent.maxPrice !== null
+  );
+  if (generalFoodQuestion && !recommendationRequest) return false;
+  return recommendationRequest || hasStructuredSearch ||
+    ["RESTAURANT_SEARCH", "MENU_ITEM_SEARCH", "MEAL_SEARCH", "PROMOTION_SEARCH", "LOCATION_SEARCH", "CUISINE_SEARCH", "GENERAL_DISCOVERY"].includes(searchIntent.type);
+}
+
+function buildPendingLocationSearch(intent = {}, searchIntent = {}) {
+  return {
+    searchIntentType: searchIntent.type || "FUZZY_SEARCH",
+    filters: {
+      keywords: Array.isArray(intent.keywords) ? intent.keywords.slice(0, 12) : [],
+      cuisines: Array.isArray(intent.cuisines) ? intent.cuisines.slice(0, 8) : [],
+      minPrice: intent.minPrice ?? null,
+      maxPrice: intent.maxPrice ?? null,
+      dietaryTerms: Array.isArray(intent.dietaryTerms) ? intent.dietaryTerms.slice(0, 8) : [],
+      mealTime: intent.mealTime || null,
+      locationQuery: intent.locationQuery || null
+    },
+    pricePreference: intent.valueMode ? "AFFORDABLE" : null,
+    sortBy: intent.valueMode ? "price_ascending" : null
+  };
+}
+
 function conversationTtlDays(value = process.env.AI_CONVERSATION_TTL_DAYS) {
   const days = Number(value);
   return Number.isInteger(days) && days >= 1 && days <= 90 ? days : 30;
@@ -158,5 +195,7 @@ module.exports = {
   createConversationId,
   canAccessConversation,
   resolveConversationTurn,
+  requiresDeliveryLocation,
+  buildPendingLocationSearch,
   conversationTtlDays
 };

@@ -150,6 +150,10 @@ test("conversational dinner, health, combo, spicy, and value prompts parse deter
     ["Looking ofr healthy foods", { dietaryTerms: ["HEALTHY"] }, "MENU_ITEM_SEARCH"],
     ["best combo in the qatar", { keywords: ["combo"], popularity: true }, "MENU_ITEM_SEARCH"],
     ["Best spicy food", { dietaryTerms: ["SPICY"], popularity: true }, "MENU_ITEM_SEARCH"],
+    ["very spicy", { dietaryTerms: ["SPICY"] }, "MENU_ITEM_SEARCH"],
+    ["less spicy", { dietaryTerms: ["MILD"] }, "MENU_ITEM_SEARCH"],
+    ["sour", { dietaryTerms: ["SOUR"] }, "MENU_ITEM_SEARCH"],
+    ["hot", { dietaryTerms: ["HOT"] }, "MENU_ITEM_SEARCH"],
     ["cheep and best foods", { valueMode: "VALUE", popularity: true }, "MENU_ITEM_SEARCH"]
   ];
 
@@ -168,6 +172,76 @@ test("conversational dinner, health, combo, spicy, and value prompts parse deter
     restaurant,
     intent: mergeSearchIntent(comboQuery),
     query: comboQuery
+  }));
+});
+
+test("ingredient clauses search descriptions and ingredients without synthetic catalog data", () => {
+  const cases = [
+    ["contains ginger", ["ginger"]],
+    ["with garlic", ["garlic"]],
+    ["ginger in description", ["ginger"]],
+    ["ingredient ginger", ["ginger"]]
+  ];
+  for (const [query, expected] of cases) {
+    const intent = parseRuleBasedIntent(query);
+    assert.equal(intent.needsAi, false, query);
+    assert.deepEqual(intent.keywords, expected, query);
+    assert.equal(classifySearchIntent(query, intent).type, "MENU_ITEM_SEARCH", query);
+  }
+
+  const gingerIntent = mergeSearchIntent("contains ginger");
+  assert.ok(relevanceScore({
+    item: { name: "Ginger Soup", description: "Fresh ginger broth", price: 12 },
+    restaurant,
+    intent: gingerIntent,
+    query: "contains ginger"
+  }));
+  assert.equal(relevanceScore({
+    item: { name: "Tomato Soup", description: "Tomato and basil broth", price: 12 },
+    restaurant,
+    intent: gingerIntent,
+    query: "contains ginger"
+  }), null);
+
+  const onionIntent = mergeSearchIntent("without onion");
+  assert.deepEqual(onionIntent.excludedKeywords, ["onion"]);
+  assert.equal(relevanceScore({
+    item: { name: "Onion Soup", ingredients: ["onion", "stock"], price: 12 },
+    restaurant,
+    intent: onionIntent,
+    query: "without onion"
+  }), null);
+});
+
+test("flavor phrases match explicit catalog descriptions and reject unrelated items", () => {
+  const cases = [
+    ["very spicy", "Very spicy chili sauce"],
+    ["less spicy", "Mild chili sauce"],
+    ["sour", "Tangy and sour sauce"],
+    ["hot", "Hot sauce"]
+  ];
+  for (const [query, description] of cases) {
+    const intent = mergeSearchIntent(query);
+    assert.ok(relevanceScore({
+      item: { name: "Sauce", category: "Condiment", description, price: 10 },
+      restaurant,
+      intent,
+      query
+    }), query);
+    assert.equal(relevanceScore({
+      item: { name: "Sauce", category: "Condiment", description: "Plain sauce", price: 10 },
+      restaurant,
+      intent,
+      query
+    }), null, query);
+  }
+
+  const popularSour = mergeSearchIntent("best sour");
+  assert.ok(relevanceScore({
+    item: { name: "Sauce", category: "Condiment", description: "Tangy sauce", price: 10, bestSeller: true },
+    restaurant,
+    intent: popularSour,
+    query: "best sour"
   }));
 });
 
@@ -221,6 +295,23 @@ test("category discovery normalizes grilling synonyms, spelling errors, and reco
     assert.equal(intent.popularity, true, `${query} should preserve the best/top preference`);
     assert.equal(classifySearchIntent(query, intent).type, "MENU_ITEM_SEARCH");
   }
+});
+
+test("best and cheap modifiers retain unknown food terms for catalog description matching", () => {
+  for (const query of ["best korean bbq", "cheap korean bbq", "cheep korean bbq"]) {
+    const intent = parseRuleBasedIntent(query);
+    assert.equal(intent.needsAi, false, query);
+    assert.deepEqual(intent.keywords, ["grill", "korean"], query);
+    assert.equal(classifySearchIntent(query, intent).type, "MENU_ITEM_SEARCH", query);
+  }
+
+  const intent = mergeSearchIntent("best korean bbq");
+  assert.ok(relevanceScore({
+    item: { name: "Korean BBQ", category: "Main Course", description: "Korean grilled dish", price: 35 },
+    restaurant,
+    intent,
+    query: "best korean bbq"
+  }));
 });
 
 test("food category matching scans catalog category, subcategory, tags, and ingredients", () => {
@@ -574,6 +665,9 @@ test("unsupported nutrition and serving claims are explicitly disclosed", () => 
   const limitations = buildSearchLimitations(mergeSearchIntent("healthy dinner for 4"));
   assert.ok(limitations.some((item) => item.includes("Nutrition and allergen data")));
   assert.ok(limitations.some((item) => item.includes("Serving sizes")));
+
+  const flavorLimitations = buildSearchLimitations(mergeSearchIntent("less spicy"));
+  assert.ok(flavorLimitations.some((item) => item.includes("Flavor preferences")));
 });
 
 test("negated preferences do not become positive filters", () => {

@@ -41,6 +41,17 @@ test("normalizes cheapest and restaurant spelling and grammar errors", () => {
   assert.equal(normalizeAssistantQuery("مشاوي عربية"), "مشاوي عربية");
 });
 
+test("normalizes reusable affordability and food spelling rules", () => {
+  for (const [query, expected] of [
+    ["I need a budget friendly biriyani", "i need a affordable biriyani"],
+    ["cheep cost biriyani", "cheap cost biriyani"],
+    ["low cost biriyani", "affordable biriyani"],
+    ["not expensive biriyani", "affordable biriyani"]
+  ]) {
+    assert.equal(normalizeAssistantQuery(query), expected, query);
+  }
+});
+
 test("recognizes sorting follow-ups without treating a new dish query as a follow-up", () => {
   for (const query of [
     "which is most cheepest resturant",

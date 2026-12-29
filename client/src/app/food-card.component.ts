@@ -48,6 +48,9 @@ export interface FoodCardItem {
         </div>
         <div class="food-card-footer">
           <strong class="food-card-price">{{ item.currency || 'QAR' }} {{ price | number:'1.2-2' }}</strong>
+          <button *ngIf="showFavoriteButton" class="food-card-favorite" type="button"
+            [disabled]="favoriteDisabled" [attr.aria-label]="favorite ? 'Remove ' + item.name + ' from favorites' : 'Add ' + item.name + ' to favorites'"
+            (click)="favoriteToggle.emit()">{{ favorite ? '♥' : '♡' }}</button>
           <button *ngIf="quantity < 1" class="food-card-add" [class.is-adding]="adding" type="button" [disabled]="disabled || adding" (click)="addToCart()">
             <span class="food-card-spinner" *ngIf="adding" aria-hidden="true"></span>{{ adding ? 'Adding…' : 'Add' }}
           </button>
@@ -81,6 +84,8 @@ export interface FoodCardItem {
     .food-card-meta > span:first-child { color: #8a640c; }
     .food-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 3px; }
     .food-card-price { color: var(--premium-dark); font-size: 13px; white-space: nowrap; }
+    .food-card-favorite { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 50%; color: var(--brand); background: white; font-size: 18px; cursor: pointer; }
+    .food-card-favorite:disabled { opacity: .45; cursor: wait; }
     .food-card-add, .food-card-quantity { min-height: 36px; border: 1px solid var(--brand); border-radius: 9px; color: var(--brand); background: white; font: inherit; font-size: 12px; font-weight: 750; }
     .food-card-add { position: relative; display: inline-flex; min-width: 62px; align-items: center; justify-content: center; gap: 6px; overflow: hidden; padding: 0 12px; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, background-color .16s ease; }
     .food-card-add:hover:not(:disabled) { color: white; background: var(--brand); box-shadow: 0 0 0 3px rgb(135 40 66 / 12%); }
@@ -111,9 +116,13 @@ export class FoodCardComponent implements OnDestroy {
   @Input() disabled = false;
   @Input() offerLabel = '';
   @Input() showViewButton = false;
+  @Input() showFavoriteButton = false;
+  @Input() favorite = false;
+  @Input() favoriteDisabled = false;
   @Output() readonly add = new EventEmitter<void>();
   @Output() readonly quantityChange = new EventEmitter<number>();
   @Output() readonly viewItem = new EventEmitter<void>();
+  @Output() readonly favoriteToggle = new EventEmitter<void>();
 
   failedImageSource = '';
   adding = false;

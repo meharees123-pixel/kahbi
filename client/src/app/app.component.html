@@ -531,9 +531,44 @@
 
     <section class="content-section narrow-section clarity-mask" *ngIf="view === 'customerAddresses'">
       <div class="auth-card">
-        <span class="eyebrow">MY ADDRESSES</span>
-        <h1>Manage your delivery addresses</h1>
-        <p class="muted">Save the places you use most often and choose a primary home or work address for faster checkout.</p>
+        <span class="eyebrow">MY KABHI ACCOUNT</span>
+        <h1>Manage your profile and delivery addresses</h1>
+        <p class="muted">Review your customer details, preferences, favorites, and saved places for faster checkout.</p>
+        <section class="customer-profile-card" aria-label="Customer profile">
+          <div class="panel-heading"><div><span class="eyebrow">MY PROFILE</span><h2>Welcome back, {{ customerProfile?.name || user?.name || 'KABHI customer' }}</h2></div></div>
+          <div class="address-form-grid">
+            <div class="form-field"><label>Customer name</label><input [(ngModel)]="customerProfileDraft.name" maxlength="100" autocomplete="name"></div>
+            <div class="form-field"><label>Preferred language</label><select [(ngModel)]="customerProfileDraft.preferredLanguage"><option value="en">English</option><option value="ar">العربية</option><option value="hi">हिन्दी</option><option value="ml">മലയാളം</option><option value="ta">தமிழ்</option><option value="ur">اردو</option><option value="fil">Filipino</option><option value="ne">नेपाली</option></select></div>
+          </div>
+          <div class="button-row address-form-actions">
+            <button type="button" class="button button-dark button-small" [disabled]="customerProfileLoading" (click)="saveCustomerProfile()">Save profile</button>
+            <span class="fine-print" *ngIf="customerProfile && customerProfile.phone">{{ customerProfile.phone }} · Verified phone</span>
+          </div>
+          <div class="customer-preference-grid">
+            <label *ngFor="let preference of customerFoodPreferenceOptions" class="toggle-filter">
+              <input type="checkbox" [checked]="customerFoodPreferences.includes(preference)" (change)="toggleCustomerFoodPreference(preference)">
+              {{ preference.toLowerCase().replace('_', ' ') }}
+            </label>
+          </div>
+          <button type="button" class="button button-quiet button-small" (click)="saveCustomerFoodPreferences()">Save food preferences</button>
+        </section>
+        <section class="customer-favorites-card" aria-label="Customer favorites">
+          <div class="panel-heading"><div><span class="eyebrow">MY FAVORITES</span><h2>Restaurants and dishes</h2></div></div>
+          <p class="muted" *ngIf="customerFavoritesLoading">Loading your favorites…</p>
+          <div class="saved-address-list" *ngIf="customerFavorites.restaurants.length || customerFavorites.dishes.length; else noFavorites">
+            <div class="saved-address-card" *ngFor="let restaurant of customerFavorites.restaurants">
+              <strong>{{ restaurant.name }}</strong>
+              <p class="muted">{{ restaurant.cuisine.join(' · ') || restaurant.category }}</p>
+              <button type="button" class="text-button" [disabled]="customerFavoriteLoadingId === restaurant._id" (click)="toggleFavoriteRestaurant(restaurant._id)">Remove favorite</button>
+            </div>
+            <div class="saved-address-card" *ngFor="let dish of customerFavorites.dishes">
+              <strong>{{ dish.name }}</strong>
+              <p class="muted">{{ dish.restaurantName }} · {{ money(dish.price, dish.currency) }}</p>
+              <button type="button" class="text-button" [disabled]="customerFavoriteLoadingId === dish._id" (click)="toggleFavoriteDish(dish._id)">Remove favorite</button>
+            </div>
+          </div>
+          <ng-template #noFavorites><p class="muted">Favorite an open restaurant or available dish from the menu to see it here.</p></ng-template>
+        </section>
         <section class="customer-account-card" aria-label="Your account">
           <div class="customer-account-avatar" aria-hidden="true">{{ user?.name?.slice(0, 1) || 'K' }}</div>
           <div class="customer-account-details"><strong>{{ user?.name || 'KABHI customer' }}</strong><span>{{ user?.phone || 'Phone number not available' }}</span><small>Signed in with your phone number</small></div>
@@ -558,12 +593,18 @@
               <label>Custom label</label>
               <input [(ngModel)]="customerAddressDraft.customLabel" maxlength="60" placeholder="e.g. Family villa">
             </div>
+            <div class="form-field"><label>Recipient name <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.recipientName" maxlength="100" autocomplete="name"></div>
             <div class="form-field"><label>Building / house number</label><input [(ngModel)]="customerAddressDraft.buildingNumber" maxlength="50" placeholder="Building number"></div>
             <div class="form-field"><label>Street number / name</label><input [(ngModel)]="customerAddressDraft.streetNumber" maxlength="60" placeholder="Street number or name"></div>
+            <div class="form-field"><label>Street name <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.streetName" maxlength="120" placeholder="Street name"></div>
             <div class="form-field"><label>Zone</label><input [(ngModel)]="customerAddressDraft.zone" maxlength="50" placeholder="Zone number or name"></div>
             <div class="form-field"><label>Area / locality</label><input [(ngModel)]="customerAddressDraft.area" maxlength="100" placeholder="Area or locality"></div>
+            <div class="form-field"><label>City <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.city" maxlength="100" placeholder="City"></div>
+            <div class="form-field"><label>Country <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.country" maxlength="100" placeholder="Country"></div>
             <div class="form-field"><label>Floor <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.floorNumber" maxlength="20" placeholder="Floor"></div>
             <div class="form-field"><label>Room / apartment <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.roomNumber" maxlength="20" placeholder="Apartment or unit"></div>
+            <div class="form-field"><label>Landmark <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.landmark" maxlength="160" placeholder="Nearby landmark"></div>
+            <div class="form-field"><label>Delivery instructions <span class="optional">optional</span></label><input [(ngModel)]="customerAddressDraft.deliveryInstructions" maxlength="500" placeholder="Gate, access, or delivery notes"></div>
             <div class="form-field"><label>Latitude <span class="optional">optional</span></label><input type="number" [(ngModel)]="customerAddressDraft.latitude" step="any" placeholder="25.2854"></div>
             <div class="form-field"><label>Longitude <span class="optional">optional</span></label><input type="number" [(ngModel)]="customerAddressDraft.longitude" step="any" placeholder="51.5310"></div>
           </div>
@@ -603,10 +644,15 @@
             <div class="saved-address-details">
               <div><span>Building / house no.</span><strong>{{ address.buildingNumber || 'Not provided' }}</strong></div>
               <div><span>Street no. / name</span><strong>{{ address.streetNumber || 'Not provided' }}</strong></div>
+              <div><span>Street name</span><strong>{{ address.streetName || 'Not provided' }}</strong></div>
               <div><span>Zone</span><strong>{{ address.zone || 'Not provided' }}</strong></div>
               <div><span>Area / locality</span><strong>{{ address.area || 'Not provided' }}</strong></div>
+              <div><span>City</span><strong>{{ address.city || 'Not provided' }}</strong></div>
+              <div><span>Country</span><strong>{{ address.country || 'Not provided' }}</strong></div>
               <div><span>Floor</span><strong>{{ address.floorNumber || 'Not provided' }}</strong></div>
               <div><span>Room / apartment</span><strong>{{ address.roomNumber || 'Not provided' }}</strong></div>
+              <div><span>Landmark</span><strong>{{ address.landmark || 'Not provided' }}</strong></div>
+              <div><span>Delivery instructions</span><strong>{{ address.deliveryInstructions || 'Not provided' }}</strong></div>
             </div>
             <div class="saved-address-gps" *ngIf="address.latitude !== null && address.longitude !== null">
               <span>GPS coordinates</span><strong>{{ address.latitude }}, {{ address.longitude }}</strong>
@@ -721,6 +767,37 @@
           <p class="fine-print">Prices and offers come from current KABHI data. Confirm menu details, offer terms, and dietary needs with the restaurant.</p>
         </ng-container>
       </section>
+      <section class="personalized-home-block" *ngIf="isCustomer && customerProfile && (customerProfile.recentOrders.length || customerFavorites.restaurants.length || customerFavorites.dishes.length)">
+        <div class="section-heading compact">
+          <div><span class="eyebrow">WELCOME BACK</span><h2>Ready for another KABHI order?</h2></div>
+          <button type="button" class="text-button" (click)="openCustomerAddressManager()">Manage account</button>
+        </div>
+        <div class="personalized-home-grid">
+          <article class="personalized-home-card" *ngIf="primaryCustomerAddress() as primaryAddress">
+            <span class="eyebrow">DELIVERING TO</span>
+            <strong>{{ primaryAddress.labelType === 'OTHER' ? primaryAddress.customLabel : (primaryAddress.labelType | titlecase) }}</strong>
+            <p>{{ primaryAddress.streetName || primaryAddress.streetNumber || primaryAddress.area || 'Saved address' }}</p>
+            <button type="button" class="text-button" (click)="useCustomerAddressForDelivery(primaryAddress)">Use this address</button>
+          </article>
+          <article class="personalized-home-card" *ngFor="let recentOrder of customerProfile.recentOrders.slice(0, 2)">
+            <span class="eyebrow">ORDER AGAIN</span>
+            <strong>{{ recentOrder.restaurantName }}</strong>
+            <p>{{ recentOrder.reference }} · {{ recentOrder.createdAt | date:'mediumDate' }} · {{ money(recentOrder.total, recentOrder.currency) }}</p>
+            <button type="button" class="text-button" [disabled]="!!reorderLoadingId" (click)="orderAgain(recentOrder)">Order again</button>
+          </article>
+          <article class="personalized-home-card" *ngFor="let restaurant of customerFavorites.restaurants.slice(0, 2)">
+            <span class="eyebrow">FAVORITE RESTAURANT</span>
+            <strong>{{ restaurant.name }}</strong>
+            <p>{{ restaurant.cuisine.join(' · ') || restaurant.category }}</p>
+            <button type="button" class="text-button" (click)="openRestaurant(restaurant)">Browse menu</button>
+          </article>
+          <article class="personalized-home-card" *ngFor="let dish of customerFavorites.dishes.slice(0, 2)">
+            <span class="eyebrow">FAVORITE DISH</span>
+            <strong>{{ dish.name }}</strong>
+            <p>{{ dish.restaurantName }} · {{ money(dish.price, dish.currency) }}</p>
+          </article>
+        </div>
+      </section>
       <section class="featured-restaurants-block" *ngIf="featuredRestaurants.length" aria-labelledby="featured-restaurants-title">
         <div class="section-heading compact">
           <div><span class="eyebrow">{{ featuredRestaurantsAreRated ? 'LOVED BY LOCAL DINERS' : "QATAR'S LOCAL KITCHENS" }}</span><h2 id="featured-restaurants-title">{{ featuredRestaurantsAreRated ? 'Top rated near you' : 'A few kitchens to explore' }}</h2></div>
@@ -780,6 +857,10 @@
             </button>
             <button class="restaurant-phone-login" type="button" *ngIf="expandedRestaurantPhoneId === restaurant._id && !user" (click)="$event.stopPropagation(); openLogin('CUSTOMER')">Log in to see the complete number</button>
           </div>
+          <button type="button" class="restaurant-favorite-button" *ngIf="isCustomer"
+            [disabled]="customerFavoriteLoadingId === restaurant._id"
+            [attr.aria-label]="isFavoriteRestaurant(restaurant._id) ? 'Remove ' + restaurant.name + ' from favorites' : 'Add ' + restaurant.name + ' to favorites'"
+            (click)="toggleFavoriteRestaurant(restaurant._id)">{{ isFavoriteRestaurant(restaurant._id) ? '♥' : '♡' }}</button>
         </article>
       </div>
       <ng-template #noRestaurants><div class="empty-state"><div class="empty-icon"><ng-icon name="lucideSearch" aria-hidden="true" /></div><h3>{{ deliveryLatitude !== null ? 'No free-delivery kitchens nearby yet' : 'No kitchens found' }}</h3><p>{{ deliveryLatitude !== null ? 'Try another delivery location to find restaurants in range.' : 'Try a different search or clear the open-now filter.' }}</p><button class="button button-dark button-small" *ngIf="deliveryLatitude !== null" (click)="openMapPicker('delivery')">Change delivery location</button><button class="text-button" *ngIf="deliveryLatitude === null" (click)="search = ''; openOnly = false; loadRestaurants()">Show all restaurants</button></div></ng-template>
@@ -836,6 +917,10 @@
                 [ratingCount]="selectedRestaurant.ratingCount"
                 [quantity]="cart[item._id] || 0"
                 [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'"
+                [showFavoriteButton]="isCustomer"
+                [favorite]="isFavoriteDish(item._id)"
+                [favoriteDisabled]="customerFavoriteLoadingId === item._id"
+                (favoriteToggle)="toggleFavoriteDish(item._id)"
                 (add)="addToCart(item)"
                 (quantityChange)="setQuantity(item._id, $event)">
               </app-food-card>
@@ -853,6 +938,10 @@
                 [ratingCount]="selectedRestaurant.ratingCount"
                 [quantity]="cart[item._id] || 0"
                 [disabled]="item.availability !== 'AVAILABLE' || selectedRestaurant.availability !== 'OPEN'"
+                [showFavoriteButton]="isCustomer"
+                [favorite]="isFavoriteDish(item._id)"
+                [favoriteDisabled]="customerFavoriteLoadingId === item._id"
+                (favoriteToggle)="toggleFavoriteDish(item._id)"
                 (add)="addToCart(item)"
                 (quantityChange)="setQuantity(item._id, $event)">
               </app-food-card>
@@ -956,6 +1045,7 @@
               <label>Street number / name <span class="optional">optional</span></label>
               <input [(ngModel)]="deliveryStreetNumber" placeholder="Street number or street name" maxlength="60">
             </div>
+            <div class="form-field"><label>Street name <span class="optional">optional</span></label><input [(ngModel)]="deliveryStreetName" maxlength="120" placeholder="Street name"></div>
             <div class="form-field">
               <label>Zone <span class="optional">optional</span></label>
               <input [(ngModel)]="deliveryZone" placeholder="Zone number or name" maxlength="50">
@@ -964,6 +1054,8 @@
               <label>Area / locality <span class="optional">optional</span></label>
               <input [(ngModel)]="deliveryArea" placeholder="Area or locality" maxlength="100">
             </div>
+            <div class="form-field"><label>City <span class="optional">optional</span></label><input [(ngModel)]="deliveryCity" maxlength="100" placeholder="City"></div>
+            <div class="form-field"><label>Country <span class="optional">optional</span></label><input [(ngModel)]="deliveryCountry" maxlength="100" placeholder="Country"></div>
             <div class="form-field">
               <label>Floor <span class="optional">optional</span></label>
               <input [(ngModel)]="deliveryFloorNumber" placeholder="Floor number" maxlength="20">
@@ -972,6 +1064,9 @@
               <label>Room / apartment <span class="optional">optional</span></label>
               <input [(ngModel)]="deliveryRoomNumber" placeholder="Apartment or unit number" maxlength="20">
             </div>
+            <div class="form-field"><label>Recipient name <span class="optional">optional</span></label><input [(ngModel)]="deliveryRecipientName" maxlength="100" autocomplete="name"></div>
+            <div class="form-field"><label>Landmark <span class="optional">optional</span></label><input [(ngModel)]="deliveryLandmark" maxlength="160" placeholder="Nearby landmark"></div>
+            <div class="form-field"><label>Delivery instructions <span class="optional">optional</span></label><input [(ngModel)]="deliveryInstructions" maxlength="500" placeholder="Gate, access, or delivery notes"></div>
           </div>
           <label class="partner-toggle" *ngIf="isCustomer">
             <input type="checkbox" [(ngModel)]="saveCheckoutAddress">
@@ -979,30 +1074,44 @@
           </label>
           <small class="muted">Address details are optional when your delivery pin is set. Add details to help the restaurant find you.</small>
           <div class="delivery-coverage-warning" *ngIf="!isSelectedRestaurantInDeliveryRange && deliveryLatitude !== null">This restaurant's free-delivery area does not include your selected pin. Choose another restaurant or change your delivery location.</div>
-          <div class="form-field"><label>Promotion code <span class="optional">optional</span></label><input [(ngModel)]="promotionCode" (ngModelChange)="invalidateOrderQuote()" placeholder="e.g. KABHI10"><button class="text-button" type="button" *ngIf="!orderQuote && !orderQuoteLoading" (click)="refreshOrderQuote()">Update order total</button></div>
+          <div class="form-field">
+            <label>Order timing</label>
+            <select [ngModel]="orderMode" (ngModelChange)="changeOrderMode($event)">
+              <option value="NOW">Order now</option>
+              <option value="SCHEDULE">Schedule for later</option>
+            </select>
+          </div>
+          <div class="form-field" *ngIf="orderMode === 'SCHEDULE'">
+            <label>Requested delivery date and time</label>
+            <input type="datetime-local" [(ngModel)]="scheduledAt" (ngModelChange)="invalidateOrderQuote()">
+            <small>Qatar local time. The restaurant must confirm this requested time.</small>
+            <button class="text-button" type="button" [disabled]="!scheduledAt || scheduledOrderQuoteLoading" (click)="refreshScheduleQuote()">Validate schedule and update total</button>
+          </div>
+          <div class="form-field"><label>Promotion code <span class="optional">optional</span></label><input [(ngModel)]="promotionCode" (ngModelChange)="invalidateOrderQuote()" placeholder="e.g. KABHI10"><button class="text-button" type="button" *ngIf="!(orderMode === 'SCHEDULE' ? scheduledOrderQuote : orderQuote) && !(orderMode === 'SCHEDULE' ? scheduledOrderQuoteLoading : orderQuoteLoading)" (click)="refreshOrderQuote()">Update order total</button></div>
           <div class="form-field" *ngIf="selectedRestaurant?.paymentMethods?.length">
             <label>Payment method</label>
             <label class="partner-toggle" *ngIf="selectedRestaurant.paymentMethods.includes('CASH_TO_RESTAURANT')"><input type="radio" name="orderPaymentMethod" [(ngModel)]="orderPaymentMethod" value="CASH_TO_RESTAURANT"><span>Cash on delivery</span></label>
             <label class="partner-toggle" *ngIf="selectedRestaurant.paymentMethods.includes('POS_MACHINE')"><input type="radio" name="orderPaymentMethod" [(ngModel)]="orderPaymentMethod" value="POS_MACHINE"><span>Request a POS machine</span></label>
             <small>The restaurant accepts only the payment methods listed here.</small>
           </div>
-          <div class="quote-loading" *ngIf="orderQuoteLoading"><span class="global-loader-spinner"></span><span>Calculating your order total…</span></div>
-          <ng-container *ngIf="orderQuote as quote">
+          <div class="quote-loading" *ngIf="orderMode === 'SCHEDULE' ? scheduledOrderQuoteLoading : orderQuoteLoading"><span class="global-loader-spinner"></span><span>Calculating your order total…</span></div>
+          <ng-container *ngIf="(orderMode === 'SCHEDULE' ? scheduledOrderQuote : orderQuote) as quote">
             <div class="summary-row"><span>Subtotal</span><strong>{{ money(quote.subtotal, quote.currency) }}</strong></div>
             <div class="summary-row" *ngIf="quote.discount"><span>Promotion discount</span><strong>−{{ money(quote.discount, quote.currency) }}</strong></div>
             <div class="summary-row free-delivery-total"><span>Delivery</span><strong>{{ quote.deliveryFee ? money(quote.deliveryFee, quote.currency) : 'FREE' }}</strong></div>
             <div class="summary-row" *ngIf="quote.serviceFee"><span>Service fee</span><strong>{{ money(quote.serviceFee, quote.currency) }}</strong></div>
             <div class="summary-row total-row"><span>Final payable amount</span><strong>{{ money(quote.total, quote.currency) }}</strong></div>
+            <p class="fine-print" *ngIf="orderMode === 'SCHEDULE'">This requested time is subject to restaurant confirmation. The confirmed quote is preserved unless you explicitly approve a change.</p>
           </ng-container>
-          <p class="fine-print" *ngIf="!orderQuote && !orderQuoteLoading">Update the total to see the applicable delivery fee and final amount before confirming.</p>
+          <p class="fine-print" *ngIf="!(orderMode === 'SCHEDULE' ? scheduledOrderQuote : orderQuote) && !(orderMode === 'SCHEDULE' ? scheduledOrderQuoteLoading : orderQuoteLoading)">Update the total to see the applicable delivery fee and final amount before confirming.</p>
           <p class="customer-terms-loading" *ngIf="isCustomer && customerTermsLoading">Loading the current Terms and Conditions…</p>
           <div class="customer-terms-acknowledgment" *ngIf="isCustomer && customerTerms?.acceptanceRequired">
             <input id="customer-terms-accepted" [(ngModel)]="customerTermsAccepted" type="checkbox" [disabled]="customerTermsLoading || !customerTerms">
             <span><label for="customer-terms-accepted">I have read and agree to KABHI</label> <a class="customer-terms-link" href="#customer-terms" (click)="$event.preventDefault(); openCustomerTerms()">Terms and Conditions</a>.</span>
           </div>
           <div class="checkout-action-dock">
-            <div class="checkout-action-total" *ngIf="orderQuote as quote"><span>Order total</span><strong>{{ money(quote.total, quote.currency) }}</strong></div>
-            <button class="button button-accent button-wide" [disabled]="loading || orderQuoteLoading || !orderQuote || !isCustomer || !customerTerms || customerTermsLoading || (customerTerms.acceptanceRequired && !customerTermsAccepted) || !cartItems.length || deliveryLatitude === null || deliveryLongitude === null || !isSelectedRestaurantInDeliveryRange" (click)="placeOrder()">{{ loading ? 'Working…' : isCustomer ? 'Place order' : 'Verify phone to continue' }} <ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
+            <div class="checkout-action-total" *ngIf="(orderMode === 'SCHEDULE' ? scheduledOrderQuote : orderQuote) as quote"><span>Order total</span><strong>{{ money(quote.total, quote.currency) }}</strong></div>
+            <button class="button button-accent button-wide" [disabled]="loading || (orderMode === 'SCHEDULE' ? scheduledOrderQuoteLoading : orderQuoteLoading) || !(orderMode === 'SCHEDULE' ? scheduledOrderQuote : orderQuote) || !isCustomer || !customerTerms || customerTermsLoading || (customerTerms.acceptanceRequired && !customerTermsAccepted) || !cartItems.length || deliveryLatitude === null || deliveryLongitude === null || !isSelectedRestaurantInDeliveryRange" (click)="placeOrder()">{{ loading ? 'Working…' : isCustomer ? (orderMode === 'SCHEDULE' ? 'Request scheduled order' : 'Place order') : 'Verify phone to continue' }} <ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
           </div>
           <p class="fine-print">The displayed total is calculated by KABHI using current menu prices and any valid promotion. Tax is not charged by KABHI.</p>
         </aside>
@@ -1015,6 +1124,8 @@
       <div class="track-form" *ngIf="view === 'track'"><div class="form-field"><label>Order reference</label><input [(ngModel)]="trackReference" placeholder="KAB-20261008-ABC123"></div><div class="form-field" *ngIf="!isCustomer"><label>Checkout phone number</label><input [(ngModel)]="trackPhone" placeholder="+974 5XXX XXXX"></div><div class="form-field signed-track-note" *ngIf="isCustomer"><label>Secure account lookup</label><span>We'll find orders linked to your signed-in account.</span></div><button class="button button-dark" (click)="trackOrder()">Find order</button></div>
       <article class="order-track-card" *ngIf="trackedOrder">
         <div class="track-top"><div><span class="eyebrow">Order ID: #{{ trackedOrder.reference }}</span><h2>{{ trackedOrder.restaurantName }}</h2><p>{{ trackedOrder.createdAt | date:'medium' }}</p></div><span class="order-status" [ngClass]="orderStatusClass(trackedOrder.status)">{{ statusLabel(trackedOrder.status) }}</span></div>
+        <div class="order-detail-row" *ngIf="trackedOrder.isScheduled"><span>Requested delivery</span><strong>{{ trackedOrder.scheduledDeliveryAt | date:'medium' }}</strong></div>
+        <div class="order-detail-row" *ngIf="trackedOrder.isScheduled"><span>Schedule status</span><strong>{{ statusLabel(trackedOrder.schedulingStatus || 'REQUESTED') }}</strong></div>
         <section class="restaurant-contact-card" *ngIf="trackedOrder.restaurant as orderRestaurant">
           <span class="eyebrow">RESTAURANT CONTACT</span>
           <div class="restaurant-contact-detail"><strong>Restaurant Address</strong><span>{{ orderRestaurant.address || 'Address unavailable' }}</span></div>
@@ -1034,6 +1145,7 @@
         <div class="order-detail-row total-row"><span>Total · {{ trackedOrder.currency }}</span><strong>{{ money(trackedOrder.total, trackedOrder.currency) }}</strong></div>
         <div class="order-detail-row" *ngIf="trackedOrder.paymentMethod"><span>Payment method</span><strong>{{ trackedOrder.paymentMethod === 'POS_MACHINE' ? 'POS machine requested' : 'Cash on delivery' }}</strong></div>
         <p class="delivery-note">The order status updates as the restaurant responds. Your restaurant contact details are available here whenever you need them.</p>
+        <button class="button button-outline-danger cancel-button" *ngIf="trackedOrder.isScheduled && ['REQUESTED','CONFIRMED'].includes(trackedOrder.schedulingStatus || '')" (click)="cancelScheduledOrder(trackedOrder)">Cancel scheduled order</button>
         <button class="button button-outline-danger cancel-button" *ngIf="trackedOrder.status === 'RESTAURANT_PENDING'" (click)="cancelTrackedOrder()">Cancel order</button>
       </article>
     </section>
@@ -1042,6 +1154,8 @@
       <span class="eyebrow">YOUR KABHI HISTORY</span><h1>Past orders.</h1>
       <article class="order-history-card" *ngFor="let order of orders">
         <div class="track-top"><div><span class="eyebrow">{{ order.reference }}</span><h2>{{ order.restaurantName }}</h2><p>{{ order.createdAt | date:'medium' }}</p></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span></div>
+        <div class="order-detail-row" *ngIf="order.isScheduled"><span>Requested delivery</span><strong>{{ order.scheduledDeliveryAt | date:'medium' }}</strong></div>
+        <div class="order-detail-row" *ngIf="order.isScheduled"><span>Schedule status</span><strong>{{ statusLabel(order.schedulingStatus || 'REQUESTED') }}</strong></div>
         <div class="order-detail-row"><span>{{ order.items.length }} items</span><strong>{{ money(order.total, order.currency) }}</strong></div>
         <div class="order-history-actions">
           <button type="button" class="text-button" (click)="trackReference = order.reference; trackPhone = user?.phone || ''; trackedOrder = order; view = 'track'; openFeedbackModal(order)">View order details <ng-icon name="lucideArrowRight" aria-hidden="true" /></button>
@@ -1252,6 +1366,38 @@
         <label class="radius-field">Delivery radius (meters)<input [(ngModel)]="restaurantServiceRadiusMeters" type="number" min="500" max="100000" step="100"></label>
         <button class="button button-accent button-small" [disabled]="restaurantServiceRadiusSaving" (click)="saveRestaurantServiceRadius()">{{ restaurantServiceRadiusSaving ? 'Saving…' : 'Save delivery radius' }}</button>
       </section>
+      <section class="portal-panel scheduling-settings" *ngIf="user?.role === 'RESTAURANT_OWNER' || user?.role === 'RESTAURANT_MANAGER'" [class.workspace-hidden]="restaurantWorkspaceSection !== 'settings'">
+        <div class="panel-heading"><div><span class="eyebrow">SCHEDULED ORDERS</span><h2>Future ordering</h2></div></div>
+        <p class="muted">Scheduled orders remain subject to restaurant confirmation. Qatar local time is used for scheduling.</p>
+        <label class="partner-toggle"><input type="checkbox" [(ngModel)]="restaurantSchedulingDraft.enabled"><span>Enable scheduled ordering</span></label>
+        <div class="address-form-grid">
+          <label class="radius-field">Maximum advance (days)<input type="number" min="1" max="90" [(ngModel)]="restaurantSchedulingDraft.maxAdvanceDays"></label>
+          <label class="radius-field">Minimum lead (minutes)<input type="number" min="15" max="1440" [(ngModel)]="restaurantSchedulingDraft.minLeadMinutes"></label>
+          <label class="radius-field">Capacity per slot<input type="number" min="1" max="1000" [(ngModel)]="restaurantSchedulingDraft.maxCapacity"></label>
+          <label class="radius-field">Cancellation cutoff (minutes)<input type="number" min="0" max="1440" [(ngModel)]="restaurantSchedulingDraft.cutoffMinutes"></label>
+          <label class="radius-field">Acceptance preference<select [(ngModel)]="restaurantSchedulingDraft.acceptancePreference"><option value="MANUAL">Restaurant confirms manually</option><option value="AUTO">Confirm automatically</option></select></label>
+        </div>
+        <div class="scheduling-days">
+          <label *ngFor="let day of [0,1,2,3,4,5,6]" class="toggle-filter">
+            <input type="checkbox" [checked]="restaurantSchedulingDraft.availableDays.includes(day)" (change)="toggleSchedulingDay(day, $event)">
+            {{ ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][day] }}
+          </label>
+        </div>
+        <div class="address-form-grid" *ngFor="let window of restaurantSchedulingDraft.windows">
+          <label class="radius-field">Window start<input type="time" [(ngModel)]="window.start"></label>
+          <label class="radius-field">Window end<input type="time" [(ngModel)]="window.end"></label>
+        </div>
+        <div class="scheduling-blackouts">
+          <strong>Temporary blackouts</strong>
+          <div class="address-form-grid" *ngFor="let blackout of restaurantSchedulingDraft.blackouts; let blackoutIndex = index">
+            <label class="radius-field">Starts<input type="datetime-local" [(ngModel)]="blackout.startAt"></label>
+            <label class="radius-field">Ends<input type="datetime-local" [(ngModel)]="blackout.endAt"></label>
+            <button type="button" class="text-button" (click)="removeSchedulingBlackout(blackoutIndex)">Remove blackout</button>
+          </div>
+          <button type="button" class="text-button" (click)="addSchedulingBlackout()">Add blackout</button>
+        </div>
+        <button class="button button-accent button-small" [disabled]="restaurantSchedulingSaving" (click)="saveRestaurantScheduling()">{{ restaurantSchedulingSaving ? 'Saving…' : 'Save scheduling settings' }}</button>
+      </section>
       <section class="portal-panel payment-method-settings" [class.workspace-hidden]="restaurantWorkspaceSection !== 'settings'">
         <div class="panel-heading"><div><span class="eyebrow">PAYMENT SETTINGS</span><h2>Accepted payment methods</h2></div></div>
         <p class="muted">Choose at least one way for customers to pay. Changes apply to new orders only; payment choices on orders already placed will not change.</p>
@@ -1420,6 +1566,8 @@
           <ng-template #restaurantOrderCard let-order>
             <article class="portal-order">
               <div class="portal-order-top"><div><strong>{{ order.reference }}</strong><span>{{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</span></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span></div>
+              <div class="order-detail-row" *ngIf="order.isScheduled"><span>Requested delivery</span><strong>{{ order.scheduledDeliveryAt | date:'medium' }}</strong></div>
+              <div class="order-detail-row" *ngIf="order.isScheduled"><span>Schedule status</span><strong>{{ statusLabel(order.schedulingStatus || 'REQUESTED') }}</strong></div>
               <div class="order-acceptance-countdown" *ngIf="order.status === 'RESTAURANT_PENDING'" [class.order-acceptance-expired]="orderAcceptanceExpired(order)">
                 <span>{{ orderAcceptanceExpired(order) ? 'Acceptance time expired' : 'Accept this order within' }}</span>
                 <strong>{{ orderAcceptanceCountdown(order) }}</strong>
@@ -1428,7 +1576,8 @@
               <div class="order-detail-row" *ngFor="let item of order.items"><span>{{ item.quantity }} × {{ item.name }}</span><strong>{{ money(item.lineTotal) }}</strong></div>
               <div class="order-detail-row" *ngIf="order.paymentMethod"><span>Payment method</span><strong>{{ order.paymentMethod === 'POS_MACHINE' ? 'POS machine requested' : 'Cash on delivery' }}</strong></div>
               <div class="order-detail-row"><span>{{ order.address }}</span><strong>{{ money(order.total) }}</strong></div>
-              <div class="order-actions" *ngIf="order.status === 'RESTAURANT_PENDING'"><button class="button button-accent" [disabled]="orderAcceptanceExpired(order)" (click)="restaurantAction(order, 'ACCEPTED')">{{ orderAcceptanceExpired(order) ? 'Acceptance expired' : 'Accept order' }}</button><button class="button button-outline-danger" (click)="restaurantAction(order, 'REJECTED')">Reject</button></div>
+              <div class="order-actions" *ngIf="order.status === 'RESTAURANT_PENDING' && order.isScheduled && order.schedulingStatus === 'REQUESTED'"><button class="button button-accent" (click)="restaurantScheduleAction(order, 'accept')">Accept schedule</button><button class="button button-outline-danger" (click)="restaurantScheduleAction(order, 'reject')">Reject schedule</button></div>
+              <div class="order-actions" *ngIf="order.status === 'RESTAURANT_PENDING' && !order.isScheduled"><button class="button button-accent" [disabled]="orderAcceptanceExpired(order)" (click)="restaurantAction(order, 'ACCEPTED')">{{ orderAcceptanceExpired(order) ? 'Acceptance expired' : 'Accept order' }}</button><button class="button button-outline-danger" (click)="restaurantAction(order, 'REJECTED')">Reject</button></div>
               <div class="order-actions" *ngIf="order.status === 'ACCEPTED'"><button class="button button-dark" (click)="restaurantAction(order, 'PREPARING')">Start preparing</button></div>
               <div class="order-actions" *ngIf="order.status === 'PREPARING'"><button class="button button-dark" (click)="restaurantAction(order, 'READY')">Mark ready</button></div>
               <div class="order-actions" *ngIf="order.status === 'READY'"><button class="button button-dark" (click)="restaurantAction(order, 'OUT_FOR_DELIVERY')">Out for delivery</button></div>
@@ -1855,7 +2004,7 @@
         </div>
       </div>
       <div class="portal-panel wide-panel" id="admin-orders" [class.workspace-hidden]="adminWorkspaceSection !== 'orders'"><div class="panel-heading"><div><span class="eyebrow">MONITORING</span><h2>Recent orders</h2></div><span class="muted">{{ allOrders.length }} latest</span></div>
-        <div class="admin-order-row admin-order-manage" *ngFor="let order of allOrders"><div><strong>{{ order.reference }}</strong><small>{{ order.restaurantName }} · {{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}</small></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span><strong>{{ money(order.total, order.currency) }}</strong><div class="order-actions"><button class="button button-accent button-small" *ngFor="let action of adminOrderActions(order)" [class.button-outline-danger]="action.status === 'REJECTED'" (click)="adminOrderAction(order, action.status)">{{ action.label }}</button></div></div>
+        <div class="admin-order-row admin-order-manage" *ngFor="let order of allOrders"><div><strong>{{ order.reference }}</strong><small>{{ order.restaurantName }} · {{ order.createdAt | date:'short' }} · {{ order.guest.name || 'Customer' }} · {{ order.guest.phone }}<ng-container *ngIf="order.isScheduled"> · Scheduled {{ order.scheduledDeliveryAt | date:'medium' }} · {{ statusLabel(order.schedulingStatus || 'REQUESTED') }}</ng-container></small></div><span class="order-status" [ngClass]="orderStatusClass(order.status)">{{ statusLabel(order.status) }}</span><strong>{{ money(order.total, order.currency) }}</strong><div class="order-actions"><button class="button button-accent button-small" *ngFor="let action of adminOrderActions(order)" [class.button-outline-danger]="action.status === 'REJECTED'" (click)="adminOrderAction(order, action.status)">{{ action.label }}</button></div></div>
       </div>
       <div class="portal-panel wide-panel" id="admin-audit" [class.workspace-hidden]="adminWorkspaceSection !== 'audit'"><div class="panel-heading"><div><span class="eyebrow">GOVERNANCE</span><h2>Recent audit activity</h2></div></div><div class="log-row" *ngFor="let log of auditLogs"><span>{{ log.action }} · {{ log.entity }}</span><small>{{ log.createdAt | date:'short' }}</small></div></div>
       <section class="platform-analytics" *ngIf="adminWorkspaceSection === 'analytics'">
@@ -2076,6 +2225,12 @@
           <div class="food-assistant-message" *ngFor="let message of aiAssistantMessages" [class.user-message]="message.role === 'user'" [class.assistant-message]="message.role === 'assistant'">
             <p>{{ message.content }}</p>
             <small class="food-assistant-timestamp" *ngIf="message.createdAt">{{ message.createdAt | date:'shortTime' }}</small>
+            <small class="food-assistant-location-stale" *ngIf="message.locationStale">Delivery availability not checked after your location changed.</small>
+            <small class="food-assistant-location-stale" *ngIf="message.deliveryAvailabilityChecked === false && !message.locationRequired">Delivery availability not checked</small>
+            <div class="food-assistant-location-actions" *ngIf="message.locationRequired">
+              <button type="button" [disabled]="aiAssistantLoading" (click)="chooseLocation()">Use My Location</button>
+              <button type="button" [disabled]="aiAssistantLoading" (click)="openMapPicker('delivery')">Choose on Map</button>
+            </div>
             <a href="#restaurant-menu" class="food-assistant-recommendation assistant-restaurant-card" *ngFor="let restaurant of message.restaurants" [class.is-selected]="assistantSelectedRestaurant?._id === restaurant._id" [class.is-disabled]="aiAssistantLoading" [attr.aria-label]="'Browse the menu at ' + restaurant.name" [attr.aria-disabled]="aiAssistantLoading" [attr.aria-busy]="aiAssistantLoading && assistantSelectedRestaurant?._id === restaurant._id" (click)="$event.preventDefault(); viewAssistantRestaurant(restaurant, message.searchId)">
               <span class="assistant-restaurant-cover">
                 <img *ngIf="restaurant.imageUrl && !failedRestaurantImages.has(restaurant._id); else assistantRestaurantPlaceholder" [src]="restaurant.imageUrl" [alt]="restaurant.name + ' cover'" loading="lazy" decoding="async" (error)="markRestaurantImageFailed(restaurant._id)">
@@ -2106,8 +2261,13 @@
               <div><strong>{{ promotion.title }}</strong><small>{{ promotion.description }} · {{ promotion.restaurantName }}<ng-container *ngIf="promotion.code"> · Code: {{ promotion.code }}</ng-container></small></div>
               <button type="button" *ngIf="promotion.code" [disabled]="selectedPromotionCode === promotion.code" (click)="preparePromotionCode(promotion)">{{ selectedPromotionCode === promotion.code ? 'Code ready' : 'Use this code' }}</button>
             </article>
+            <article class="food-assistant-recommendation assistant-offer-card" *ngIf="message.previousOrder">
+              <div><strong>{{ message.previousOrder.restaurantName }}</strong><small>{{ message.previousOrder.reference }} · {{ message.previousOrder.createdAt | date:'mediumDate' }} · {{ money(message.previousOrder.total, message.previousOrder.currency) }}</small></div>
+              <button type="button" (click)="viewPreviousOrder(message.previousOrder)">View order</button>
+              <button type="button" [disabled]="!!reorderLoadingId" (click)="orderAgain(message.previousOrder)">Order again</button>
+            </article>
             <div class="food-assistant-quick-prompts" *ngIf="message.suggestedAlternatives?.length">
-              <button type="button" [class.is-selected]="assistantCurrentSearch === suggestion" [disabled]="aiAssistantLoading" *ngFor="let suggestion of message.suggestedAlternatives" (click)="askFoodAssistant(suggestion, true)">{{ suggestion }}</button>
+              <button type="button" [class.is-selected]="assistantCurrentSearch === suggestion" [disabled]="aiAssistantLoading" *ngFor="let suggestion of message.suggestedAlternatives" (click)="handleAssistantSuggestion(suggestion, message.previousOrder)">{{ suggestion }}</button>
             </div>
           </div>
           <div class="food-assistant-message assistant-message food-assistant-thinking" *ngIf="aiAssistantLoading" role="status" aria-live="polite">

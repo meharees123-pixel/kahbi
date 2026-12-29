@@ -4,6 +4,8 @@ const {
   createConversationId,
   canAccessConversation,
   resolveConversationTurn,
+  requiresDeliveryLocation,
+  buildPendingLocationSearch,
   conversationTtlDays
 } = require("../src/assistant-conversation");
 const { parseRuleBasedIntent, classifySearchIntent, searchIntentAllowsMenuResults } = require("../src/food-search");
@@ -169,6 +171,36 @@ test("conversation retention is bounded to a configurable safe range", () => {
   assert.equal(conversationTtlDays("0"), 30);
   assert.equal(conversationTtlDays("91"), 30);
   assert.equal(conversationTtlDays("invalid"), 30);
+});
+
+test("orderable searches require a delivery location while general food questions remain available", () => {
+  const affordableIntent = parseRuleBasedIntent("Show me cheap chicken biryani");
+  const affordableSearch = classifySearchIntent("Show me cheap chicken biryani", affordableIntent);
+  assert.equal(requiresDeliveryLocation("Show me cheap chicken biryani", affordableIntent, affordableSearch), true);
+
+  const generalIntent = parseRuleBasedIntent("What is biryani?");
+  const generalSearch = classifySearchIntent("What is biryani?", generalIntent);
+  assert.equal(requiresDeliveryLocation("What is biryani?", generalIntent, generalSearch), false);
+
+  const pending = buildPendingLocationSearch(affordableIntent, affordableSearch);
+  assert.deepEqual([...pending.filters.keywords].sort(), ["biryani", "chicken"]);
+  assert.equal(pending.pricePreference, "AFFORDABLE");
+  assert.equal(pending.sortBy, "price_ascending");
+});
+
+test("affordable biriyani requests retain only the biriyani concept and price sort", () => {
+  for (const query of ["I need a budget friendly biriyani", "cheep cost biriyani"]) {
+    const intent = parseRuleBasedIntent(query);
+    const search = classifySearchIntent(query, intent);
+    const pending = buildPendingLocationSearch(intent, search);
+
+    assert.deepEqual(intent.keywords, ["biryani"], query);
+    assert.equal(intent.valueMode, "VALUE", query);
+    assert.equal(pending.pricePreference, "AFFORDABLE", query);
+    assert.equal(pending.sortBy, "price_ascending", query);
+    assert.equal(pending.filters.minPrice, null, query);
+    assert.equal(pending.filters.maxPrice, null, query);
+  }
 });
 
 test("conversation schema and deployment index script include unique and TTL indexes", () => {

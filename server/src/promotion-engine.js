@@ -132,8 +132,15 @@ function isPromotionActive(promotion, now = new Date()) {
   return true;
 }
 
-function calculatePromotionDiscount(promotion, { subtotal, menuItems = [], quantities = new Map(), restaurantMinOrder = 0, subtotalBeforeDiscount = 0 }) {
-  if (!isPromotionActive(promotion)) return { discount: 0, valid: false, reason: "This promotion is not active." };
+function calculatePromotionDiscount(promotion, {
+  subtotal,
+  menuItems = [],
+  quantities = new Map(),
+  restaurantMinOrder = 0,
+  subtotalBeforeDiscount = 0,
+  now = new Date()
+}) {
+  if (!isPromotionActive(promotion, now)) return { discount: 0, valid: false, reason: "This promotion is not active." };
   const baseSubtotal = roundMoney(subtotalBeforeDiscount || subtotal);
   const minimumOrder = Number(promotion.minimumOrder || 0);
   if (baseSubtotal < minimumOrder || baseSubtotal < Number(restaurantMinOrder || 0)) return { discount: 0, valid: false, reason: "The minimum order for this promotion has not been reached." };

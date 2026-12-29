@@ -178,6 +178,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .address-map-control span { min-width: 0; overflow-wrap: anywhere; }
 .address-form-actions { display: flex; gap: 9px; margin-top: 18px; }
 .saved-address-list { display: grid; gap: 14px; margin-top: 20px; }
+.customer-profile-card, .customer-favorites-card { margin-top: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.customer-preference-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.customer-preference-grid .toggle-filter { margin: 0; }
 .saved-address-card { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
 .saved-address-heading, .saved-address-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .saved-address-heading > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
@@ -323,6 +326,18 @@ h1 em, h2 em { color: #cde08e; font-weight: 500; }
 .restaurant-info > p { color: var(--muted); font-size: 11px; margin: 6px 0 14px; }
 .restaurant-meta { display: flex; gap: 9px; color: #76827a; font-size: 10px; }
 .restaurant-phone-control { padding: 0 18px 15px; margin-top: -3px; }
+.restaurant-favorite-button { display: inline-grid; width: 38px; height: 38px; place-items: center; margin: 0 18px 15px; border: 1px solid var(--line); border-radius: 50%; color: var(--brand); background: white; font-size: 20px; cursor: pointer; }
+.restaurant-favorite-button:disabled { opacity: .45; cursor: wait; }
+.personalized-home-block { margin: 28px 0 10px; }
+.personalized-home-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.personalized-home-card { display: grid; align-content: start; gap: 7px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.personalized-home-card strong { overflow-wrap: anywhere; color: var(--ink); font-size: 14px; }
+.personalized-home-card p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.scheduling-days, .scheduling-blackouts { display: grid; gap: 10px; margin: 14px 0; }
+.scheduling-days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.scheduling-blackouts { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8f8f2; }
+@media (max-width: 900px) { .personalized-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .personalized-home-grid { grid-template-columns: 1fr; } }
 .restaurant-phone-button { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; max-width: 100%; padding: 8px 11px; border: 1px solid #dce7d8; border-radius: 8px; color: var(--green); background: #f7faf3; font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
 .restaurant-phone-button span { font-size: 14px; }
 .restaurant-phone-login { display: block; min-height: 44px; margin-top: 4px; padding: 5px 0; border: 0; color: #356c51; background: transparent; font-size: 10px; font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
@@ -2828,6 +2843,11 @@ img { max-width: 100%; }
 .assistant-item-highlight { position: relative; z-index: 1; animation: assistant-item-flash 3s ease-out; }
 @keyframes assistant-item-flash { 0%, 55% { outline: 3px solid var(--gold); outline-offset: 3px; background-color: rgb(255 208 89 / 18%); } 100% { outline-color: transparent; background-color: transparent; } }
 .food-assistant-quick-prompts { display: flex; flex-wrap: wrap; gap: 7px; margin-top: auto; }
+.food-assistant-location-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.food-assistant-location-actions > button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--brand); border-radius: 18px; color: var(--brand); background: white; font-size: 11px; font-weight: 700; cursor: pointer; }
+.food-assistant-location-actions > button:hover:not(:disabled) { background: var(--brand-soft); }
+.food-assistant-location-actions > button:disabled { opacity: .58; cursor: wait; }
+.food-assistant-location-stale { display: block; margin-top: 6px; color: var(--muted); font-size: 10px; }
 .food-assistant-quick-prompts > button { min-height: 44px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 18px; color: var(--premium-dark); background: white; font-size: 10px; cursor: pointer; }
 .food-assistant-quick-prompts > button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
 .food-assistant-quick-prompts > button.is-selected { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }

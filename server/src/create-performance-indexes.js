@@ -90,6 +90,21 @@ const performanceIndexes = [
     key: { restaurantId: 1, createdAt: 1 }
   },
   {
+    collection: "orders",
+    name: "order_scheduled_delivery",
+    key: { restaurantId: 1, scheduledDeliveryAt: 1, schedulingStatus: 1 }
+  },
+  {
+    collection: "orders",
+    name: "order_schedule_worker",
+    key: { schedulingStatus: 1, scheduleWorkerNextAttemptAt: 1, scheduleWorkerLeaseUntil: 1 }
+  },
+  {
+    collection: "scheduledordercapacities",
+    name: "scheduled_capacity_window",
+    key: { restaurantId: 1, scheduledAt: 1 }
+  },
+  {
     collection: "billingtransactions",
     name: "billing_created_at_report",
     key: { createdAt: 1 }

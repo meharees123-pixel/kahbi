@@ -91,7 +91,8 @@ function detectSearchIntent(query, { source = "" } = {}) {
   } else if (intent.dietaryTerms.includes("HEALTHY")) {
     detectedIntent = "HEALTHY_SEARCH";
     confidence = 0.88;
-  } else if (intent.minPrice !== null || intent.maxPrice !== null || intent.valueMode) {
+  } else if ((intent.minPrice !== null || intent.maxPrice !== null || intent.valueMode) &&
+      !intent.keywords.length && !intent.cuisines.length) {
     detectedIntent = "BUDGET_SEARCH";
     confidence = 0.88;
   } else if (baseIntent.type === "RESTAURANT_SEARCH") {
@@ -100,6 +101,9 @@ function detectSearchIntent(query, { source = "" } = {}) {
     detectedIntent = "CUISINE_SEARCH";
   } else if (baseIntent.type === "LOCATION_SEARCH") {
     detectedIntent = "LOCATION_SEARCH";
+  } else if (intent.keywords.length && intent.valueMode) {
+    detectedIntent = "FOOD_SEARCH";
+    confidence = Math.max(confidence, 0.82);
   } else if (intent.keywords.length) {
     detectedIntent = "DISH_SEARCH";
     confidence = Math.max(confidence, 0.82);
@@ -108,12 +112,15 @@ function detectSearchIntent(query, { source = "" } = {}) {
     confidence = Math.max(confidence, 0.82);
   }
 
+  const publicBaseIntent = detectedIntent === "FOOD_SEARCH" && intent.keywords.length
+    ? "DISH_SEARCH"
+    : detectedIntent;
   if (normalizedSource === "voice") {
-    return { intent: "VOICE_SEARCH", baseIntent: detectedIntent, confidence: 0.82 };
+    return { intent: "VOICE_SEARCH", baseIntent: publicBaseIntent, confidence: 0.82 };
   }
   return {
     intent: SEARCH_INTENTS.has(detectedIntent) ? detectedIntent : "FOOD_SEARCH",
-    baseIntent: detectedIntent,
+    baseIntent: publicBaseIntent,
     confidence
   };
 }

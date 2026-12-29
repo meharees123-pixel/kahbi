@@ -13,6 +13,15 @@ const statusCopy = {
   CLOSED: ["Order completed", "Your order has been completed."]
 };
 
+const scheduleStatusCopy = {
+  REQUESTED: ["Scheduled order requested", "Your scheduled order has been sent to the restaurant for confirmation."],
+  CONFIRMED: ["Scheduled order confirmed", "The restaurant confirmed your scheduled order."],
+  REJECTED: ["Scheduled order rejected", "The restaurant could not confirm your scheduled order."],
+  CANCELLED: ["Scheduled order cancelled", "Your scheduled order was cancelled."],
+  AT_RISK: ["Scheduled order needs attention", "Your scheduled order needs attention before preparation."],
+  READY_FOR_PREPARATION: ["Scheduled order ready", "Your scheduled order is ready for preparation."]
+};
+
 function createRestaurantOrderOutboxEntry(eventKey, restaurantId) {
   return {
     eventKey,
@@ -33,6 +42,18 @@ function createOrderStatusOutboxEntry(order, previousStatus, nextStatus, user) {
   };
 }
 
+function createScheduleOutboxEntry(order, recipientRole, schedulingStatus) {
+  const recipientId = recipientRole === "CUSTOMER" ? order.customerId : order.restaurantId;
+  if (!recipientId) return null;
+  return {
+    eventKey: `${order._id}:schedule:${schedulingStatus}:${recipientRole}`,
+    recipientId,
+    recipientRole,
+    notificationType: "SCHEDULE_STATUS_CHANGED",
+    status: schedulingStatus
+  };
+}
+
 function notificationFilter(recipientRole, recipientId) {
   return { recipientRole, recipientId };
 }
@@ -43,6 +64,13 @@ function notificationContent(order, event) {
       title: "New order received",
       message: `New order received! Order #${order.reference} has been placed.`
     };
+  }
+  if (event.notificationType === "SCHEDULE_STATUS_CHANGED") {
+    const [title, message] = scheduleStatusCopy[event.status] || [
+      "Scheduled order updated",
+      "Your scheduled order status has changed."
+    ];
+    return { title, message };
   }
   const [title, message] = statusCopy[event.status] || [
     "Order status updated",
@@ -240,6 +268,7 @@ module.exports = {
   createNotificationService,
   createOrderStatusOutboxEntry,
   createRestaurantOrderOutboxEntry,
+  createScheduleOutboxEntry,
   notificationContent,
   notificationFilter,
   notificationService

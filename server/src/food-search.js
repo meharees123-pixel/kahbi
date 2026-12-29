@@ -1,3 +1,5 @@
+const { normalizeAssistantQuery } = require("./assistant-search");
+
 const MEAL_TYPES = ["BREAKFAST", "LUNCH", "DINNER", "SNACK", "LATE_NIGHT"];
 const DIETARY_TERMS = [
   "VEGETARIAN",
@@ -8,7 +10,10 @@ const DIETARY_TERMS = [
   "LOW_CALORIE",
   "LOW_CARB",
   "HIGH_PROTEIN",
-  "GLUTEN_FREE"
+  "GLUTEN_FREE",
+  "MILD",
+  "SOUR",
+  "HOT"
 ];
 const GROUP_TYPES = ["FAMILY", "KIDS", "OFFICE", "PARTY"];
 const SEARCH_INTENTS = [
@@ -29,7 +34,10 @@ const STOP_WORDS = new Set([
   "on", "open", "now", "currently", "options", "or", "order", "people", "person", "please", "popular", "promotion", "promotions",
   "quick", "recommend", "restaurant", "restaurants", "show", "should", "something", "suggest", "today", "list",
   "want", "what", "with", "under", "up", "to", "qar", "the", "eat", "my", "your", "near", "value", "dish", "dishes",
-  "highest", "rating", "ratings", "rated", "top", "free", "coupon", "coupons", "promo", "code", "codes"
+  "highest", "rating", "ratings", "rated", "star", "stars", "top", "free", "coupon", "coupons", "promo", "code", "codes",
+  "budget", "friendly", "affordable", "low", "cost", "expensive", "very", "less", "mild", "sour", "hot",
+  "description", "contains", "contain", "including", "include", "ingredient", "ingredients", "made", "using",
+  "fresh", "freshly"
 ]);
 
 const FOOD_ALIASES = [
@@ -84,19 +92,8 @@ const LOCATION_NAMES = [
 ];
 
 function normalizeFoodText(value) {
-  return String(value ?? "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\bi['’]m\b/g, "i am")
-    .replace(/\bwhat['’]s\b/g, "what is")
-    .replace(/\bcheepest\b/g, "cheapest")
-    .replace(/\bcheeper\b/g, "cheaper")
-    .replace(/\bcheep\b/g, "cheap")
-    .replace(/\bofr\b/g, "for")
+  return normalizeAssistantQuery(value)
     .replace(/&/g, " and ")
-    .replace(/\bi m\b/g, "i am")
-    .replace(/\bwhat s\b/g, "what is")
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
@@ -173,7 +170,11 @@ function detectDietaryTerms(text) {
     terms.push("VEGETARIAN");
   }
   if (/\b(vegan)\b/.test(text) && !/\b(not|no|without|avoid)\s+vegan\b/.test(text)) terms.push("VEGAN");
-  if (/\b(spicy|spice|hot food)\b/.test(text) && !/\b(not|no|without|avoid)\s+(?:very\s+)?spicy\b/.test(text)) terms.push("SPICY");
+  if (/\b(less|mild|lightly)\s+spicy\b/.test(text)) terms.push("MILD");
+  else if (/\b(spicy|spice|hot food)\b/.test(text) &&
+      !/\b(not|no|without|avoid)\s+(?:very\s+)?spicy\b/.test(text)) terms.push("SPICY");
+  if (/\b(sour|tangy|tart)\b/.test(text)) terms.push("SOUR");
+  if (/\b(hot)\b/.test(text) && !/\b(hot food)\b/.test(text)) terms.push("HOT");
   if (/\b(healthy|healthier|healthy food)\b/.test(text) && !/\b(not|no|without|avoid)\s+healthy\b/.test(text)) terms.push("HEALTHY");
   if (/\b(low calorie|low calorie food)\b/.test(text)) terms.push("LOW_CALORIE");
   if (/\b(low carb|low carbohydrate)\b/.test(text)) terms.push("LOW_CARB");
@@ -208,6 +209,50 @@ function parsePeopleCount(text) {
   return Number.isInteger(count) && count > 0 ? Math.min(count, 50) : null;
 }
 
+function extractIngredientTerms(text) {
+  const normalized = normalizeFoodText(text);
+  const patterns = [
+    /\b(?:contains?|includes?|has|with|made with|using|ingredient(?:s)?(?: of)?)\s+(.+)$/,
+    /^(.+?)\s+(?:in|from)\s+(?:the\s+)?description$/,
+    /^(.+?)\s+(?:ingredient|ingredients)$/
+  ];
+  const candidates = patterns
+    .map((pattern) => normalized.match(pattern)?.[1])
+    .filter(Boolean)
+    .flatMap((candidate) => candidate.split(/\s*(?:,|;|\band\b|\bor\b)\s*/));
+  const excludedTerms = new Set(["mild", "sour", "hot", "spicy", "very", "less"]);
+  return [...new Set(candidates
+    .map((candidate) => normalizeFoodText(candidate)
+      .split(" ")
+      .filter((term) => term && !STOP_WORDS.has(term) && !excludedTerms.has(term))
+      .join(" "))
+    .filter(Boolean))];
+}
+
+function extractExcludedIngredientTerms(text) {
+  const normalized = normalizeFoodText(text);
+  const match = normalized.match(/\b(?:not|no|without|avoid)\s+(?:any\s+)?(.+)$/);
+  if (!match) return [];
+  return extractIngredientTerms(`contains ${match[1]}`);
+}
+
+function extractPreferenceTerms(text) {
+  const match = normalizeFoodText(text).match(
+    /\b(?:best|top|cheap|cheapest|cheaper|affordable|value)\s+(?:and\s+)?(.+)$/
+  );
+  if (!match) return [];
+  const knownTerms = new Set([
+    ...STOP_WORDS,
+    ...FOOD_ALIASES.flatMap(([, aliases]) => aliases.flatMap((alias) => normalizeFoodText(alias).split(" "))),
+    ...CUISINE_ALIASES.flatMap(([, aliases]) => aliases.flatMap((alias) => normalizeFoodText(alias).split(" "))),
+    ...LOCATION_NAMES.flatMap((location) => normalizeFoodText(location).split(" "))
+  ]);
+  return match[1].split(" ")
+    .filter((term) => term && !/^\d+$/.test(term) &&
+      !knownTerms.has(term) &&
+      !["best", "top", "cheap", "cheapest", "cheaper", "affordable", "value"].includes(term));
+}
+
 function canonicalizeKeyword(term) {
   const normalized = normalizeFoodText(term);
   for (const [canonical, aliases] of FOOD_ALIASES) {
@@ -237,7 +282,13 @@ async function findMenuCandidatesWithFallback({ initialQuery, fallbackQuery, sea
 function parseRuleBasedIntent(query) {
   const containsNonAsciiText = /[^\x00-\x7F]/.test(String(query ?? ""));
   const text = normalizeFoodText(query);
-  const keywords = matchedAliases(text, FOOD_ALIASES).slice(0, 6);
+  const ingredientTerms = extractIngredientTerms(text);
+  const preferenceTerms = extractPreferenceTerms(text);
+  const keywords = [...new Set([
+    ...matchedAliases(text, FOOD_ALIASES),
+    ...ingredientTerms.map(canonicalizeKeyword),
+    ...preferenceTerms.map(canonicalizeKeyword)
+  ])].slice(0, 6);
   if ((text === "sweet" || /\b(something sweet|sweet food|sweet dish|sweet dishes)\b/.test(text)) &&
       !keywords.includes("dessert")) {
     keywords.push("dessert");
@@ -253,12 +304,16 @@ function parseRuleBasedIntent(query) {
   const budget = parseBudget(text);
   const dietaryTerms = detectDietaryTerms(text).slice(0, 9);
   const excludedDietaryTerms = detectExcludedDietaryTerms(text);
-  const excludedKeywords = FOOD_ALIASES
-    .filter(([, aliases]) => aliases.some((alias) =>
-      ["no", "without", "avoid", "not"].some((negation) =>
-        hasPhrase(text, `${negation} ${alias}`) || hasPhrase(text, `${negation} any ${alias}`)
-      )))
-    .map(([canonical]) => canonical);
+  const excludedKeywords = [...new Set([
+    ...FOOD_ALIASES
+      .filter(([, aliases]) => aliases.some((alias) =>
+        ["no", "without", "avoid", "not"].some((negation) =>
+          hasPhrase(text, `${negation} ${alias}`) || hasPhrase(text, `${negation} any ${alias}`)
+        )))
+      .map(([canonical]) => canonical),
+    ...extractExcludedIngredientTerms(text).map(canonicalizeKeyword)
+  ])];
+  const excludedIngredientTerms = extractExcludedIngredientTerms(text);
   const mealTime = detectMealTime(text);
   const groupType = detectGroupType(text);
   const promotionSearch = /\b(deal|deals|discount|discounted|offer|offers|promotion|promotions|coupons?|promo(?:\s+codes?)?|free delivery)\b/.test(text);
@@ -303,17 +358,24 @@ function parseRuleBasedIntent(query) {
     "you", "me", "my", "your", "is", "are", "a", "an", "the", "and", "with", "some",
     "quick", "bite", "snack", "snacks", "quick snack", "food for", "restaurants near", "time", "dishes",
     "lunch", "breakfast", "dinner", "snack", "late", "night", "midnight", "between", "and",
-    "not", "no", "without", "avoid", "very"
+    "not", "no", "without", "avoid", "very", "sour", "hot", "mild", "description",
+    "contains", "contain", "including", "include", "ingredient", "ingredients", "made", "using"
   ];
   const knownTokens = new Set(knownPhrases.flatMap((phrase) => normalizeFoodText(phrase).split(" ")));
+  const ingredientTokens = new Set([
+    ...ingredientTerms,
+    ...excludedIngredientTerms,
+    ...preferenceTerms
+  ].flatMap((term) => normalizeFoodText(term).split(" ")));
   const unknownTokens = text.split(" ").filter((token) =>
     token && !/^\d+$/.test(token) &&
-    !knownTokens.has(token)
+    !knownTokens.has(token) && !ingredientTokens.has(token)
   );
   const hasDeterministicFacet = Boolean(
     keywords.length || cuisines.length || locations.length || mealTime || groupType ||
     dietaryTerms.length || budget.minPrice !== null || budget.maxPrice !== null ||
-    promotionSearch || popularity || valueMode || closest || openNow || parsePeopleCount(text)
+    promotionSearch || popularity || valueMode || closest || openNow || parsePeopleCount(text) ||
+    excludedKeywords.length
   );
   return {
     keywords,
@@ -800,7 +862,10 @@ function dietMatches(term, taxonomy, item, text) {
     LOW_CALORIE: ["low calorie"],
     LOW_CARB: ["low carb"],
     HIGH_PROTEIN: ["high protein", "protein rich"],
-    GLUTEN_FREE: ["gluten free"]
+    GLUTEN_FREE: ["gluten free"],
+    MILD: ["mild", "less spicy", "not very spicy", "lightly spicy"],
+    SOUR: ["sour", "tangy", "tart"],
+    HOT: ["hot", "spicy", "chili", "chilli", "extra hot"]
   };
   return (phrases[term] || [term.toLowerCase()]).some((phrase) => phraseMatches(text, phrase));
 }
@@ -999,6 +1064,9 @@ function buildSearchLimitations(intent) {
   }
   if (intent.dietaryTerms?.includes("SPICY")) {
     limitations.push("Spice level is not standardized; matches use explicit menu wording and should be confirmed with the restaurant.");
+  }
+  if (intent.dietaryTerms?.some((term) => ["MILD", "SOUR", "HOT"].includes(term))) {
+    limitations.push("Flavor preferences are matched against explicit menu wording and descriptions; taste intensity is not standardized.");
   }
   if (intent.groupType || intent.peopleCount) {
     limitations.push("Serving sizes and group-meal capacity are not verified; group size guides relevance only.");

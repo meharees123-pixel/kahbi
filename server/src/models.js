@@ -11,14 +11,42 @@ const CustomerAddressSchema = new Schema({
   roomNumber: { type: String, default: "", trim: true, maxlength: 20 },
   buildingNumber: { type: String, default: "", trim: true, maxlength: 50 },
   streetNumber: { type: String, default: "", trim: true, maxlength: 60 },
+  streetName: { type: String, default: "", trim: true, maxlength: 120 },
   zone: { type: String, default: "", trim: true, maxlength: 50 },
   area: { type: String, default: "", trim: true, maxlength: 100 },
+  city: { type: String, default: "", trim: true, maxlength: 100 },
+  country: { type: String, default: "", trim: true, maxlength: 100 },
+  recipientName: { type: String, default: "", trim: true, maxlength: 100 },
+  landmark: { type: String, default: "", trim: true, maxlength: 160 },
+  deliveryInstructions: { type: String, default: "", trim: true, maxlength: 500 },
   latitude: { type: Number, default: null },
   longitude: { type: Number, default: null },
   isPrimary: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now }
 }, { _id: true });
+
+const RestaurantSchedulingSchema = new Schema({
+  enabled: { type: Boolean, default: false },
+  maxAdvanceDays: { type: Number, default: 30, min: 1, max: 90 },
+  minLeadMinutes: { type: Number, default: 60, min: 15, max: 1440 },
+  availableDays: { type: [Number], default: [] },
+  windows: [{
+    start: { type: String, required: true },
+    end: { type: String, required: true }
+  }],
+  maxCapacity: { type: Number, default: 20, min: 1, max: 1000 },
+  cutoffMinutes: { type: Number, default: 30, min: 0, max: 1440 },
+  blackouts: [{
+    startAt: { type: Date, required: true },
+    endAt: { type: Date, required: true }
+  }],
+  acceptancePreference: {
+    type: String,
+    enum: ["MANUAL", "AUTO"],
+    default: "MANUAL"
+  }
+}, { _id: false });
 
 const UserSchema = new Schema(
   {
@@ -32,6 +60,13 @@ const UserSchema = new Schema(
       whatsappPromotions: { type: Boolean, default: false }
     },
     preferredLanguage: { type: String, enum: ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"], default: "en" },
+    foodPreferences: {
+      type: [String],
+      enum: ["VEGETARIAN", "VEGAN", "NON_VEGETARIAN", "SPICY", "HEALTHY", "LOW_CALORIE", "LOW_CARB", "HIGH_PROTEIN", "GLUTEN_FREE", "MILD", "SOUR", "HOT"],
+      default: []
+    },
+    favoriteRestaurantIds: [{ type: Schema.Types.ObjectId, ref: "Restaurant", default: [] }],
+    favoriteMenuItemIds: [{ type: Schema.Types.ObjectId, ref: "MenuItem", default: [] }],
     customerTermsVersion: { type: String, default: "" },
     customerTermsAcceptedAt: { type: Date, default: null },
     addresses: { type: [CustomerAddressSchema], default: [] },
@@ -92,7 +127,8 @@ const RestaurantSchema = new Schema(
     category: { type: String, default: "Restaurant" },
     partnerRegistrationId: { type: String, default: undefined, unique: true, sparse: true },
     ratingAverage: { type: Number, default: 0 },
-    ratingCount: { type: Number, default: 0 }
+    ratingCount: { type: Number, default: 0 },
+    scheduling: { type: RestaurantSchedulingSchema, default: () => ({}) }
   },
   { timestamps: true }
 );
@@ -157,7 +193,7 @@ const OrderNotificationOutboxSchema = new Schema({
   eventKey: { type: String, required: true },
   recipientId: { type: Schema.Types.ObjectId, required: true },
   recipientRole: { type: String, enum: ["CUSTOMER", "RESTAURANT"], required: true },
-  notificationType: { type: String, enum: ["NEW_ORDER", "ORDER_STATUS_CHANGED"], required: true },
+  notificationType: { type: String, enum: ["NEW_ORDER", "ORDER_STATUS_CHANGED", "SCHEDULE_STATUS_CHANGED"], required: true },
   channel: { type: String, enum: ["IN_APP", "WHATSAPP"], default: "IN_APP" },
   template: { type: String, default: "", maxlength: 128 },
   provider: { type: String, enum: ["META", "TWILIO", "DISABLED", ""], default: "" },
@@ -223,6 +259,30 @@ const OrderSchema = new Schema(
     notificationOutbox: { type: [OrderNotificationOutboxSchema], default: [], select: false },
     customerTermsVersion: { type: String, default: "" },
     customerTermsAcceptedAt: { type: Date, default: null },
+    isScheduled: { type: Boolean, default: false, index: true },
+    scheduledDeliveryAt: { type: Date, default: null, index: true },
+    scheduledPreparationAt: { type: Date, default: null },
+    schedulingStatus: {
+      type: String,
+      enum: ["NONE", "REQUESTED", "CONFIRMED", "REJECTED", "CANCELLED", "AT_RISK", "READY_FOR_PREPARATION"],
+      default: "NONE",
+      index: true
+    },
+    scheduleConfirmedAt: { type: Date, default: null },
+    scheduleConfirmedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    scheduleRejectedAt: { type: Date, default: null },
+    scheduleRejectionReason: { type: String, default: "", maxlength: 500 },
+    scheduleCancelledAt: { type: Date, default: null },
+    scheduleCancellationReason: { type: String, default: "", maxlength: 500 },
+    scheduleVersion: { type: Number, default: 0 },
+    lastScheduleValidationAt: { type: Date, default: null },
+    scheduleCapacityKey: { type: String, default: "", maxlength: 200 },
+    scheduleCapacityUnits: { type: Number, default: 0, min: 0 },
+    scheduleWorkerLeaseId: { type: String, default: "", maxlength: 100 },
+    scheduleWorkerLeaseUntil: { type: Date, default: null },
+    scheduleWorkerAttempts: { type: Number, default: 0, min: 0 },
+    scheduleWorkerNextAttemptAt: { type: Date, default: null },
+    scheduleWorkerProcessedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null }
   },
   { timestamps: true }
@@ -232,12 +292,32 @@ OrderSchema.index({ restaurantId: 1, status: 1, createdAt: -1 });
 OrderSchema.index({ createdAt: 1 }, { name: "order_created_at_report" });
 OrderSchema.index({ restaurantId: 1, createdAt: 1 }, { name: "order_restaurant_created_at_report" });
 OrderSchema.index({ "notificationOutbox.processedAt": 1, createdAt: 1 });
+OrderSchema.index(
+  { restaurantId: 1, scheduledDeliveryAt: 1, schedulingStatus: 1 },
+  { name: "order_scheduled_delivery" }
+);
+OrderSchema.index(
+  { schedulingStatus: 1, scheduleWorkerNextAttemptAt: 1, scheduleWorkerLeaseUntil: 1 },
+  { name: "order_schedule_worker" }
+);
+
+const ScheduledOrderCapacitySchema = new Schema({
+  capacityKey: { type: String, required: true, unique: true, maxlength: 200 },
+  restaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
+  scheduledAt: { type: Date, required: true, index: true },
+  capacity: { type: Number, required: true, min: 1 },
+  reservedUnits: { type: Number, required: true, min: 0 }
+}, { timestamps: true });
+ScheduledOrderCapacitySchema.index(
+  { restaurantId: 1, scheduledAt: 1 },
+  { name: "scheduled_capacity_window" }
+);
 
 const NotificationSchema = new Schema({
   eventKey: { type: String, required: true, unique: true },
   recipientId: { type: Schema.Types.ObjectId, required: true },
   recipientRole: { type: String, enum: ["CUSTOMER", "RESTAURANT"], required: true },
-  notificationType: { type: String, enum: ["NEW_ORDER", "ORDER_STATUS_CHANGED"], required: true },
+  notificationType: { type: String, enum: ["NEW_ORDER", "ORDER_STATUS_CHANGED", "SCHEDULE_STATUS_CHANGED"], required: true },
   orderId: { type: Schema.Types.ObjectId, ref: "Order", required: true },
   status: { type: String, default: "" },
   title: { type: String, required: true, maxlength: 120 },
@@ -755,7 +835,8 @@ const AiConversationSchema = new Schema({
     excludedMenuItemIds: { type: [{ type: Schema.Types.ObjectId, ref: "MenuItem" }], default: [] },
     contextHistory: { type: [AiConversationSnapshotSchema], default: [] },
     selectedRestaurantId: { type: Schema.Types.ObjectId, ref: "Restaurant", default: null },
-    selectedMenuItemId: { type: Schema.Types.ObjectId, ref: "MenuItem", default: null }
+    selectedMenuItemId: { type: Schema.Types.ObjectId, ref: "MenuItem", default: null },
+    pendingLocationSearch: { type: Schema.Types.Mixed, default: null }
   },
   expiresAt: { type: Date, required: true }
 }, { timestamps: true, versionKey: false });
@@ -1042,6 +1123,7 @@ module.exports = {
   MenuItem: mongoose.model("MenuItem", MenuItemSchema),
   CustomerCart: mongoose.model("CustomerCart", CustomerCartSchema),
   Order: mongoose.model("Order", OrderSchema),
+  ScheduledOrderCapacity: mongoose.model("ScheduledOrderCapacity", ScheduledOrderCapacitySchema),
   Notification: mongoose.model("Notification", NotificationSchema),
   BillingTransaction: mongoose.model("BillingTransaction", BillingTransactionSchema),
   Promotion: mongoose.model("Promotion", PromotionSchema),

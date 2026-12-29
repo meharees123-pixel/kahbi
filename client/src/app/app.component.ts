@@ -5,7 +5,7 @@ import { HttpClient, HttpContext, HttpErrorResponse, HttpHeaders } from '@angula
 import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NgIcon } from '@ng-icons/core';
-import { finalize, firstValueFrom, switchMap } from 'rxjs';
+import { finalize, firstValueFrom, switchMap, Observable } from 'rxjs';
 import { LoadingIndicatorService } from './loading-indicator.service';
 import { AnalyticsService } from './analytics.service';
 import { SKIP_GLOBAL_LOADING } from './loading.interceptor';
@@ -91,9 +91,78 @@ interface CustomerAddress {
   area: string;
   latitude: number | null;
   longitude: number | null;
+  recipientName?: string;
+  streetName?: string;
+  city?: string;
+  country?: string;
+  landmark?: string;
+  deliveryInstructions?: string;
   isPrimary: boolean;
   createdAt?: string;
   updatedAt?: string;
+}
+
+interface CustomerProfile {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  preferredLanguage: string;
+  notificationPreferences: {
+    whatsappOrderUpdates: boolean;
+    whatsappPromotions: boolean;
+  };
+  primaryAddressId: string | null;
+  addresses: CustomerAddress[];
+  foodPreferences: string[];
+  favoriteRestaurantIds: string[];
+  favoriteMenuItemIds: string[];
+  recentOrders: CustomerRecentOrder[];
+}
+
+interface CustomerRecentOrder {
+  _id: string;
+  reference: string;
+  restaurantId: string;
+  restaurantName: string;
+  createdAt: string;
+  status: string;
+  total: number;
+  currency: string;
+  items: OrderItem[];
+}
+
+interface PreviousOrder {
+  _id: string;
+  reference: string;
+  restaurantId: string;
+  restaurantName: string;
+  createdAt: string;
+  status: string;
+  total: number;
+  currency: string;
+  items: OrderItem[];
+}
+
+interface CustomerFavoriteDish {
+  _id: string;
+  restaurantId: string;
+  restaurantName: string;
+  name: string;
+  category: string;
+  description: string;
+  price: number;
+  currency: string;
+  imageUrl: string;
+}
+
+interface CustomerFavorites {
+  restaurants: Restaurant[];
+  dishes: CustomerFavoriteDish[];
+  favoriteRestaurantIds: string[];
+  favoriteMenuItemIds: string[];
+  unavailableRestaurantIds: string[];
+  unavailableMenuItemIds: string[];
 }
 
 interface Restaurant {
@@ -133,6 +202,17 @@ interface Restaurant {
   confidenceBand?: string;
   relevanceReasons?: string[];
   demo?: boolean;
+  scheduling?: {
+    enabled: boolean;
+    maxAdvanceDays: number;
+    minLeadMinutes: number;
+    availableDays: number[];
+    windows: { start: string; end: string }[];
+    maxCapacity: number;
+    cutoffMinutes: number;
+    blackouts: { startAt: string; endAt: string }[];
+    acceptancePreference: 'MANUAL' | 'AUTO';
+  };
 }
 
 interface MenuItem {
@@ -238,6 +318,23 @@ interface FoodAssistantResponse {
   }[];
   relatedSearches: string[];
   limitations: string[];
+  previousOrder?: PreviousOrder;
+  locationRequired?: boolean;
+  deliveryAvailabilityChecked?: boolean;
+  pendingSearch?: {
+    searchIntentType: string;
+    filters: {
+      keywords: string[];
+      cuisines: string[];
+      minPrice: number | null;
+      maxPrice: number | null;
+      dietaryTerms: string[];
+      mealTime: string | null;
+      locationQuery: string | null;
+    };
+    pricePreference: 'AFFORDABLE' | null;
+    sortBy: 'price_ascending' | null;
+  };
   summary: {
     understood: string;
     matchingItemCount: number;
@@ -326,7 +423,13 @@ interface AiChatMessage {
   promotions?: FoodAssistantResponse['promotions'];
   suggestedAlternatives?: string[];
   searchId?: string;
+  locationRequired?: boolean;
+  deliveryAvailabilityChecked?: boolean;
+  locationStale?: boolean;
+  previousOrder?: PreviousOrder;
 }
+
+type DeliveryLocationState = 'LOCATION_NOT_SELECTED' | 'LOCATION_SELECTED' | 'LOCATION_UNAVAILABLE' | 'LOCATION_CHANGED';
 
 interface AiUsageSnapshot {
   periodDays: number;
@@ -460,6 +563,43 @@ interface Order {
   feedbackSubmitted?: boolean;
   completedAt?: string | null;
   feedback?: FeedbackEntry | null;
+  isScheduled?: boolean;
+  scheduledDeliveryAt?: string | null;
+  scheduledPreparationAt?: string | null;
+  schedulingStatus?: string;
+  scheduleConfirmedAt?: string | null;
+  scheduleRejectedAt?: string | null;
+  scheduleRejectionReason?: string;
+  scheduleCancelledAt?: string | null;
+  scheduleCancellationReason?: string;
+}
+
+interface ReorderPreview {
+  restaurant: {
+    _id: string;
+    name: string;
+    availability: string;
+    status: string;
+    serviceRadiusKm: number;
+  };
+  items: {
+    menuItemId: string;
+    name: string;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+    historicalUnitPrice: number;
+    priceChanged: boolean;
+    category: string;
+    imageUrl: string;
+  }[];
+  unavailableItems: { menuItemId: string; name: string; quantity: number; reason: string }[];
+  currentSubtotal: number;
+  historicalSubtotal: number;
+  priceChanged: boolean;
+  deliveryEligible: boolean;
+  canPrepareCart: boolean;
+  promotionCode: string;
 }
 
 interface NotificationOrderSummary {
@@ -493,6 +633,13 @@ interface OrderQuote {
   total: number;
   currency: string;
   promotionCode: string;
+}
+
+interface ScheduledOrderQuote extends OrderQuote {
+  scheduledAt: string;
+  scheduledPreparationAt: string;
+  restaurantConfirmationRequired: boolean;
+  pricingPolicy: string;
 }
 
 interface CustomerTerms {
@@ -953,6 +1100,10 @@ export class AppComponent implements OnInit, OnDestroy {
   cart: { [id: string]: number } = {};
   private cartMenu: MenuItem[] = [];
   orderQuote: OrderQuote | null = null;
+  scheduledOrderQuote: ScheduledOrderQuote | null = null;
+  scheduledOrderQuoteLoading = false;
+  orderMode: 'NOW' | 'SCHEDULE' = 'NOW';
+  scheduledAt = '';
   orderQuoteLoading = false;
   private orderQuoteRequest = 0;
   private customerCartSync: Promise<void> = Promise.resolve();
@@ -999,6 +1150,18 @@ export class AppComponent implements OnInit, OnDestroy {
   restaurantServiceRadiusSaving = false;
   restaurantPaymentMethods: string[] = ['CASH_TO_RESTAURANT'];
   restaurantPaymentMethodsSaving = false;
+  restaurantSchedulingDraft = {
+    enabled: false,
+    maxAdvanceDays: 30,
+    minLeadMinutes: 60,
+    availableDays: [0, 1, 2, 3, 4, 5, 6],
+    windows: [{ start: '10:00', end: '22:00' }],
+    maxCapacity: 20,
+    cutoffMinutes: 30,
+    blackouts: [] as { startAt: string; endAt: string }[],
+    acceptancePreference: 'MANUAL' as 'MANUAL' | 'AUTO'
+  };
+  restaurantSchedulingSaving = false;
   countdownNow = Date.now();
   private acceptanceCountdownTimer: number | null = null;
   pendingRestaurants: Restaurant[] = [];
@@ -1084,14 +1247,24 @@ export class AppComponent implements OnInit, OnDestroy {
     'Popular grills'
   ];
   readonly emptySearchPrompts = ['Pizza', 'Biryani', 'Indian Food', 'Arabic Food', 'Desserts'];
+  readonly customerFoodPreferenceOptions = [
+    'VEGETARIAN', 'VEGAN', 'NON_VEGETARIAN', 'SPICY', 'HEALTHY',
+    'LOW_CALORIE', 'LOW_CARB', 'HIGH_PROTEIN', 'GLUTEN_FREE', 'MILD', 'SOUR', 'HOT'
+  ];
   recentSearches: string[] = [];
   readonly popularSearches = ['Shawarma', 'Burgers', 'Qatari', 'Coffee', 'Pizza'];
   openOnly = false;
   guestPhone = '';
   deliveryBuildingNumber = '';
   deliveryStreetNumber = '';
+  deliveryStreetName = '';
   deliveryZone = '';
   deliveryArea = '';
+  deliveryCity = '';
+  deliveryCountry = '';
+  deliveryRecipientName = '';
+  deliveryLandmark = '';
+  deliveryInstructions = '';
   deliveryFloorNumber = '';
   deliveryRoomNumber = '';
   deliveryAddressLabelType: CustomerAddress['labelType'] = 'HOME';
@@ -1101,7 +1274,23 @@ export class AppComponent implements OnInit, OnDestroy {
   deliveryLatitude: number | null = null;
   deliveryLongitude: number | null = null;
   deliveryLocationLabel = '';
+  deliveryLocationState: DeliveryLocationState = 'LOCATION_NOT_SELECTED';
+  private pendingAssistantSearch: FoodAssistantResponse['pendingSearch'] | null = null;
   customerAddresses: CustomerAddress[] = [];
+  customerProfile: CustomerProfile | null = null;
+  customerProfileLoading = false;
+  customerProfileDraft = { name: '', preferredLanguage: 'en' };
+  customerFoodPreferences: string[] = [];
+  customerFavorites: CustomerFavorites = {
+    restaurants: [],
+    dishes: [],
+    favoriteRestaurantIds: [],
+    favoriteMenuItemIds: [],
+    unavailableRestaurantIds: [],
+    unavailableMenuItemIds: []
+  };
+  customerFavoritesLoading = false;
+  customerFavoriteLoadingId = '';
   customerAddressDraft: CustomerAddress = {
     id: '',
     labelType: 'HOME',
@@ -1110,8 +1299,14 @@ export class AppComponent implements OnInit, OnDestroy {
     roomNumber: '',
     buildingNumber: '',
     streetNumber: '',
+    streetName: '',
     zone: '',
     area: '',
+    city: '',
+    country: '',
+    recipientName: '',
+    landmark: '',
+    deliveryInstructions: '',
     latitude: null,
     longitude: null,
     isPrimary: false
@@ -1578,6 +1773,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.deliveryLongitude = longitude;
         this.deliveryLocationLabel = localStorage.getItem(this.deliveryLocationKeys.label) || 'Selected delivery location';
         this.selectedLocation = { lat: latitude, lng: longitude };
+        this.deliveryLocationState = 'LOCATION_SELECTED';
       }
     }
     const token = localStorage.getItem(this.tokenKey);
@@ -2624,6 +2820,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       this.loadFeedbackOrders(false);
       this.loadCustomerAddresses();
+      this.loadCustomerProfile();
       this.loadCustomerCart();
       if (this.view === 'home') this.loadRestaurants();
     } else if (this.user?.role.startsWith('RESTAURANT_')) {
@@ -2995,6 +3192,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       this.view = 'customerAddresses';
       this.loadCustomerAddresses();
+      this.loadCustomerProfile();
       return;
     }
     if (route === '/chat' || route === '/app/chat') {
@@ -3427,6 +3625,7 @@ export class AppComponent implements OnInit, OnDestroy {
         if (result.conversationId) {
           sessionStorage.setItem(this.aiConversationStorageKey(), result.conversationId);
         }
+        this.pendingAssistantSearch = result.locationRequired ? result.pendingSearch || null : null;
         this.assistantCurrentCuisine = result.intent.cuisines[0] || this.assistantSelectedRestaurant?.cuisine[0] || '';
         this.assistantCurrentCategory = result.intent.keywords.slice(0, 2).join(' ');
         this.assistantCurrentOffer = result.promotions[0]?.title || '';
@@ -3442,7 +3641,10 @@ export class AppComponent implements OnInit, OnDestroy {
           restaurants: result.restaurants.map((restaurant) => this.withRestaurantImage(restaurant)),
           promotions: result.promotions,
           suggestedAlternatives: result.suggestedAlternatives,
-          searchId: result.searchId
+          previousOrder: result.previousOrder,
+          searchId: result.searchId,
+          locationRequired: result.locationRequired,
+          deliveryAvailabilityChecked: result.deliveryAvailabilityChecked
         }];
         this.scrollFoodAssistantToLatest();
         this.changeDetector.markForCheck();
@@ -3914,6 +4116,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private requestBrowserLocation(): void {
     if (!navigator.geolocation) {
       this.locationPermissionDenied = true;
+      this.deliveryLocationState = 'LOCATION_UNAVAILABLE';
       this.notice = 'Location services are unavailable. Choose your delivery location manually on the map.';
       return;
     }
@@ -3939,6 +4142,7 @@ export class AppComponent implements OnInit, OnDestroy {
       },
       () => {
         this.locationPermissionDenied = true;
+        this.deliveryLocationState = 'LOCATION_UNAVAILABLE';
         this.notice = 'Location permission was not granted. Choose your location manually on the map.';
         if (this.mapPickerOpen) {
           this.mapNotice = this.notice;
@@ -3952,6 +4156,7 @@ export class AppComponent implements OnInit, OnDestroy {
   chooseLocation(): void {
     if (!navigator.geolocation) {
       this.locationPermissionDenied = true;
+      this.deliveryLocationState = 'LOCATION_UNAVAILABLE';
       this.mapNotice = 'Location services are unavailable. Click the correct location on the map.';
       this.openMapPicker('delivery');
       return;
@@ -3967,6 +4172,7 @@ export class AppComponent implements OnInit, OnDestroy {
       },
       () => {
         this.locationPermissionDenied = true;
+        this.deliveryLocationState = 'LOCATION_UNAVAILABLE';
         this.notice = 'Location permission was not granted. Choose your delivery point on the map instead.';
         this.mapNotice = this.notice;
         this.openMapPicker('delivery');
@@ -4147,6 +4353,7 @@ export class AppComponent implements OnInit, OnDestroy {
     localStorage.setItem(this.deliveryLocationKeys.latitude, String(latitude));
     localStorage.setItem(this.deliveryLocationKeys.longitude, String(longitude));
     localStorage.setItem(this.deliveryLocationKeys.label, label);
+    this.deliveryLocationState = 'LOCATION_SELECTED';
   }
 
   private changeDeliveryLocation(latitude: number, longitude: number, label: string): void {
@@ -4164,8 +4371,55 @@ export class AppComponent implements OnInit, OnDestroy {
     } else if (movedBeyondAddress) {
       this.clearCheckoutAddressFields();
     }
+    const locationChanged = previousLatitude !== null && previousLongitude !== null &&
+      (previousLatitude !== latitude || previousLongitude !== longitude);
+    const locationEstablished = previousLatitude === null || previousLongitude === null;
     this.setDeliveryLocation(latitude, longitude, label);
+    if (locationChanged || locationEstablished) {
+      this.invalidateLocationDependentSearchResults();
+    }
+    if (locationChanged) {
+      this.deliveryLocationState = 'LOCATION_CHANGED';
+    }
     if (this.view === 'cart') this.refreshOrderQuote();
+    if (this.pendingAssistantSearch) this.resumePendingAssistantSearch();
+  }
+
+  private invalidateLocationDependentSearchResults(): void {
+    this.aiSearchRequest += 1;
+    this.aiSearchResult = null;
+    this.aiSearchLoading = false;
+    this.aiAssistantMessages = this.aiAssistantMessages.map((message) => ({
+      ...message,
+      recommendations: undefined,
+      restaurants: undefined,
+      promotions: undefined,
+      locationStale: message.recommendations?.length || message.restaurants?.length || message.promotions?.length
+        ? true
+        : message.locationStale
+    }));
+  }
+
+  private pendingSearchQuery(pending: FoodAssistantResponse['pendingSearch']): string {
+    if (!pending) return '';
+    const terms = [
+      ...pending.filters.keywords,
+      ...pending.filters.cuisines,
+      ...pending.filters.dietaryTerms,
+      pending.pricePreference === 'AFFORDABLE' ? 'affordable' : '',
+      pending.filters.mealTime ? pending.filters.mealTime.toLowerCase() : '',
+      pending.filters.locationQuery || '',
+      pending.filters.minPrice !== null ? `from ${pending.filters.minPrice} QAR` : '',
+      pending.filters.maxPrice !== null ? `under ${pending.filters.maxPrice} QAR` : ''
+    ].filter(Boolean);
+    return terms.join(' ') || 'popular food';
+  }
+
+  private resumePendingAssistantSearch(): void {
+    if (!this.pendingAssistantSearch || this.deliveryLatitude === null || this.deliveryLongitude === null) return;
+    const query = this.pendingSearchQuery(this.pendingAssistantSearch);
+    this.pendingAssistantSearch = null;
+    this.askFoodAssistant(query);
   }
 
   private nearestAddressWithinDeliveryRadius(latitude: number, longitude: number): CustomerAddress | null {
@@ -4181,8 +4435,14 @@ export class AppComponent implements OnInit, OnDestroy {
     this.selectedCheckoutAddressId = '';
     this.deliveryBuildingNumber = '';
     this.deliveryStreetNumber = '';
+    this.deliveryStreetName = '';
     this.deliveryZone = '';
     this.deliveryArea = '';
+    this.deliveryCity = '';
+    this.deliveryCountry = '';
+    this.deliveryRecipientName = '';
+    this.deliveryLandmark = '';
+    this.deliveryInstructions = '';
     this.deliveryFloorNumber = '';
     this.deliveryRoomNumber = '';
     this.deliveryAddressLabelType = 'HOME';
@@ -4230,6 +4490,9 @@ export class AppComponent implements OnInit, OnDestroy {
     } catch (error) {
       if (requestId === this.mapInitializationRequest) {
         this.mapError = error instanceof Error ? error.message : 'The Google Maps picker could not be initialized.';
+        if (this.mapPickerPurpose === 'delivery' && this.deliveryLatitude === null) {
+          this.deliveryLocationState = 'LOCATION_UNAVAILABLE';
+        }
       }
     } finally {
       if (requestId === this.mapInitializationRequest) {
@@ -4662,10 +4925,65 @@ export class AppComponent implements OnInit, OnDestroy {
   invalidateOrderQuote(): void {
     this.orderQuoteRequest += 1;
     this.orderQuote = null;
+    this.scheduledOrderQuote = null;
+    this.scheduledAt = '';
+    this.orderMode = 'NOW';
+    this.scheduledOrderQuote = null;
     this.orderQuoteLoading = false;
+    this.scheduledOrderQuoteLoading = false;
+  }
+
+  changeOrderMode(mode: 'NOW' | 'SCHEDULE'): void {
+    this.orderMode = mode;
+    this.invalidateOrderQuote();
+    if (mode === 'SCHEDULE') this.refreshScheduleQuote();
+    else this.refreshOrderQuote();
+  }
+
+  refreshScheduleQuote(): void {
+    const requestId = ++this.orderQuoteRequest;
+    this.scheduledOrderQuote = null;
+    if (!this.selectedRestaurant || !this.cartItems.length ||
+        this.deliveryLatitude === null || this.deliveryLongitude === null ||
+        !this.scheduledAt) {
+      this.scheduledOrderQuoteLoading = false;
+      return;
+    }
+    const scheduledAt = new Date(this.scheduledAt);
+    if (!Number.isFinite(scheduledAt.getTime())) {
+      this.scheduledOrderQuoteLoading = false;
+      return;
+    }
+    this.scheduledOrderQuoteLoading = true;
+    this.http.post<{ quote: ScheduledOrderQuote }>(`${this.api}/orders/schedule/quote`, {
+      restaurantId: this.selectedRestaurant._id,
+      items: this.cartItems.map(({ item, quantity }) => ({ menuItemId: item._id, quantity })),
+      promotionCode: this.promotionCode,
+      latitude: this.deliveryLatitude,
+      longitude: this.deliveryLongitude,
+      scheduledAt: scheduledAt.toISOString()
+    }, { headers: this.headers() }).pipe(finalize(() => {
+      if (requestId === this.orderQuoteRequest) {
+        this.scheduledOrderQuoteLoading = false;
+        this.changeDetector.markForCheck();
+      }
+    })).subscribe({
+      next: ({ quote }) => {
+        if (requestId !== this.orderQuoteRequest) return;
+        this.scheduledOrderQuote = quote;
+        this.changeDetector.markForCheck();
+      },
+      error: (error) => {
+        if (requestId === this.orderQuoteRequest) this.showError(error);
+      }
+    });
   }
 
   refreshOrderQuote(): void {
+    if (this.orderMode === 'SCHEDULE') {
+      this.refreshScheduleQuote();
+      return;
+    }
     const requestId = ++this.orderQuoteRequest;
     this.orderQuote = null;
     if (!this.selectedRestaurant || !this.cartItems.length ||
@@ -4764,6 +5082,173 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  loadCustomerProfile(): void {
+    if (!this.isCustomer) return;
+    this.customerProfileLoading = true;
+    this.http.get<{ profile: CustomerProfile }>(`${this.api}/customer/profile`, { headers: this.headers() }).pipe(
+      finalize(() => {
+        this.customerProfileLoading = false;
+        this.changeDetector.markForCheck();
+      })
+    ).subscribe({
+      next: ({ profile }) => {
+        this.customerProfile = profile;
+        this.customerProfileDraft = {
+          name: profile.name,
+          preferredLanguage: profile.preferredLanguage
+        };
+        this.customerFoodPreferences = [...profile.foodPreferences];
+        this.customerAddresses = profile.addresses;
+        this.customerFavorites.favoriteRestaurantIds = [...profile.favoriteRestaurantIds];
+        this.customerFavorites.favoriteMenuItemIds = [...profile.favoriteMenuItemIds];
+        if (this.user) {
+          this.user = {
+            ...this.user,
+            name: profile.name,
+            preferredLanguage: profile.preferredLanguage
+          };
+        }
+        const primary = profile.addresses.find((address) => address.id === profile.primaryAddressId) ||
+          profile.addresses.find((address) => address.isPrimary);
+        if (primary && !this.selectedCheckoutAddressId && this.deliveryLatitude === null && this.deliveryLongitude === null) {
+          this.applyCheckoutAddress(primary);
+        }
+        this.loadCustomerFavorites();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  saveCustomerProfile(): void {
+    if (!this.isCustomer) return;
+    const name = this.customerProfileDraft.name.trim();
+    if (!name) {
+      this.error = 'Enter your customer name.';
+      return;
+    }
+    this.http.patch<{ profile: CustomerProfile }>(`${this.api}/customer/profile`, {
+      name,
+      preferredLanguage: this.customerProfileDraft.preferredLanguage
+    }, { headers: this.headers() }).subscribe({
+      next: ({ profile }) => {
+        this.customerProfile = profile;
+        this.customerProfileDraft = {
+          name: profile.name,
+          preferredLanguage: profile.preferredLanguage
+        };
+        if (this.user) {
+          this.user = { ...this.user, name: profile.name, preferredLanguage: profile.preferredLanguage };
+        }
+        this.restoreCustomerLanguage(profile.preferredLanguage);
+        this.notice = 'Profile updated.';
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  toggleCustomerFoodPreference(preference: string): void {
+    if (this.customerFoodPreferences.includes(preference)) {
+      this.customerFoodPreferences = this.customerFoodPreferences.filter((item) => item !== preference);
+    } else {
+      this.customerFoodPreferences = [...this.customerFoodPreferences, preference];
+    }
+  }
+
+  saveCustomerFoodPreferences(): void {
+    if (!this.isCustomer) return;
+    this.http.patch<{ preferences: string[] }>(`${this.api}/customer/preferences/food`, {
+      preferences: this.customerFoodPreferences
+    }, { headers: this.headers() }).subscribe({
+      next: ({ preferences }) => {
+        this.customerFoodPreferences = preferences;
+        if (this.customerProfile) {
+          this.customerProfile = { ...this.customerProfile, foodPreferences: preferences };
+        }
+        this.notice = 'Food preferences updated.';
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  loadCustomerFavorites(): void {
+    if (!this.isCustomer) return;
+    this.customerFavoritesLoading = true;
+    this.http.get<CustomerFavorites>(`${this.api}/customer/favorites`, { headers: this.headers() }).pipe(
+      finalize(() => {
+        this.customerFavoritesLoading = false;
+        this.changeDetector.markForCheck();
+      })
+    ).subscribe({
+      next: (favorites) => {
+        this.customerFavorites = favorites;
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  isFavoriteRestaurant(restaurantId: string): boolean {
+    return this.customerFavorites.favoriteRestaurantIds.includes(restaurantId);
+  }
+
+  isFavoriteDish(menuItemId: string): boolean {
+    return this.customerFavorites.favoriteMenuItemIds.includes(menuItemId);
+  }
+
+  primaryCustomerAddress(): CustomerAddress | null {
+    if (!this.customerProfile) return null;
+    return this.customerProfile.addresses.find((address) => address.id === this.customerProfile?.primaryAddressId) ||
+      this.customerProfile.addresses.find((address) => address.isPrimary) ||
+      null;
+  }
+
+  toggleFavoriteRestaurant(restaurantId: string): void {
+    if (!this.isCustomer) {
+      this.openLogin('CUSTOMER');
+      return;
+    }
+    const favorite = this.isFavoriteRestaurant(restaurantId);
+    this.customerFavoriteLoadingId = restaurantId;
+    const request: Observable<unknown> = favorite
+      ? this.http.delete<{ removedFavoriteRestaurantId: string }>(`${this.api}/customer/favorites/restaurants/${restaurantId}`, { headers: this.headers() })
+      : this.http.post<{ favoriteRestaurantId: string }>(`${this.api}/customer/favorites/restaurants/${restaurantId}`, {}, { headers: this.headers() });
+    request.pipe(finalize(() => {
+      this.customerFavoriteLoadingId = '';
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: () => {
+        this.customerFavorites.favoriteRestaurantIds = favorite
+          ? this.customerFavorites.favoriteRestaurantIds.filter((id) => id !== restaurantId)
+          : [...this.customerFavorites.favoriteRestaurantIds, restaurantId];
+        this.loadCustomerFavorites();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  toggleFavoriteDish(menuItemId: string): void {
+    if (!this.isCustomer) {
+      this.openLogin('CUSTOMER');
+      return;
+    }
+    const favorite = this.isFavoriteDish(menuItemId);
+    this.customerFavoriteLoadingId = menuItemId;
+    const request: Observable<unknown> = favorite
+      ? this.http.delete<{ removedFavoriteMenuItemId: string }>(`${this.api}/customer/favorites/dishes/${menuItemId}`, { headers: this.headers() })
+      : this.http.post<{ favoriteMenuItemId: string }>(`${this.api}/customer/favorites/dishes/${menuItemId}`, {}, { headers: this.headers() });
+    request.pipe(finalize(() => {
+      this.customerFavoriteLoadingId = '';
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: () => {
+        this.customerFavorites.favoriteMenuItemIds = favorite
+          ? this.customerFavorites.favoriteMenuItemIds.filter((id) => id !== menuItemId)
+          : [...this.customerFavorites.favoriteMenuItemIds, menuItemId];
+        this.loadCustomerFavorites();
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
   openCustomerAddressManager(): void {
     if (!this.isCustomer) return;
     this.customerAddressFormOpen = false;
@@ -4781,8 +5266,14 @@ export class AppComponent implements OnInit, OnDestroy {
       roomNumber: '',
       buildingNumber: '',
       streetNumber: '',
+      streetName: '',
       zone: '',
       area: '',
+      city: '',
+      country: '',
+      recipientName: '',
+      landmark: '',
+      deliveryInstructions: '',
       latitude: null,
       longitude: null,
       isPrimary: false
@@ -4804,8 +5295,14 @@ export class AppComponent implements OnInit, OnDestroy {
       roomNumber: '',
       buildingNumber: '',
       streetNumber: '',
+      streetName: '',
       zone: '',
       area: '',
+      city: '',
+      country: '',
+      recipientName: '',
+      landmark: '',
+      deliveryInstructions: '',
       latitude: null,
       longitude: null,
       isPrimary: false
@@ -4826,8 +5323,14 @@ export class AppComponent implements OnInit, OnDestroy {
       roomNumber: this.customerAddressDraft.roomNumber,
       buildingNumber: this.customerAddressDraft.buildingNumber,
       streetNumber: this.customerAddressDraft.streetNumber,
+      streetName: this.customerAddressDraft.streetName || '',
       zone: this.customerAddressDraft.zone,
       area: this.customerAddressDraft.area,
+      city: this.customerAddressDraft.city || '',
+      country: this.customerAddressDraft.country || '',
+      recipientName: this.customerAddressDraft.recipientName || '',
+      landmark: this.customerAddressDraft.landmark || '',
+      deliveryInstructions: this.customerAddressDraft.deliveryInstructions || '',
       latitude: this.customerAddressDraft.latitude,
       longitude: this.customerAddressDraft.longitude,
       isPrimary: this.customerAddressDraft.isPrimary
@@ -4885,8 +5388,14 @@ export class AppComponent implements OnInit, OnDestroy {
     this.deliveryCustomAddressLabel = address.customLabel;
     this.deliveryBuildingNumber = address.buildingNumber;
     this.deliveryStreetNumber = address.streetNumber;
+    this.deliveryStreetName = address.streetName || '';
     this.deliveryZone = address.zone;
     this.deliveryArea = address.area;
+    this.deliveryCity = address.city || '';
+    this.deliveryCountry = address.country || '';
+    this.deliveryRecipientName = address.recipientName || '';
+    this.deliveryLandmark = address.landmark || '';
+    this.deliveryInstructions = address.deliveryInstructions || '';
     this.deliveryFloorNumber = address.floorNumber;
     this.deliveryRoomNumber = address.roomNumber;
     this.deliveryLatitude = address.latitude;
@@ -4905,10 +5414,16 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private get deliveryAddress(): string {
     return [
+      this.deliveryRecipientName.trim(),
       this.deliveryBuildingNumber.trim(),
       this.deliveryStreetNumber.trim(),
+      this.deliveryStreetName.trim(),
       this.deliveryZone.trim() ? `Zone ${this.deliveryZone.trim()}` : '',
       this.deliveryArea.trim(),
+      this.deliveryCity.trim(),
+      this.deliveryCountry.trim(),
+      this.deliveryLandmark.trim() ? `Landmark: ${this.deliveryLandmark.trim()}` : '',
+      this.deliveryInstructions.trim() ? `Instructions: ${this.deliveryInstructions.trim()}` : '',
       this.deliveryFloorNumber.trim() ? `Floor ${this.deliveryFloorNumber.trim()}` : '',
       this.deliveryRoomNumber.trim() ? `Room ${this.deliveryRoomNumber.trim()}` : ''
     ].filter(Boolean).join(', ');
@@ -4922,8 +5437,14 @@ export class AppComponent implements OnInit, OnDestroy {
       roomNumber: this.deliveryRoomNumber.trim(),
       buildingNumber: this.deliveryBuildingNumber.trim(),
       streetNumber: this.deliveryStreetNumber.trim(),
+      streetName: this.deliveryStreetName.trim(),
       zone: this.deliveryZone.trim(),
       area: this.deliveryArea.trim(),
+      city: this.deliveryCity.trim(),
+      country: this.deliveryCountry.trim(),
+      recipientName: this.deliveryRecipientName.trim(),
+      landmark: this.deliveryLandmark.trim(),
+      deliveryInstructions: this.deliveryInstructions.trim(),
       latitude: this.deliveryLatitude,
       longitude: this.deliveryLongitude,
       isPrimary: true
@@ -4953,9 +5474,19 @@ export class AppComponent implements OnInit, OnDestroy {
       this.error = "This restaurant's free-delivery area does not include your selected pin.";
       return;
     }
-    if (!this.orderQuote || this.orderQuoteLoading || this.orderQuote.promotionCode !== this.promotionCode.trim().toUpperCase()) {
+    const activeQuote = this.orderMode === 'SCHEDULE' ? this.scheduledOrderQuote : this.orderQuote;
+    const activeQuoteLoading = this.orderMode === 'SCHEDULE'
+      ? this.scheduledOrderQuoteLoading
+      : this.orderQuoteLoading;
+    if (!activeQuote || activeQuoteLoading ||
+        activeQuote.promotionCode !== this.promotionCode.trim().toUpperCase()) {
       this.error = 'Update the order total before confirming your order.';
-      this.refreshOrderQuote();
+      if (this.orderMode === 'SCHEDULE') this.refreshScheduleQuote();
+      else this.refreshOrderQuote();
+      return;
+    }
+    if (this.orderMode === 'SCHEDULE' && !this.scheduledAt) {
+      this.error = 'Choose a future delivery date and time.';
       return;
     }
     const address = this.deliveryAddress ||
@@ -4984,6 +5515,9 @@ export class AppComponent implements OnInit, OnDestroy {
       customerTermsVersion: this.customerTerms.version,
       customerTermsAccepted: this.customerTerms.acceptanceRequired ? this.customerTermsAccepted : false
     };
+    if (this.orderMode === 'SCHEDULE') {
+      body['scheduledAt'] = new Date(this.scheduledAt).toISOString();
+    }
     const searchId = sessionStorage.getItem('kahbi.cartSearchId');
     if (searchId) body['searchId'] = searchId;
     if (this.saveCheckoutAddress && this.selectedCheckoutAddressId) {
@@ -5002,6 +5536,8 @@ export class AppComponent implements OnInit, OnDestroy {
       paymentMethod: body['paymentMethod'],
       customerTermsVersion: body['customerTermsVersion'],
       customerTermsAccepted: body['customerTermsAccepted'],
+      orderMode: this.orderMode,
+      scheduledAt: body['scheduledAt'],
       latitude: body['latitude'],
       longitude: body['longitude']
     });
@@ -5024,20 +5560,23 @@ export class AppComponent implements OnInit, OnDestroy {
           { headers: this.headers() }
         )
       : null;
+    const orderEndpoint = this.orderMode === 'SCHEDULE'
+      ? `${this.api}/orders/schedule`
+      : `${this.api}/orders`;
     const placeOrderRequest = addressRequest
       ? addressRequest.pipe(
         switchMap(({ address: savedAddress }) => {
           body['savedAddressId'] = savedAddress.id;
           this.selectedCheckoutAddressId = savedAddress.id;
           return this.http.post<{ order?: Order }>(
-            `${this.api}/orders`,
+            orderEndpoint,
             body,
             { headers: this.headers().set('Idempotency-Key', idempotencyKey) }
           );
         })
       )
       : this.http.post<{ order?: Order }>(
-        `${this.api}/orders`,
+        orderEndpoint,
         body,
         { headers: this.headers().set('Idempotency-Key', idempotencyKey) }
       );
@@ -5082,7 +5621,9 @@ export class AppComponent implements OnInit, OnDestroy {
         this.trackReference = order.reference;
         this.trackPhone = this.isCustomer ? this.user?.phone || '' : this.guestPhone;
         this.view = 'confirmation';
-        this.notice = `Order ${order.reference} placed successfully. Restaurant notifications are in demo mode.`;
+        this.notice = this.orderMode === 'SCHEDULE'
+          ? `Scheduled order ${order.reference} submitted. The restaurant must confirm it.`
+          : `Order ${order.reference} placed successfully. Restaurant notifications are in demo mode.`;
       },
       error: (error: { status?: number; error?: { error?: string; termsVersion?: string } }) => {
         if (error.status === 409 && error.error?.termsVersion) {
@@ -5569,6 +6110,16 @@ export class AppComponent implements OnInit, OnDestroy {
     this.user = null;
     this.resetWhatsAppTestState();
     this.orders = [];
+    this.customerProfile = null;
+    this.customerAddresses = [];
+    this.customerFavorites = {
+      restaurants: [],
+      dishes: [],
+      favoriteRestaurantIds: [],
+      favoriteMenuItemIds: [],
+      unavailableRestaurantIds: [],
+      unavailableMenuItemIds: []
+    };
     this.notifications = [];
     this.notificationUnreadCount = 0;
     this.notificationPanelOpen = false;
@@ -5593,70 +6144,128 @@ export class AppComponent implements OnInit, OnDestroy {
       this.openLogin('CUSTOMER');
       return;
     }
+
     window.history.pushState(null, '', '/orders');
     this.updateOrderingSeo('/orders');
     this.loadFeedbackOrders(true);
   }
 
-  orderAgain(order: Order): void {
+  cancelScheduledOrder(order: Order): void {
+    if (!this.isCustomer || !order.isScheduled) return;
+    this.http.post<{ order: Order }>(
+      `${this.api}/orders/${order._id}/schedule/cancel`,
+      { reason: 'Customer cancelled the scheduled order.' },
+      { headers: this.headers() }
+    ).subscribe({
+      next: ({ order: updatedOrder }) => {
+        this.trackedOrder = updatedOrder;
+        this.notice = `${updatedOrder.reference} scheduled order cancelled.`;
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  orderAgain(order: Pick<Order, '_id' | 'restaurantId'>): void {
     if (!this.isCustomer || this.reorderLoadingId) return;
     this.reorderLoadingId = order._id;
     this.error = '';
-    this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(
-      `${this.api}/restaurants/${order.restaurantId}/menu`,
+    const body: { latitude?: number; longitude?: number } = {};
+    if (this.deliveryLatitude !== null && this.deliveryLongitude !== null) {
+      body.latitude = this.deliveryLatitude;
+      body.longitude = this.deliveryLongitude;
+    }
+
+    this.http.post<{ preview: ReorderPreview }>(
+      `${this.api}/orders/${order._id}/reorder/prepare`,
+      body,
       { headers: this.headers(), context: new HttpContext().set(SKIP_GLOBAL_LOADING, true) }
     ).pipe(finalize(() => {
       this.reorderLoadingId = '';
       this.changeDetector.markForCheck();
     })).subscribe({
-      next: ({ restaurant: restaurantData, items: menu }) => {
-        if (restaurantData.availability !== 'OPEN') {
-          this.showError(new Error(`${restaurantData.name} is currently closed. Try again when it reopens.`));
-          return;
-        }
-        const availableMenu = menu.filter((item) => item.availability === 'AVAILABLE');
-        const currentMenuItems = new Map(availableMenu.map((item) => [item._id, item]));
-        const repeatOrderItems = order.items.flatMap((orderedItem) => {
-          const item = currentMenuItems.get(orderedItem.menuItemId);
-          return item ? [{ item, quantity: Math.min(20, orderedItem.quantity) }] : [];
+      next: ({ preview }) => {
+        this.http.get<{ restaurant: Restaurant; items: MenuItem[] }>(
+          `${this.api}/restaurants/${order.restaurantId}/menu`,
+          { headers: this.headers(), context: new HttpContext().set(SKIP_GLOBAL_LOADING, true) }
+        ).subscribe({
+          next: ({ restaurant: restaurantData, items: menu }) => {
+            const availableMenu = menu.filter((item) => item.availability === 'AVAILABLE');
+            const currentMenuItems = new Map(availableMenu.map((item) => [item._id, item]));
+            const repeatOrderItems = preview.items.flatMap((previewItem) => {
+              const item = currentMenuItems.get(previewItem.menuItemId);
+              return item ? [{ item, quantity: previewItem.quantity }] : [];
+            });
+            if (!repeatOrderItems.length) {
+              this.showError(new Error('None of the dishes from this order are currently available.'));
+              return;
+            }
+            if (preview.unavailableItems.length) {
+              this.notice = 'Some dishes from your last order are no longer available. The available dishes are ready to review.';
+            }
+            if (preview.priceChanged) {
+              this.notice = 'Some prices changed. The current menu prices are ready to review.';
+            }
+            const restaurant = this.withRestaurantImage(restaurantData);
+            const cartRestaurantId = sessionStorage.getItem('kahbi.cartRestaurant');
+            if (cartRestaurantId && cartRestaurantId !== restaurant._id) {
+              this.pendingCartAddition = {
+                item: repeatOrderItems[0].item,
+                restaurant,
+                availableMenu,
+                repeatOrderItems
+              };
+              return;
+            }
+            this.selectedRestaurant = restaurant;
+            this.cartMenu = availableMenu;
+            sessionStorage.setItem('kahbi.cartRestaurant', restaurant._id);
+            sessionStorage.removeItem('kahbi.cartSearchId');
+            const availableIds = new Set(availableMenu.map((item) => item._id));
+            this.cart = Object.fromEntries(
+              Object.entries(this.cart).filter(([itemId]) => availableIds.has(itemId))
+            );
+            repeatOrderItems.forEach(({ item, quantity }) => {
+              this.cart[item._id] = Math.min(20, (this.cart[item._id] || 0) + quantity);
+            });
+            this.persistCart();
+            this.syncCustomerCart();
+            this.view = 'cart';
+            this.showCartToast(`Order ready from ${restaurant.name}`);
+            this.refreshOrderQuote();
+          },
+          error: (error) => this.showError(error)
         });
-        if (!repeatOrderItems.length) {
-          this.showError(new Error('None of the dishes from this order are currently available.'));
-          return;
-        }
-        if (repeatOrderItems.length < order.items.length) {
-          this.notice = 'Some dishes from your last order are no longer available. The available dishes are ready to review.';
-        }
-        const restaurant = this.withRestaurantImage(restaurantData);
-        const cartRestaurantId = sessionStorage.getItem('kahbi.cartRestaurant');
-        if (cartRestaurantId && cartRestaurantId !== restaurant._id) {
-          this.pendingCartAddition = {
-            item: repeatOrderItems[0].item,
-            restaurant,
-            availableMenu,
-            repeatOrderItems
-          };
-          return;
-        }
-        this.selectedRestaurant = restaurant;
-        this.cartMenu = availableMenu;
-        sessionStorage.setItem('kahbi.cartRestaurant', restaurant._id);
-        sessionStorage.removeItem('kahbi.cartSearchId');
-        const availableIds = new Set(availableMenu.map((item) => item._id));
-        this.cart = Object.fromEntries(
-          Object.entries(this.cart).filter(([itemId]) => availableIds.has(itemId))
-        );
-        repeatOrderItems.forEach(({ item, quantity }) => {
-          this.cart[item._id] = Math.min(20, (this.cart[item._id] || 0) + quantity);
-        });
-        this.persistCart();
-        this.syncCustomerCart();
-        this.view = 'cart';
-        this.showCartToast(`Order ready from ${restaurant.name}`);
-        this.refreshOrderQuote();
       },
       error: (error) => this.showError(error)
     });
+  }
+
+  viewPreviousOrder(previousOrder: PreviousOrder): void {
+    if (!this.isCustomer) return;
+    this.http.get<{ order: Order }>(`${this.api}/orders/${previousOrder._id}`, {
+      headers: this.headers()
+    }).subscribe({
+      next: ({ order }) => {
+        this.trackedOrder = order;
+        this.trackReference = order.reference;
+        this.view = 'track';
+        window.history.pushState(null, '', '/orders');
+        this.updateOrderingSeo('/orders');
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  handleAssistantSuggestion(suggestion: string, previousOrder?: PreviousOrder): void {
+    if (previousOrder && suggestion === 'View order') {
+      this.viewPreviousOrder(previousOrder);
+      return;
+    }
+    if (previousOrder && suggestion === 'Order again') {
+      this.orderAgain(previousOrder);
+      return;
+    }
+    this.askFoodAssistant(suggestion, true);
   }
 
   toggleNotificationPanel(): void {
@@ -5988,6 +6597,18 @@ export class AppComponent implements OnInit, OnDestroy {
         this.restaurantPaymentMethods = restaurant.paymentMethods?.length
           ? [...restaurant.paymentMethods]
           : ['CASH_TO_RESTAURANT'];
+        this.restaurantSchedulingDraft = {
+          enabled: restaurant.scheduling?.enabled === true,
+          maxAdvanceDays: restaurant.scheduling?.maxAdvanceDays ?? 30,
+          minLeadMinutes: restaurant.scheduling?.minLeadMinutes ?? 60,
+          availableDays: [...(restaurant.scheduling?.availableDays || [0, 1, 2, 3, 4, 5, 6])],
+          windows: (restaurant.scheduling?.windows || [{ start: '10:00', end: '22:00' }])
+            .map((window) => ({ ...window })),
+          maxCapacity: restaurant.scheduling?.maxCapacity ?? 20,
+          cutoffMinutes: restaurant.scheduling?.cutoffMinutes ?? 30,
+          blackouts: (restaurant.scheduling?.blackouts || []).map((blackout) => ({ ...blackout })),
+          acceptancePreference: restaurant.scheduling?.acceptancePreference || 'MANUAL'
+        };
         this.loadRestaurantOrders();
         if (this.restaurantOrderTab === 'completed') this.loadCompletedRestaurantOrders(this.completedRestaurantOrdersPage);
         this.http.get<{ items: MenuItem[] }>(`${this.api}/restaurant/menu`, { headers: this.headers() }).subscribe({
@@ -6069,6 +6690,25 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  restaurantScheduleAction(order: Order, action: 'accept' | 'reject'): void {
+    const endpoint = action === 'accept'
+      ? `${this.api}/restaurant/orders/${order._id}/schedule/accept`
+      : `${this.api}/restaurant/orders/${order._id}/schedule/reject`;
+    this.http.post<{ order: Order }>(endpoint, action === 'reject' ? { reason: 'Restaurant rejected the scheduled order.' } : {}, {
+      headers: this.headers()
+    }).subscribe({
+      next: ({ order: updatedOrder }) => {
+        this.restaurantOrders = this.restaurantOrders.map((entry) =>
+          entry._id === updatedOrder._id ? { ...entry, ...updatedOrder } : entry
+        );
+        this.notice = action === 'accept'
+          ? `${updatedOrder.reference} schedule confirmed.`
+          : `${updatedOrder.reference} schedule rejected.`;
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
   changeAvailability(availability: string): void {
     this.http.patch(`${this.api}/restaurant/availability`, { availability }, { headers: this.headers() }).subscribe({
       next: () => this.loadRestaurantPortal(),
@@ -6115,6 +6755,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.error = 'Enter a delivery radius between 500 and 100,000 meters.';
       return;
     }
+
     this.restaurantServiceRadiusSaving = true;
     this.http.patch<{ restaurant: Restaurant }>(`${this.api}/restaurant/me`, {
       serviceRadiusKm: this.restaurantServiceRadiusMeters / 1000
@@ -6127,6 +6768,52 @@ export class AppComponent implements OnInit, OnDestroy {
         this.restaurantServiceRadiusMeters = (restaurant.serviceRadiusKm ?? 5) * 1000;
         this.error = '';
         this.notice = 'Delivery radius updated.';
+      },
+      error: (error) => this.showError(error)
+    });
+  }
+
+  toggleSchedulingDay(day: number, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.restaurantSchedulingDraft.availableDays = checked
+      ? [...new Set([...this.restaurantSchedulingDraft.availableDays, day])]
+      : this.restaurantSchedulingDraft.availableDays.filter((value) => value !== day);
+  }
+
+  addSchedulingBlackout(): void {
+    this.restaurantSchedulingDraft.blackouts = [
+      ...this.restaurantSchedulingDraft.blackouts,
+      { startAt: '', endAt: '' }
+    ];
+  }
+
+  removeSchedulingBlackout(index: number): void {
+    this.restaurantSchedulingDraft.blackouts =
+      this.restaurantSchedulingDraft.blackouts.filter((_, itemIndex) => itemIndex !== index);
+  }
+
+  saveRestaurantScheduling(): void {
+    if (this.restaurantSchedulingSaving) return;
+    if (this.restaurantSchedulingDraft.enabled &&
+        (!this.restaurantSchedulingDraft.availableDays.length ||
+          !this.restaurantSchedulingDraft.windows.length)) {
+      this.error = 'Select at least one scheduling day and time window.';
+      return;
+    }
+    this.restaurantSchedulingSaving = true;
+    this.http.patch<{ scheduling: Restaurant['scheduling'] }>(
+      `${this.api}/restaurant/scheduling`,
+      this.restaurantSchedulingDraft,
+      { headers: this.headers() }
+    ).pipe(finalize(() => {
+      this.restaurantSchedulingSaving = false;
+      this.changeDetector.markForCheck();
+    })).subscribe({
+      next: ({ scheduling }) => {
+        if (this.selectedRestaurant && scheduling) {
+          this.selectedRestaurant = { ...this.selectedRestaurant, scheduling };
+        }
+        this.notice = 'Scheduled ordering settings updated.';
       },
       error: (error) => this.showError(error)
     });

@@ -50,6 +50,15 @@ test("extracts food, budget, area, time, delivery, and rating evidence", () => {
   assert.equal(entities.ratingPreference, 4.5);
 });
 
+test("routes affordable food concepts as food searches instead of generic budget searches", () => {
+  for (const query of ["I need a budget friendly biriyani", "cheep cost biriyani"]) {
+    const detection = detectSearchIntent(query);
+    assert.equal(detection.intent, "FOOD_SEARCH", query);
+    assert.equal(detection.baseIntent, "DISH_SEARCH", query);
+    assert.deepEqual(extractSearchEntities(query).foods, ["biryani"], query);
+  }
+});
+
 test("detects supported written languages and redacts sensitive query text", () => {
   assert.equal(detectLanguage("أريد كبسة"), "ar");
   assert.equal(detectLanguage("मुझे बिरयानी चाहिए"), "hi");

@@ -9,7 +9,7 @@ const FOOD_INTENT_SCHEMA = {
       type: "array",
       items: {
         type: "string",
-        enum: ["VEGETARIAN", "VEGAN", "NON_VEGETARIAN", "SPICY", "HEALTHY", "LOW_CALORIE", "LOW_CARB", "HIGH_PROTEIN", "GLUTEN_FREE"]
+        enum: ["VEGETARIAN", "VEGAN", "NON_VEGETARIAN", "SPICY", "HEALTHY", "LOW_CALORIE", "LOW_CARB", "HIGH_PROTEIN", "GLUTEN_FREE", "MILD", "SOUR", "HOT"]
       }
     },
     peopleCount: { type: ["integer", "null"] },

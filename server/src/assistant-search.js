@@ -31,13 +31,22 @@ function normalizeAssistantQuery(value) {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
+    .replace(/\bi['’]m\b/g, "i am")
+    .replace(/\bwhat['’]s\b/g, "what is")
+    .replace(/&/g, " and ")
+    .replace(/\bi m\b/g, "i am")
+    .replace(/\bwhat s\b/g, "what is")
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
   const corrections = [
+    [/\bbudget\s+friendly\b/g, "affordable"],
+    [/\blow\s+cost\b/g, "affordable"],
+    [/\bnot\s+expensive\b/g, "affordable"],
     [/\bcheepest\b/g, "cheapest"],
     [/\bcheeper\b/g, "cheaper"],
     [/\bcheep\b/g, "cheap"],
+    [/\bofr\b/g, "for"],
     [/\bresturant(s)?\b/g, "restaurant$1"],
     [/\brestraunt(s)?\b/g, "restaurant$1"],
     [/\brestuarant(s)?\b/g, "restaurant$1"],

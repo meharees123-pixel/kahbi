@@ -117,6 +117,8 @@ const {
   createConversationId,
   canAccessConversation,
   resolveConversationTurn,
+  requiresDeliveryLocation,
+  buildPendingLocationSearch,
   conversationTtlDays
 } = require("./assistant-conversation");
 const {
@@ -138,9 +140,30 @@ const {
   foodDiscoverySuggestions,
   buildSearchLimitations
 } = require("./food-search");
+const {
+  normalizeFoodPreferences,
+  serializeCustomerProfile,
+  isPreviousOrderQuery,
+  findPreviousOrder,
+  buildReorderPreview
+} = require("./customer-experience");
+const {
+  normalizeSchedulingSettings,
+  validateScheduleSlot,
+  validateScheduleDelivery,
+  validateScheduledMenu,
+  reserveScheduledCapacity,
+  scheduledCapacityAvailable,
+  releaseScheduledCapacity,
+  scheduleIdempotencyKey
+} = require("./scheduled-order");
 const { normalizeBannerPayload } = require("./banner-validation");
 const { publishOrderStatusEvent, subscribeToOrderStatus } = require("./order-status-events");
-const { createRestaurantOrderOutboxEntry, notificationService } = require("./notifications");
+const {
+  createRestaurantOrderOutboxEntry,
+  createScheduleOutboxEntry,
+  notificationService
+} = require("./notifications");
 const {
   createWhatsAppOrderOutboxEntries,
   createWhatsAppNotificationService
@@ -462,7 +485,8 @@ function buildAiConversationContext({
     selectedRestaurantId: turn.clearRestaurantSelection
       ? null
       : turn.restaurantContextId || previous.selectedRestaurantId || null,
-    selectedMenuItemId: previous.selectedMenuItemId || null
+    selectedMenuItemId: previous.selectedMenuItemId || null,
+    pendingLocationSearch: null
   };
 }
 
@@ -776,8 +800,12 @@ function normalizeCustomerAddressInput(raw = {}, existing = null) {
     throw invalidAddress("Enter a valid latitude and longitude, or leave both location fields empty.");
   }
   const hasGps = isValidCoordinate(latitude, -90, 90) && isValidCoordinate(longitude, -180, 180);
-  const hasBuildingOrStreet = !!String(data.buildingNumber || "").trim() || !!String(data.streetNumber || "").trim();
-  const hasZoneOrArea = !!String(data.zone || "").trim() || !!String(data.area || "").trim();
+  const hasBuildingOrStreet = !!String(data.buildingNumber || "").trim() ||
+    !!String(data.streetNumber || "").trim() ||
+    !!String(data.streetName || "").trim();
+  const hasZoneOrArea = !!String(data.zone || "").trim() ||
+    !!String(data.area || "").trim() ||
+    !!String(data.city || "").trim();
   if (!hasGps && (!hasBuildingOrStreet || !hasZoneOrArea)) {
     throw invalidAddress("Without GPS, provide a building or street and a zone or area.");
   }
@@ -788,8 +816,14 @@ function normalizeCustomerAddressInput(raw = {}, existing = null) {
     roomNumber: String(data.roomNumber || "").trim(),
     buildingNumber: String(data.buildingNumber || "").trim(),
     streetNumber: String(data.streetNumber || "").trim(),
+    streetName: String(data.streetName || "").trim(),
     zone: String(data.zone || "").trim(),
     area: String(data.area || "").trim(),
+    city: String(data.city || "").trim(),
+    country: String(data.country || "").trim(),
+    recipientName: String(data.recipientName || "").trim(),
+    landmark: String(data.landmark || "").trim(),
+    deliveryInstructions: String(data.deliveryInstructions || "").trim(),
     latitude: hasGps ? latitude : null,
     longitude: hasGps ? longitude : null,
     isPrimary: Boolean(data.isPrimary || existing?.isPrimary)
@@ -808,8 +842,14 @@ function serializeCustomerAddress(address) {
     roomNumber: raw.roomNumber || "",
     buildingNumber: raw.buildingNumber || "",
     streetNumber: raw.streetNumber || "",
+    streetName: raw.streetName || "",
     zone: raw.zone || "",
     area: raw.area || "",
+    city: raw.city || "",
+    country: raw.country || "",
+    recipientName: raw.recipientName || "",
+    landmark: raw.landmark || "",
+    deliveryInstructions: raw.deliveryInstructions || "",
     latitude: raw.latitude ?? null,
     longitude: raw.longitude ?? null,
     isPrimary: !!raw.isPrimary,
@@ -826,8 +866,14 @@ function customerAddressSearchText(address) {
     address.roomNumber,
     address.buildingNumber,
     address.streetNumber,
+    address.streetName,
     address.zone,
-    address.area
+    address.area,
+    address.city,
+    address.country,
+    address.recipientName,
+    address.landmark,
+    address.deliveryInstructions
   ].filter(Boolean).join(" ").toLowerCase();
 }
 
@@ -1894,6 +1940,75 @@ app.post("/api/auth/logout", auth(), asyncRoute(async (req, res) => {
   await writeAudit({ user: req.user, action: "LOGOUT", entity: "User", entityId: req.user._id });
   return res.json({ ok: true });
 }));
+
+async function currentCustomerProfile(userId) {
+  const user = await User.findById(userId).lean();
+  if (!user) return null;
+  const addresses = await customerAddressList(userId);
+  const orders = await Order.find({ customerId: userId })
+    .sort({ createdAt: -1 })
+    .limit(5)
+    .lean();
+  const recentOrders = (await ordersWithRestaurantDetails(orders)).map((order) => ({
+    _id: String(order._id),
+    reference: order.reference,
+    restaurantId: String(order.restaurantId),
+    restaurantName: order.restaurantName,
+    createdAt: order.createdAt,
+    status: order.status,
+    total: order.total,
+    currency: order.currency,
+    items: (order.items || []).map((item) => ({
+      menuItemId: String(item.menuItemId),
+      name: item.name,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      lineTotal: item.lineTotal
+    }))
+  }));
+  return serializeCustomerProfile(user, addresses, recentOrders);
+}
+
+app.get("/api/customer/profile", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const profile = await currentCustomerProfile(req.user._id);
+  if (!profile) return res.status(404).json({ error: "Your customer profile could not be found." });
+  res.set("Cache-Control", "no-store");
+  res.json({ profile });
+}));
+
+app.patch("/api/customer/profile", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const updates = {};
+  if (req.body?.name !== undefined) {
+    const name = String(req.body.name || "").trim();
+    if (name.length < 1 || name.length > 100) {
+      return res.status(400).json({ error: "Enter a customer name between 1 and 100 characters." });
+    }
+    updates.name = name;
+  }
+  if (req.body?.preferredLanguage !== undefined) {
+    const supportedLanguages = ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"];
+    if (!supportedLanguages.includes(req.body.preferredLanguage)) {
+      return res.status(400).json({ error: "Select a supported language." });
+    }
+    updates.preferredLanguage = req.body.preferredLanguage;
+  }
+  if (!Object.keys(updates).length) return res.status(400).json({ error: "Provide a profile field to update." });
+  const user = await User.findByIdAndUpdate(req.user._id, { $set: updates }, {
+    new: true,
+    runValidators: true
+  });
+  if (!user) return res.status(404).json({ error: "Your customer profile could not be found." });
+  await writeAudit({
+    user,
+    action: "CUSTOMER_PROFILE_UPDATED",
+    entity: "User",
+    entityId: user._id,
+    details: { fields: Object.keys(updates) }
+  });
+  const profile = await currentCustomerProfile(user._id);
+  res.json({ profile });
+}));
+
 app.patch("/api/customer/preferences/language", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
   const supportedLanguages = ["en", "ar", "hi", "ml", "ta", "ur", "fil", "ne"];
   if (!supportedLanguages.includes(req.body.language)) {
@@ -1909,6 +2024,27 @@ app.patch("/api/customer/preferences/language", auth(), roles("CUSTOMER"), async
     details: { fields: ["preferredLanguage"] }
   });
   res.json({ language: req.user.preferredLanguage });
+}));
+
+app.patch("/api/customer/preferences/food", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const preferences = normalizeFoodPreferences(req.body?.preferences ?? req.body?.foodPreferences);
+  if (preferences === null) {
+    return res.status(400).json({ error: "Select supported customer food preferences." });
+  }
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { $set: { foodPreferences: preferences } },
+    { new: true, runValidators: true }
+  );
+  if (!user) return res.status(404).json({ error: "Your customer profile could not be found." });
+  await writeAudit({
+    user,
+    action: "CUSTOMER_FOOD_PREFERENCES_UPDATED",
+    entity: "User",
+    entityId: user._id,
+    details: { preferences }
+  });
+  res.json({ preferences: user.foodPreferences });
 }));
 
 app.patch("/api/customer/preferences/notifications", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
@@ -1931,6 +2067,161 @@ app.patch("/api/customer/preferences/notifications", auth(), roles("CUSTOMER"), 
     details: { updates }
   });
   res.json({ notificationPreferences: user.notificationPreferences });
+}));
+
+app.get("/api/customer/favorites", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const user = await User.findById(req.user._id).lean();
+  if (!user) return res.status(404).json({ error: "Your customer profile could not be found." });
+  const restaurantIds = (user.favoriteRestaurantIds || []).map(String);
+  const menuItemIds = (user.favoriteMenuItemIds || []).map(String);
+  const [restaurants, menuItems] = await Promise.all([
+    restaurantIds.length
+      ? Restaurant.find({
+        _id: { $in: restaurantIds },
+        status: "APPROVED",
+        availability: "OPEN"
+      }).select("_id name cuisine category address imageData ratingAverage ratingCount").lean()
+      : [],
+    menuItemIds.length
+      ? MenuItem.find({
+        _id: { $in: menuItemIds },
+        active: true,
+        availability: "AVAILABLE",
+        $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+      }).select("_id restaurantId name category description price discountPrice currency imageUrl").lean()
+      : []
+  ]);
+  const openRestaurantIds = new Set(restaurants.map((restaurant) => String(restaurant._id)));
+  const menuRestaurants = menuItems.length
+    ? await Restaurant.find({
+      _id: { $in: menuItems.map((item) => item.restaurantId) },
+      status: "APPROVED",
+      availability: "OPEN"
+    }).select("_id name").lean()
+    : [];
+  const menuRestaurantById = new Map(menuRestaurants.map((restaurant) => [String(restaurant._id), restaurant]));
+  const availableMenuItems = menuItems
+    .filter((item) => isMenuItemWithinAvailability(item))
+    .filter((item) => menuRestaurantById.has(String(item.restaurantId)))
+    .map((item) => ({
+      _id: String(item._id),
+      restaurantId: String(item.restaurantId),
+      restaurantName: menuRestaurantById.get(String(item.restaurantId))?.name || "",
+      name: item.name,
+      category: item.category,
+      description: item.description,
+      price: item.discountPrice ?? item.price,
+      currency: item.currency || "QAR",
+      imageUrl: item.imageUrl || ""
+    }));
+  res.set("Cache-Control", "no-store");
+  res.json({
+    restaurants: restaurants.map((restaurant) => ({
+      _id: String(restaurant._id),
+      name: restaurant.name,
+      cuisine: restaurant.cuisine || [],
+      category: restaurant.category,
+      address: restaurant.address,
+      ratingAverage: restaurant.ratingAverage || 0,
+      ratingCount: restaurant.ratingCount || 0
+    })),
+    dishes: availableMenuItems,
+    favoriteRestaurantIds: restaurantIds,
+    favoriteMenuItemIds: menuItemIds,
+    unavailableRestaurantIds: restaurantIds.filter((id) => !openRestaurantIds.has(id)),
+    unavailableMenuItemIds: menuItemIds.filter((id) =>
+      !availableMenuItems.some((item) => item._id === id)
+    )
+  });
+}));
+
+app.post("/api/customer/favorites/restaurants/:id", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Restaurant not found." });
+  const restaurant = await Restaurant.findOne({
+    _id: req.params.id,
+    status: "APPROVED",
+    availability: "OPEN"
+  }).select("_id name").lean();
+  if (!restaurant) return res.status(409).json({ error: "This restaurant is not currently available." });
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { $addToSet: { favoriteRestaurantIds: restaurant._id } },
+    { new: true, runValidators: true }
+  );
+  await writeAudit({
+    user,
+    action: "CUSTOMER_FAVORITE_RESTAURANT_ADDED",
+    entity: "Restaurant",
+    entityId: restaurant._id,
+    details: { customerId: req.user._id }
+  });
+  res.status(201).json({ favoriteRestaurantId: String(restaurant._id) });
+}));
+
+app.delete("/api/customer/favorites/restaurants/:id", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Restaurant not found." });
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { $pull: { favoriteRestaurantIds: req.params.id } },
+    { new: true, runValidators: true }
+  );
+  await writeAudit({
+    user,
+    action: "CUSTOMER_FAVORITE_RESTAURANT_REMOVED",
+    entity: "Restaurant",
+    entityId: req.params.id,
+    details: { customerId: req.user._id }
+  });
+  res.json({ removedFavoriteRestaurantId: req.params.id });
+}));
+
+app.post("/api/customer/favorites/dishes/:id", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Menu item not found." });
+  const item = await MenuItem.findOne({
+    _id: req.params.id,
+    active: true,
+    availability: "AVAILABLE",
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  }).lean();
+  if (!item || !isMenuItemWithinAvailability(item)) {
+    return res.status(409).json({ error: "This dish is not currently available." });
+  }
+  const restaurant = await Restaurant.findOne({
+    _id: item.restaurantId,
+    status: "APPROVED",
+    availability: "OPEN"
+  }).select("_id").lean();
+  if (!restaurant) return res.status(409).json({ error: "This dish's restaurant is not currently available." });
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { $addToSet: { favoriteMenuItemIds: item._id } },
+    { new: true, runValidators: true }
+  );
+  await writeAudit({
+    user,
+    action: "CUSTOMER_FAVORITE_DISH_ADDED",
+    entity: "MenuItem",
+    entityId: item._id,
+    details: { customerId: req.user._id, restaurantId: item.restaurantId }
+  });
+  res.status(201).json({ favoriteMenuItemId: String(item._id) });
+}));
+
+app.delete("/api/customer/favorites/dishes/:id", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Menu item not found." });
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { $pull: { favoriteMenuItemIds: req.params.id } },
+    { new: true, runValidators: true }
+  );
+  await writeAudit({
+    user,
+    action: "CUSTOMER_FAVORITE_DISH_REMOVED",
+    entity: "MenuItem",
+    entityId: req.params.id,
+    details: { customerId: req.user._id }
+  });
+  res.json({ removedFavoriteMenuItemId: req.params.id });
 }));
 
 app.post("/api/public/marketplace-chat", marketplaceChatRateLimit, asyncRoute(async (req, res) => {
@@ -2485,6 +2776,102 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     });
   }
 
+  if (req.user?.role === "CUSTOMER" && isPreviousOrderQuery(normalizedQuery)) {
+    const recentOrders = await Order.find({ customerId: req.user._id })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+    const previousOrderMatch = findPreviousOrder(recentOrders, normalizedQuery);
+    const previousOrder = previousOrderMatch.order;
+    if (previousOrderMatch.ambiguous) {
+      return res.json({
+        conversationId,
+        reply: "I found more than one matching previous order. Which one would you like to view?",
+        searchId: "",
+        searchIntent: { type: "FOOD_SEARCH", confidence: 1, entity: "", source: "CUSTOMER_ORDER_HISTORY", matchType: "NONE" },
+        suggestedAlternatives: [],
+        restaurantMatchType: "NONE",
+        matchingItemCount: 0,
+        matchingRestaurantCount: 0,
+        intent: parseRuleBasedIntent(normalizedQuery),
+        recommendations: [],
+        popularChoices: [],
+        restaurants: [],
+        promotions: [],
+        relatedSearches: [],
+        limitations: [],
+        usage: assistantUsage
+      });
+    }
+    if (!previousOrder) {
+      return res.json({
+        conversationId,
+        reply: "I couldn't find a matching previous order in your account.",
+        searchId: "",
+        searchIntent: { type: "FOOD_SEARCH", confidence: 1, entity: "", source: "CUSTOMER_ORDER_HISTORY", matchType: "NONE" },
+        suggestedAlternatives: [],
+        restaurantMatchType: "NONE",
+        matchingItemCount: 0,
+        matchingRestaurantCount: 0,
+        intent: parseRuleBasedIntent(normalizedQuery),
+        recommendations: [],
+        popularChoices: [],
+        restaurants: [],
+        promotions: [],
+        relatedSearches: [],
+        limitations: [],
+        usage: assistantUsage
+      });
+    }
+    const serializedPreviousOrder = {
+      _id: String(previousOrder._id),
+      reference: previousOrder.reference,
+      restaurantId: String(previousOrder.restaurantId),
+      restaurantName: previousOrder.restaurantName,
+      createdAt: previousOrder.createdAt,
+      status: previousOrder.status,
+      total: previousOrder.total,
+      currency: previousOrder.currency,
+      items: (previousOrder.items || []).map((item) => ({
+        menuItemId: String(item.menuItemId),
+        name: item.name,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        lineTotal: item.lineTotal
+      }))
+    };
+    const itemSummary = serializedPreviousOrder.items
+      .slice(0, 4)
+      .map((item) => `${item.quantity} × ${item.name}`)
+      .join(", ");
+    return res.json({
+      conversationId,
+      reply: `I found your previous order ${serializedPreviousOrder.reference} from ${serializedPreviousOrder.restaurantName}: ${itemSummary}.`,
+      searchId: "",
+      searchIntent: { type: "FOOD_SEARCH", confidence: 1, entity: "", source: "CUSTOMER_ORDER_HISTORY", matchType: "CATALOG" },
+      suggestedAlternatives: ["View order", "Order again"],
+      restaurantMatchType: "CATALOG",
+      matchingItemCount: serializedPreviousOrder.items.length,
+      matchingRestaurantCount: 1,
+      intent: parseRuleBasedIntent(normalizedQuery),
+      previousOrder: serializedPreviousOrder,
+      recommendations: [],
+      popularChoices: [],
+      restaurants: [],
+      promotions: [],
+      relatedSearches: [],
+      limitations: [],
+      summary: {
+        understood: "previous customer order",
+        matchingItemCount: serializedPreviousOrder.items.length,
+        matchingRestaurantCount: 1,
+        topMatches: [serializedPreviousOrder.restaurantName],
+        reasons: ["Authenticated customer order history"]
+      },
+      usage: assistantUsage
+    });
+  }
+
   if (["MENU_ITEM_COMPARISON", "RESTAURANT_CHEAPEST_COMPARISON"].includes(conversationTurn.action)) {
     const comparisonResults = await loadPreviousPriceResults({
       context: previousContext,
@@ -2581,6 +2968,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     return res.json({
       conversationId,
       reply,
+      deliveryAvailabilityChecked: latitude !== null,
       searchId: "",
       searchIntent: {
         type: "MENU_ITEM_SEARCH",
@@ -2708,6 +3096,59 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   const mealTime = MEAL_TYPES.includes(intent.mealTime) ? intent.mealTime : null;
   const locationQuery = intent.locationQuery;
   const restaurantNameSearch = ["RESTAURANT_SEARCH", "FUZZY_SEARCH"].includes(searchIntent.type);
+  if (latitude === null && requiresDeliveryLocation(query, intent, searchIntent)) {
+    const pendingLocationSearch = buildPendingLocationSearch(intent, searchIntent);
+    const pendingContext = {
+      ...previousContext,
+      pendingLocationSearch
+    };
+    if (useConversationMemory) {
+      await persistAiConversation({
+        conversationId,
+        customerId,
+        context: pendingContext,
+        latestNormalizedQuery: normalizedQuery,
+        openAiResponseId: latestOpenAiResponseId
+      });
+    }
+    return res.json({
+      conversationId,
+      reply: "Sure! Where would you like it delivered?",
+      locationRequired: true,
+      deliveryAvailabilityChecked: false,
+      pendingSearch: pendingLocationSearch,
+      searchId: "",
+      searchIntent: { ...searchIntent, matchType: "NONE" },
+      suggestedAlternatives: [],
+      restaurantMatchType: "NONE",
+      matchingItemCount: 0,
+      matchingRestaurantCount: 0,
+      summary: {
+        understood: searchIntent.entity || searchIntent.type.replaceAll("_", " ").toLowerCase(),
+        matchingItemCount: 0,
+        matchingRestaurantCount: 0,
+        topMatches: [],
+        reasons: []
+      },
+      intent: {
+        keywords,
+        cuisines,
+        minPrice,
+        maxPrice,
+        dietaryTerms,
+        mealTime,
+        locationQuery: locationQuery || null,
+        peopleCount
+      },
+      recommendations: [],
+      popularChoices: [],
+      restaurants: [],
+      promotions: [],
+      relatedSearches: [],
+      limitations: ["Select a delivery location to verify restaurant delivery coverage."],
+      usage: assistantUsage
+    });
+  }
   let openNowRequested = /\b(?:open now|currently open|open restaurants)\b/.test(normalizeFoodText(query));
   const restaurantSearchTerm = assistantIntent?.restaurant ||
     (restaurantNameSearch ? extractRestaurantSearchTerm(query) : "");
@@ -2961,6 +3402,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
     res.json({
       conversationId,
       reply: matchMessage,
+      deliveryAvailabilityChecked: latitude !== null,
       searchIntent: { ...searchIntent, matchType: restaurantMatchType },
       suggestedAlternatives: matchingRestaurantCount
         ? ["Show more restaurants", "Compare these restaurants", "Show restaurants with offers"]
@@ -3348,6 +3790,7 @@ app.post("/api/ai/food-assistant", aiAssistantRateLimit, auth(false), asyncRoute
   res.json({
     conversationId,
     reply,
+    deliveryAvailabilityChecked: latitude !== null,
     searchIntent: { ...searchIntent, matchType: "CATALOG" },
     suggestedAlternatives: recommendations.length
       ? foodDiscoverySuggestions(intent, recommendations)
@@ -4155,6 +4598,64 @@ app.get("/api/orders/mine", auth(), roles("CUSTOMER"), asyncRoute(async (req, re
   res.json({ orders: responses });
 }));
 
+app.post("/api/orders/:id/reorder/prepare", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Order not found." });
+  const order = await Order.findOne({ _id: req.params.id, customerId: req.user._id }).lean();
+  if (!order) return res.status(404).json({ error: "Order not found." });
+  const restaurant = await Restaurant.findOne({
+    _id: order.restaurantId,
+    status: "APPROVED"
+  }).lean();
+  if (!restaurant) return res.status(404).json({ error: "This restaurant is no longer available." });
+
+  const hasLatitude = req.body?.latitude !== undefined && req.body.latitude !== null && req.body.latitude !== "";
+  const hasLongitude = req.body?.longitude !== undefined && req.body.longitude !== null && req.body.longitude !== "";
+  if ((hasLatitude !== hasLongitude) ||
+      (hasLatitude && (!isValidCoordinate(Number(req.body.latitude), -90, 90) ||
+        !isValidCoordinate(Number(req.body.longitude), -180, 180)))) {
+    return res.status(400).json({ error: "Provide both valid latitude and longitude coordinates, or neither." });
+  }
+  const deliveryLatitude = hasLatitude ? Number(req.body.latitude) : order.latitude;
+  const deliveryLongitude = hasLongitude ? Number(req.body.longitude) : order.longitude;
+
+  const menuItemIds = (order.items || []).map((item) => item.menuItemId);
+  const [menuItems, currentPromotion] = await Promise.all([
+    menuItemIds.length
+      ? MenuItem.find({
+        _id: { $in: menuItemIds },
+        restaurantId: restaurant._id,
+        active: true,
+        $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+      }).lean()
+      : [],
+    order.promotionCode
+      ? Promotion.findOne({
+        restaurantId: restaurant._id,
+        code: order.promotionCode,
+        active: true,
+        startsAt: { $lte: new Date() },
+        $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }]
+      }).lean()
+      : null
+  ]);
+  const preview = buildReorderPreview(order, restaurant, menuItems, {
+    deliveryLatitude,
+    deliveryLongitude,
+    currentPromotion
+  });
+  res.set("Cache-Control", "no-store");
+  if (restaurant.availability !== "OPEN") {
+    return res.status(409).json({ error: "This restaurant is currently closed.", preview });
+  }
+  if (!preview.items.length) {
+    return res.status(409).json({ error: "None of the dishes from this order are currently available.", preview });
+  }
+  if (!preview.deliveryEligible) {
+    return res.status(409).json({ error: "The selected delivery location is outside this restaurant's current service area.", preview });
+  }
+  return res.json({ preview });
+}));
+
 app.get("/api/orders/:id", auth(), roles("CUSTOMER", ...restaurantRoles), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: "Order not found." });
   const filter = req.user.role === "CUSTOMER"
@@ -4363,6 +4864,144 @@ app.delete(["/api/customer/addresses/:id", "/api/customers/me/addresses/:id", "/
   await handlers.remove(req, res);
 }));
 
+function scheduledOrderHttpError(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  error.expose = true;
+  return error;
+}
+
+async function appendScheduleNotification(order, recipientRole, schedulingStatus) {
+  const entry = createScheduleOutboxEntry(order, recipientRole, schedulingStatus);
+  if (!entry) return;
+  await Order.updateOne(
+    { _id: order._id },
+    { $push: { notificationOutbox: entry } }
+  );
+  await notificationService.attemptOrderNotifications(order._id);
+}
+
+async function buildScheduledOrderCalculation({
+  restaurantId,
+  items,
+  scheduledAt,
+  promotionCode = "",
+  latitude,
+  longitude,
+  skipCapacityCheck = false,
+  now = new Date()
+}) {
+  if (!mongoose.isValidObjectId(restaurantId)) {
+    throw scheduledOrderHttpError("Choose a valid restaurant.");
+  }
+  if (!Array.isArray(items) || items.length < 1 || items.length > 50) {
+    throw scheduledOrderHttpError("Add between 1 and 50 items to your scheduled order.");
+  }
+  const restaurant = await Restaurant.findById(restaurantId).lean();
+  if (!restaurant || restaurant.status !== "APPROVED") {
+    throw scheduledOrderHttpError("This restaurant is not available for scheduling.", 404);
+  }
+  const slot = validateScheduleSlot(restaurant, scheduledAt, now);
+  if (!slot.valid) throw scheduledOrderHttpError(slot.reason, 409);
+
+  const delivery = validateScheduleDelivery(restaurant, latitude, longitude);
+  if (!delivery.valid) throw scheduledOrderHttpError(delivery.reason, 400);
+
+  const quantities = new Map();
+  for (const item of items) {
+    const id = String(item.menuItemId || "");
+    const quantity = Number(item.quantity);
+    if (!mongoose.isValidObjectId(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      throw scheduledOrderHttpError("Each item must have a valid menu item and quantity from 1 to 20.");
+    }
+    const totalQuantity = (quantities.get(id) || 0) + quantity;
+    if (totalQuantity > 20) throw scheduledOrderHttpError("The maximum quantity for one menu item is 20.");
+    quantities.set(id, totalQuantity);
+  }
+  const menuItems = await MenuItem.find({
+    _id: { $in: [...quantities.keys()] },
+    restaurantId,
+    active: true,
+    $or: [{ approvalStatus: "APPROVED" }, { approvalStatus: { $exists: false } }]
+  }).lean();
+  const menuValidation = validateScheduledMenu(menuItems, quantities, slot.scheduledAt);
+  if (!menuValidation.valid) throw scheduledOrderHttpError(menuValidation.reason, 409);
+
+  const capacityUnits = [...quantities.values()].reduce((sum, quantity) => sum + quantity, 0);
+  const capacityAvailable = skipCapacityCheck || await scheduledCapacityAvailable({
+    restaurantId,
+    scheduledAt: slot.scheduledAt,
+    units: capacityUnits,
+    capacity: slot.settings.maxCapacity
+  });
+  if (!capacityAvailable) {
+    throw scheduledOrderHttpError("This scheduling window is at capacity. Choose another time.", 409);
+  }
+
+  const orderItems = menuItems.map((item) => {
+    const quantity = quantities.get(String(item._id));
+    const unitPrice = effectiveMenuPrice(item);
+    return {
+      menuItemId: item._id,
+      name: item.name,
+      unitPrice,
+      quantity,
+      lineTotal: roundMoney(unitPrice * quantity),
+      instructions: String((items.find((entry) => String(entry.menuItemId) === String(item._id)) || {}).instructions || "").slice(0, 250)
+    };
+  });
+  const subtotal = roundMoney(orderItems.reduce((sum, item) => sum + item.lineTotal, 0));
+  if (subtotal < restaurant.minOrder) {
+    throw scheduledOrderHttpError(`The minimum order for this restaurant is ${currency} ${restaurant.minOrder.toFixed(2)}.`);
+  }
+  if (subtotal > restaurant.maxOrder) {
+    throw scheduledOrderHttpError("This order is above the restaurant's maximum order value.");
+  }
+
+  let promotion = null;
+  let discount = 0;
+  const normalizedPromotionCode = String(promotionCode || "").trim().toUpperCase();
+  if (normalizedPromotionCode) {
+    promotion = await Promotion.findOne({
+      code: normalizedPromotionCode,
+      active: true,
+      startsAt: { $lte: slot.scheduledAt },
+      $or: [{ endsAt: null }, { endsAt: { $gte: slot.scheduledAt } }],
+      $and: [{ $or: [{ restaurantId: null }, { restaurantId }] }]
+    }).lean();
+    if (!promotion) throw scheduledOrderHttpError("That promotion is not valid for the scheduled time.", 400);
+    const calculation = calculatePromotionDiscount(promotion, {
+      subtotal,
+      subtotalBeforeDiscount: subtotal,
+      menuItems,
+      quantities,
+      restaurantMinOrder: restaurant.minOrder,
+      now: slot.scheduledAt
+    });
+    if (!calculation.valid) {
+      throw scheduledOrderHttpError(calculation.reason || "That promotion is not valid for the scheduled time.", 400);
+    }
+    discount = calculation.discount;
+  }
+  const adminFee = Math.max(0, Number(process.env.CUSTOMER_ADMIN_FEE || 0));
+  const total = roundMoney(Math.max(0, subtotal - discount) + adminFee);
+  return {
+    restaurant,
+    slot,
+    menuItems,
+    quantities,
+    orderItems,
+    subtotal,
+    discount,
+    promotion,
+    total,
+    capacityUnits,
+    adminFee,
+    delivery,
+    promotionCode: normalizedPromotionCode
+  };
+}
+
 app.post("/api/orders/quote", orderQuoteRateLimit, auth(false), asyncRoute(async (req, res) => {
   if (req.user && req.user.role !== "CUSTOMER") return res.status(403).json({ error: "Only customers can request an order total." });
   const { restaurantId, items, latitude, longitude } = req.body;
@@ -4446,6 +5085,215 @@ app.post("/api/orders/quote", orderQuoteRateLimit, auth(false), asyncRoute(async
   });
 }));
 
+app.post("/api/orders/schedule/quote", orderQuoteRateLimit, auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const calculation = await buildScheduledOrderCalculation({
+    restaurantId: req.body.restaurantId,
+    items: req.body.items,
+    scheduledAt: req.body.scheduledAt,
+    promotionCode: req.body.promotionCode,
+    latitude: req.body.latitude,
+    longitude: req.body.longitude
+  });
+  res.set("Cache-Control", "no-store");
+  res.json({
+    quote: {
+      subtotal: calculation.subtotal,
+      discount: calculation.discount,
+      deliveryFee: 0,
+      serviceFee: calculation.adminFee,
+      total: calculation.total,
+      currency,
+      promotionCode: calculation.promotionCode,
+      scheduledAt: calculation.slot.scheduledAt.toISOString(),
+      scheduledPreparationAt: new Date(
+        calculation.slot.scheduledAt.getTime() -
+        calculation.restaurant.preparationMinutes * 60 * 1000
+      ).toISOString(),
+      restaurantConfirmationRequired: true,
+      pricingPolicy: "The customer-confirmed quote is stored as an immutable snapshot. The restaurant must accept it without changing the price."
+    }
+  });
+}));
+
+app.post("/api/orders/schedule", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const idempotencyKey = String(req.get("Idempotency-Key") || req.body.idempotencyKey || "").trim();
+  if (!idempotencyKey || idempotencyKey.length > 100) {
+    return res.status(400).json({ error: "A valid scheduled-order request key is required." });
+  }
+  const previous = await Order.findOne({ idempotencyKey }).lean();
+  if (previous) {
+    if (String(previous.customerId) !== String(req.user._id)) {
+      return res.status(409).json({ error: "This scheduled-order request key has already been used." });
+    }
+    return res.status(200).json({ order: await orderWithRestaurantDetails(previous), duplicate: true });
+  }
+
+  const orderAddress = typeof req.body.address === "string" ? req.body.address.trim() : "";
+  if (orderAddress.length < 5) {
+    return res.status(400).json({ error: "Enter a delivery address with at least 5 characters." });
+  }
+  const calculation = await buildScheduledOrderCalculation({
+    restaurantId: req.body.restaurantId,
+    items: req.body.items,
+    scheduledAt: req.body.scheduledAt,
+    promotionCode: req.body.promotionCode,
+    latitude: req.body.latitude,
+    longitude: req.body.longitude
+  });
+  const registration = await RestaurantRegistration.findOne({
+    restaurantId: calculation.restaurant._id,
+    status: "APPROVED",
+    activatedAt: { $ne: null }
+  }).select("details.paymentMethods").sort({ updatedAt: -1 }).lean();
+  const availablePaymentMethods = Array.isArray(registration?.details?.paymentMethods) && registration.details.paymentMethods.length
+    ? registration.details.paymentMethods.filter((method) => PAYMENT_METHODS.includes(method))
+    : Array.isArray(calculation.restaurant.paymentMethods) && calculation.restaurant.paymentMethods.length
+      ? calculation.restaurant.paymentMethods.filter((method) => PAYMENT_METHODS.includes(method))
+      : ["CASH_TO_RESTAURANT"];
+  const paymentMethod = req.body.paymentMethod === undefined ? "CASH_TO_RESTAURANT" : req.body.paymentMethod;
+  if (!PAYMENT_METHODS.includes(paymentMethod) || !availablePaymentMethods.includes(paymentMethod)) {
+    return res.status(400).json({ error: "Choose a payment method offered by this restaurant." });
+  }
+
+  const customerTerms = await currentCustomerTerms();
+  let customerTermsAcceptedAt;
+  try {
+    customerTermsAcceptedAt = validateOrderTermsAcknowledgement(req.user, req.body, customerTerms);
+  } catch (error) {
+    return res.status(error.status || 409).json({
+      error: error.message,
+      termsVersion: error.termsVersion || customerTerms.version
+    });
+  }
+
+  let capacityReservation;
+  try {
+    capacityReservation = await reserveScheduledCapacity({
+      restaurantId: calculation.restaurant._id,
+      scheduledAt: calculation.slot.scheduledAt,
+      units: calculation.capacityUnits,
+      capacity: calculation.slot.settings.maxCapacity
+    });
+  } catch (error) {
+    return res.status(409).json({ error: "This scheduling window is at capacity. Choose another time." });
+  }
+
+  const today = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+  const reference = `KAB-${today}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+  const orderId = new mongoose.Types.ObjectId();
+  const whatsappOutboxEntries = createWhatsAppOrderOutboxEntries(
+    orderId,
+    req.user._id,
+    calculation.restaurant._id
+  );
+  const autoConfirmed = calculation.slot.settings.acceptancePreference === "AUTO";
+  const scheduledPreparationAt = new Date(
+    calculation.slot.scheduledAt.getTime() -
+    calculation.restaurant.preparationMinutes * 60 * 1000
+  );
+  const scheduleRestaurantEntry = createScheduleOutboxEntry({
+    _id: orderId,
+    customerId: req.user._id,
+    restaurantId: calculation.restaurant._id
+  }, "RESTAURANT", autoConfirmed ? "CONFIRMED" : "REQUESTED");
+  const scheduleCustomerEntry = autoConfirmed
+    ? createScheduleOutboxEntry({
+      _id: orderId,
+      customerId: req.user._id,
+      restaurantId: calculation.restaurant._id
+    }, "CUSTOMER", "CONFIRMED")
+    : null;
+  const orderData = {
+    _id: orderId,
+    reference,
+    idempotencyKey,
+    customerId: req.user._id,
+    guest: { name: req.user.name, phone: String(req.user.phone).replace(/[^\d+]/g, "") },
+    restaurantId: calculation.restaurant._id,
+    restaurantName: calculation.restaurant.name,
+    items: calculation.orderItems,
+    address: orderAddress,
+    latitude: calculation.delivery.latitude,
+    longitude: calculation.delivery.longitude,
+    subtotal: calculation.subtotal,
+    discount: calculation.discount,
+    deliveryFee: 0,
+    adminFee: calculation.adminFee,
+    tax: 0,
+    total: calculation.total,
+    currency,
+    promotionCode: calculation.promotionCode,
+    promotionId: calculation.promotion?._id || null,
+    promotionSnapshot: calculation.promotion ? {
+      code: calculation.promotion.code,
+      title: calculation.promotion.title,
+      promotionType: calculation.promotion.promotionType,
+      discountType: calculation.promotion.discountType,
+      discountValue: calculation.promotion.discountValue
+    } : null,
+    paymentMethod,
+    estimatedPreparationMinutes: calculation.restaurant.preparationMinutes,
+    customerTermsVersion: customerTerms.version,
+    customerTermsAcceptedAt,
+    isScheduled: true,
+    scheduledDeliveryAt: calculation.slot.scheduledAt,
+    scheduledPreparationAt,
+    schedulingStatus: autoConfirmed ? "CONFIRMED" : "REQUESTED",
+    scheduleConfirmedAt: autoConfirmed ? new Date() : null,
+    scheduleVersion: 1,
+    lastScheduleValidationAt: new Date(),
+    scheduleCapacityKey: capacityReservation.capacityKey,
+    scheduleCapacityUnits: calculation.capacityUnits,
+    scheduleWorkerNextAttemptAt: autoConfirmed
+      ? new Date(scheduledPreparationAt.getTime() - 15 * 60 * 1000)
+      : null,
+    notificationOutbox: [
+      createRestaurantOrderOutboxEntry(`${idempotencyKey}:NEW_SCHEDULED_ORDER`, calculation.restaurant._id),
+      scheduleRestaurantEntry,
+      scheduleCustomerEntry,
+      ...whatsappOutboxEntries
+    ].filter(Boolean),
+    statusHistory: [{ previousStatus: "", status: "RESTAURANT_PENDING", changedBy: "SYSTEM", role: "SYSTEM" }]
+  };
+  let order;
+  try {
+    order = await Order.create(orderData);
+    if (calculation.promotion) {
+      await Promotion.updateOne({ _id: calculation.promotion._id }, { $inc: { usageCount: 1 } });
+    }
+  } catch (error) {
+    await releaseScheduledCapacity({
+      capacityKey: capacityReservation.capacityKey,
+      units: calculation.capacityUnits
+    });
+    if (error?.code === 11000) {
+      const duplicate = await Order.findOne({ idempotencyKey }).lean();
+      if (duplicate && String(duplicate.customerId) === String(req.user._id)) {
+        return res.status(200).json({ order: await orderWithRestaurantDetails(duplicate), duplicate: true });
+      }
+    }
+    throw error;
+  }
+  if (autoConfirmed) {
+    order = await changeOrderStatus(order, "ACCEPTED", null, "Scheduled order automatically confirmed.");
+  }
+  await notificationService.attemptOrderNotifications(order._id);
+  await writeAudit({
+    user: req.user,
+    action: "SCHEDULED_ORDER_CREATED",
+    entity: "Order",
+    entityId: order._id,
+    details: {
+      reference,
+      restaurantId: calculation.restaurant._id,
+      scheduledDeliveryAt: calculation.slot.scheduledAt,
+      total: calculation.total,
+      autoConfirmed
+    }
+  });
+  res.status(201).json({ order: await orderWithRestaurantDetails(order), scheduled: true });
+}));
+
 app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
   const { restaurantId, items, address, latitude, longitude, promotionCode } = req.body;
   if (req.user && req.user.role !== "CUSTOMER") return res.status(403).json({ error: "Only customer accounts can place orders." });
@@ -4464,12 +5312,18 @@ app.post("/api/orders", auth(false), asyncRoute(async (req, res) => {
       orderLongitude = Number(savedAddress.longitude);
     }
     const addressParts = [
+      savedAddress.recipientName,
       savedAddress.buildingNumber,
       savedAddress.streetNumber,
+      savedAddress.streetName,
       savedAddress.roomNumber ? `Room ${savedAddress.roomNumber}` : "",
       savedAddress.floorNumber ? `Floor ${savedAddress.floorNumber}` : "",
       savedAddress.zone,
       savedAddress.area,
+      savedAddress.city,
+      savedAddress.country,
+      savedAddress.landmark ? `Landmark: ${savedAddress.landmark}` : "",
+      savedAddress.deliveryInstructions ? `Instructions: ${savedAddress.deliveryInstructions}` : "",
       savedAddress.customLabel && savedAddress.labelType === "OTHER" ? savedAddress.customLabel : ""
     ].filter(Boolean);
     orderAddress = addressParts.join(", ") || orderAddress;
@@ -4698,6 +5552,108 @@ app.post("/api/orders/:id/cancel", auth(), roles("CUSTOMER"), asyncRoute(async (
   res.json({ order: await orderWithRestaurantDetails(updated) });
 }));
 
+app.post("/api/orders/:id/schedule/cancel", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const order = await Order.findOne({
+    _id: req.params.id,
+    customerId: req.user._id,
+    isScheduled: true
+  });
+  if (!order) return res.status(404).json({ error: "Scheduled order not found." });
+  if (!["REQUESTED", "CONFIRMED"].includes(order.schedulingStatus) ||
+      !["RESTAURANT_PENDING", "ACCEPTED"].includes(order.status)) {
+    return res.status(409).json({ error: "This scheduled order can no longer be cancelled." });
+  }
+  const restaurant = await Restaurant.findById(order.restaurantId).lean();
+  const cutoffMinutes = normalizeSchedulingSettings(restaurant?.scheduling).cutoffMinutes;
+  if (!order.scheduledDeliveryAt ||
+      Date.now() >= order.scheduledDeliveryAt.getTime() - cutoffMinutes * 60 * 1000) {
+    return res.status(409).json({ error: "The scheduling cancellation cutoff has passed." });
+  }
+  const reason = String(req.body.reason || "Customer cancelled the scheduled order.").slice(0, 500);
+  let updated = await changeOrderStatus(order, "CANCELLED", req.user, reason);
+  updated.schedulingStatus = "CANCELLED";
+  updated.scheduleCancelledAt = new Date();
+  updated.scheduleCancellationReason = reason;
+  updated.scheduleVersion += 1;
+  await updated.save();
+  await appendScheduleNotification(updated, "CUSTOMER", "CANCELLED");
+  await releaseScheduledCapacity({
+    capacityKey: updated.scheduleCapacityKey,
+    units: updated.scheduleCapacityUnits
+  });
+  await writeAudit({
+    user: req.user,
+    action: "SCHEDULED_ORDER_CANCELLED",
+    entity: "Order",
+    entityId: updated._id,
+    details: { reason }
+  });
+  res.json({ order: await orderWithRestaurantDetails(updated) });
+}));
+
+app.patch("/api/orders/:id/schedule", auth(), roles("CUSTOMER"), asyncRoute(async (req, res) => {
+  const order = await Order.findOne({
+    _id: req.params.id,
+    customerId: req.user._id,
+    isScheduled: true,
+    schedulingStatus: "REQUESTED"
+  });
+  if (!order) return res.status(404).json({ error: "Scheduled order not found." });
+  const calculation = await buildScheduledOrderCalculation({
+    restaurantId: order.restaurantId,
+    items: order.items,
+    scheduledAt: req.body.scheduledAt,
+    promotionCode: order.promotionCode,
+    latitude: order.latitude,
+    longitude: order.longitude
+  });
+  if (calculation.total !== order.total) {
+    return res.status(409).json({
+      error: "The current price no longer matches the confirmed quote. Confirm the updated price before changing the schedule.",
+      currentTotal: calculation.total,
+      confirmedTotal: order.total
+    });
+  }
+  const oldCapacityKey = order.scheduleCapacityKey;
+  const oldCapacityUnits = order.scheduleCapacityUnits;
+  await releaseScheduledCapacity({ capacityKey: oldCapacityKey, units: oldCapacityUnits });
+  let capacityReservation;
+  try {
+    capacityReservation = await reserveScheduledCapacity({
+      restaurantId: order.restaurantId,
+      scheduledAt: calculation.slot.scheduledAt,
+      units: calculation.capacityUnits,
+      capacity: calculation.slot.settings.maxCapacity
+    });
+  } catch (error) {
+    await reserveScheduledCapacity({
+      restaurantId: order.restaurantId,
+      scheduledAt: order.scheduledDeliveryAt,
+      units: oldCapacityUnits,
+      capacity: calculation.slot.settings.maxCapacity
+    });
+    return res.status(409).json({ error: "The new scheduling window is at capacity." });
+  }
+  order.scheduledDeliveryAt = calculation.slot.scheduledAt;
+  order.scheduledPreparationAt = new Date(
+    calculation.slot.scheduledAt.getTime() -
+    calculation.restaurant.preparationMinutes * 60 * 1000
+  );
+  order.scheduleCapacityKey = capacityReservation.capacityKey;
+  order.scheduleCapacityUnits = calculation.capacityUnits;
+  order.scheduleVersion += 1;
+  order.lastScheduleValidationAt = new Date();
+  await order.save();
+  await writeAudit({
+    user: req.user,
+    action: "SCHEDULED_ORDER_CHANGED",
+    entity: "Order",
+    entityId: order._id,
+    details: { scheduledDeliveryAt: order.scheduledDeliveryAt, scheduleVersion: order.scheduleVersion }
+  });
+  res.json({ order: await orderWithRestaurantDetails(order) });
+}));
+
 app.post("/api/orders/guest/cancel", asyncRoute(async (req, res) => {
   const reference = String(req.body.reference || "").trim().toUpperCase();
   const submittedPhone = String(req.body.phone || "").trim();
@@ -4864,6 +5820,24 @@ app.patch("/api/restaurant/me", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MA
   res.json({ restaurant });
 }));
 
+app.patch("/api/restaurant/scheduling", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER"), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  const settings = normalizeSchedulingSettings(req.body);
+  if (settings.enabled && (!settings.availableDays.length || !settings.windows.length)) {
+    return res.status(400).json({ error: "Enable scheduling only with at least one available day and time window." });
+  }
+  restaurant.scheduling = settings;
+  await restaurant.save();
+  await writeAudit({
+    user: req.user,
+    action: "RESTAURANT_SCHEDULING_UPDATED",
+    entity: "Restaurant",
+    entityId: restaurant._id,
+    details: { scheduling: settings }
+  });
+  res.json({ scheduling: settings });
+}));
+
 app.patch("/api/restaurant/preferences/notifications", auth(), roles("RESTAURANT_OWNER", "RESTAURANT_MANAGER"), asyncRoute(async (req, res) => {
   const updates = {};
   for (const key of ["whatsappNewOrders", "whatsappCancellations", "whatsappOperationalAlerts"]) {
@@ -4952,6 +5926,94 @@ app.patch("/api/restaurant/orders/:id/status", auth(), roles(...restaurantRoles)
   if (!canTransition(order.status, nextStatus)) return res.status(409).json({ error: `This order cannot move from ${order.status} to ${nextStatus}.` });
   const updated = await changeOrderStatus(order, nextStatus, req.user, String(req.body.reason || "").slice(0, 250));
   res.json({ order: updated });
+}));
+
+app.post("/api/restaurant/orders/:id/schedule/accept", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  const order = await Order.findOne({
+    _id: req.params.id,
+    restaurantId: restaurant._id,
+    isScheduled: true,
+    schedulingStatus: "REQUESTED"
+  });
+  if (!order) return res.status(404).json({ error: "Scheduled order not found." });
+  const calculation = await buildScheduledOrderCalculation({
+    restaurantId: restaurant._id,
+    items: order.items,
+    scheduledAt: order.scheduledDeliveryAt,
+    promotionCode: order.promotionCode,
+    latitude: order.latitude,
+    longitude: order.longitude,
+    skipCapacityCheck: true
+  });
+  if (calculation.total !== order.total) {
+    order.schedulingStatus = "AT_RISK";
+    order.lastScheduleValidationAt = new Date();
+    order.scheduleVersion += 1;
+    await order.save();
+    await writeAudit({
+      user: req.user,
+      action: "SCHEDULED_ORDER_PRICE_MISMATCH",
+      entity: "Order",
+      entityId: order._id,
+      details: { confirmedTotal: order.total, currentTotal: calculation.total }
+    });
+    return res.status(409).json({
+      error: "The current price no longer matches the customer-confirmed quote. The schedule requires attention.",
+      confirmedTotal: order.total,
+      currentTotal: calculation.total
+    });
+  }
+  let updated = await changeOrderStatus(order, "ACCEPTED", req.user, "Scheduled order accepted.");
+  updated.schedulingStatus = "CONFIRMED";
+  updated.scheduleConfirmedAt = new Date();
+  updated.scheduleConfirmedBy = req.user._id;
+  updated.scheduleVersion += 1;
+  updated.lastScheduleValidationAt = new Date();
+  updated.scheduleWorkerNextAttemptAt = new Date(
+    updated.scheduledPreparationAt.getTime() - 15 * 60 * 1000
+  );
+  await updated.save();
+  await appendScheduleNotification(updated, "CUSTOMER", "CONFIRMED");
+  await writeAudit({
+    user: req.user,
+    action: "SCHEDULED_ORDER_ACCEPTED",
+    entity: "Order",
+    entityId: updated._id,
+    details: { scheduledDeliveryAt: updated.scheduledDeliveryAt }
+  });
+  res.json({ order: await orderWithRestaurantDetails(updated) });
+}));
+
+app.post("/api/restaurant/orders/:id/schedule/reject", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
+  const restaurant = await restaurantForUser(req.user);
+  const order = await Order.findOne({
+    _id: req.params.id,
+    restaurantId: restaurant._id,
+    isScheduled: true,
+    schedulingStatus: "REQUESTED"
+  });
+  if (!order) return res.status(404).json({ error: "Scheduled order not found." });
+  const reason = String(req.body.reason || "Restaurant rejected the scheduled order.").slice(0, 500);
+  let updated = await changeOrderStatus(order, "REJECTED", req.user, reason);
+  updated.schedulingStatus = "REJECTED";
+  updated.scheduleRejectedAt = new Date();
+  updated.scheduleRejectionReason = reason;
+  updated.scheduleVersion += 1;
+  await updated.save();
+  await appendScheduleNotification(updated, "CUSTOMER", "REJECTED");
+  await releaseScheduledCapacity({
+    capacityKey: updated.scheduleCapacityKey,
+    units: updated.scheduleCapacityUnits
+  });
+  await writeAudit({
+    user: req.user,
+    action: "SCHEDULED_ORDER_REJECTED",
+    entity: "Order",
+    entityId: updated._id,
+    details: { reason }
+  });
+  res.json({ order: await orderWithRestaurantDetails(updated) });
 }));
 
 app.patch("/api/restaurant/availability", auth(), roles(...restaurantRoles), asyncRoute(async (req, res) => {
