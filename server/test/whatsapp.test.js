@@ -12,7 +12,8 @@ const {
   resolveOtpSigningSecret,
   developmentOtpMode,
   whatsappOtpConfiguration,
-  buildOtpTemplatePayload
+  buildOtpTextPayload,
+  sendWhatsappOtp
 } = require("../src/whatsapp");
 
 test("WhatsApp phone numbers normalize to international E.164 format", () => {
@@ -114,13 +115,37 @@ test("WhatsApp Cloud OTP configuration rejects missing credentials and weak sign
   );
 });
 
-test("WhatsApp Cloud OTP payload uses the approved authentication template components", () => {
-  const payload = buildOtpTemplatePayload("+97430867021", "042915", {
-    templateName: "kahbi_customer_otp",
-    language: "en_US"
+test("WhatsApp OTP sends a plain text code and preserves provider message ID handling", async (t) => {
+  let request;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    request = { url, options };
+    return {
+      ok: true,
+      json: async () => ({ messages: [{ id: "wamid-otp" }] })
+    };
   });
-  assert.equal(payload.to, "97430867021");
-  assert.equal(payload.template.name, "kahbi_customer_otp");
-  assert.equal(payload.template.components[0].parameters[0].text, "042915");
-  assert.equal(payload.template.components[1].parameters[0].text, "042915");
+
+  const payload = buildOtpTextPayload("97430867021", "042915");
+  const result = await sendWhatsappOtp("+97430867021", "042915", {
+    WHATSAPP_ACCESS_TOKEN: "test-token",
+    WHATSAPP_PHONE_NUMBER_ID: "123456789",
+    WHATSAPP_OTP_HMAC_SECRET: "w".repeat(32),
+    WHATSAPP_GRAPH_API_VERSION: "v23.0"
+  });
+
+  assert.deepEqual(payload, {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: "97430867021",
+    type: "text",
+    text: {
+      preview_url: false,
+      body: "Your KABHI verification code is 042915. Valid for 5 minutes. Do not share this code."
+    }
+  });
+  assert.equal("template" in payload, false);
+  assert.equal("components" in payload, false);
+  assert.equal(request.url, "https://graph.facebook.com/v23.0/123456789/messages");
+  assert.deepEqual(JSON.parse(request.options.body), payload);
+  assert.equal(result.providerMessageId, "wamid-otp");
 });

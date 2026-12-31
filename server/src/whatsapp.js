@@ -112,12 +112,10 @@ function whatsappOtpConfiguration(env = process.env) {
   const configuration = {
     accessToken: env.WHATSAPP_ACCESS_TOKEN,
     phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
-    templateName: env.WHATSAPP_OTP_TEMPLATE,
-    language: env.WHATSAPP_OTP_LANGUAGE || "en_US",
     graphVersion: env.WHATSAPP_GRAPH_API_VERSION || "v23.0"
   };
-  if (!configuration.accessToken || !configuration.phoneNumberId || !configuration.templateName) {
-    const error = new Error("WhatsApp OTP is not configured. Set WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, and WHATSAPP_OTP_TEMPLATE.");
+  if (!configuration.accessToken || !configuration.phoneNumberId) {
+    const error = new Error("WhatsApp OTP is not configured. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID.");
     error.status = 503;
     error.expose = true;
     throw error;
@@ -132,30 +130,23 @@ function whatsappOtpConfiguration(env = process.env) {
   return configuration;
 }
 
-function buildOtpTemplatePayload(phone, code, configuration) {
+function buildOtpTextPayload(normalizedPhoneWithoutPlus, code) {
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: phone.slice(1),
-    type: "template",
-    template: {
-      name: configuration.templateName,
-      language: { code: configuration.language },
-      // components: [
-      //   { type: "body", parameters: [{ type: "text", text: code }] },
-      //   {
-      //     type: "button",
-      //     sub_type: "url",
-      //     index: "0",
-      //     parameters: [{ type: "text", text: code }]
-      //   }
-      // ]
+    to: normalizedPhoneWithoutPlus,
+    type: "text",
+    text: {
+      preview_url: false,
+      body: `Your KABHI verification code is ${code}. Valid for 5 minutes. Do not share this code.`
     }
   };
 }
 
 async function sendWhatsappOtp(phone, code, env = process.env) {
   const configuration = whatsappOtpConfiguration(env);
+  const normalizedPhoneWithoutPlus = phone.slice(1);
+  const messagePayload = buildOtpTextPayload(normalizedPhoneWithoutPlus, code);
   const response = await fetch(
     `https://graph.facebook.com/${configuration.graphVersion}/${configuration.phoneNumberId}/messages`,
     {
@@ -164,7 +155,7 @@ async function sendWhatsappOtp(phone, code, env = process.env) {
         Authorization: `Bearer ${configuration.accessToken}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(buildOtpTemplatePayload(phone, code, configuration)),
+      body: JSON.stringify(messagePayload),
       signal: AbortSignal.timeout(10000)
     }
   );
@@ -195,6 +186,6 @@ module.exports = {
   resolveOtpSigningSecret,
   developmentOtpMode,
   whatsappOtpConfiguration,
-  buildOtpTemplatePayload,
+  buildOtpTextPayload,
   sendWhatsappOtp
 };
