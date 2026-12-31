@@ -5911,6 +5911,7 @@ export class AppComponent implements OnInit, OnDestroy {
           challengeId: string;
           expiresAt: string;
           resendAt: string;
+          message?: string;
         }>(`${this.api}/auth/customer-whatsapp/request`, { phone, purpose }));
         this.customerOtpChallengeId = result.challengeId;
         this.customerOtpPurpose = purpose;
@@ -5918,7 +5919,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.customerOtpCode = '';
         this.customerWhatsappExpiresAt = result.expiresAt;
         this.customerWhatsappResendAt = result.resendAt;
-        this.notice = `A WhatsApp verification code was sent to ${phone}.`;
+        this.notice = result.message || 'If eligible, a WhatsApp code may arrive shortly. If it does not, continue with SMS.';
       } catch (error) {
         this.customerOtpChallengeId = '';
         this.customerOtpMethod = 'SMS';

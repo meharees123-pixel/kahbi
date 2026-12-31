@@ -143,10 +143,31 @@ function buildOtpTextPayload(normalizedPhoneWithoutPlus, code) {
   };
 }
 
-async function sendWhatsappOtp(phone, code, env = process.env) {
+function sanitizeProviderValue(value, secrets, maxLength = 300) {
+  if (typeof value !== "string") return null;
+  let sanitized = value;
+  for (const secret of secrets) {
+    if (typeof secret === "string" && secret) {
+      sanitized = sanitized.split(secret).join("[redacted]");
+    }
+  }
+  return sanitized.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, maxLength);
+}
+
+async function sendWhatsappOtp(phone, code, env = process.env, logger = console) {
   const configuration = whatsappOtpConfiguration(env);
   const normalizedPhoneWithoutPlus = phone.slice(1);
   const messagePayload = buildOtpTextPayload(normalizedPhoneWithoutPlus, code);
+  const secrets = [
+    configuration.accessToken,
+    phone,
+    normalizedPhoneWithoutPlus,
+    normalizedPhoneWithoutPlus.replace(/\D/g, ""),
+    code
+  ];
+  logger.info("WhatsApp OTP Meta request attempted.", {
+    event: "whatsapp_otp_meta_request_attempted"
+  });
   const response = await fetch(
     `https://graph.facebook.com/${configuration.graphVersion}/${configuration.phoneNumberId}/messages`,
     {
@@ -160,6 +181,26 @@ async function sendWhatsappOtp(phone, code, env = process.env) {
     }
   );
   if (!response.ok) {
+    let providerError = null;
+    try {
+      providerError = (await response.json())?.error || null;
+    } catch {
+      providerError = null;
+    }
+    logger.error("Meta rejected the WhatsApp OTP request.", {
+      event: "whatsapp_otp_meta_request_rejected",
+      httpStatus: response.status,
+      metaErrorCode: Number.isInteger(providerError?.code) ? providerError.code : null,
+      metaErrorSubcode: Number.isInteger(providerError?.error_subcode)
+        ? providerError.error_subcode
+        : null,
+      metaErrorMessage: sanitizeProviderValue(providerError?.message, secrets),
+      metaTraceId: sanitizeProviderValue(
+        providerError?.fbtrace_id || response.headers?.get?.("x-fb-trace-id"),
+        secrets,
+        200
+      )
+    });
     const error = new Error(`WhatsApp provider rejected the OTP message (HTTP ${response.status}).`);
     error.status = 502;
     error.expose = true;
@@ -171,7 +212,14 @@ async function sendWhatsappOtp(phone, code, env = process.env) {
   } catch {
     payload = {};
   }
-  return { providerMessageId: payload?.messages?.[0]?.id || "" };
+  const providerMessageId = typeof payload?.messages?.[0]?.id === "string"
+    ? payload.messages[0].id
+    : "";
+  logger.info("Meta accepted the WhatsApp OTP request.", {
+    event: "whatsapp_otp_meta_request_accepted",
+    providerMessageId: sanitizeProviderValue(providerMessageId, secrets, 200)
+  });
+  return { providerMessageId };
 }
 
 module.exports = {

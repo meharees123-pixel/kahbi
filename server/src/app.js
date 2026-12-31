@@ -1534,7 +1534,8 @@ app.post(
       challengeId: result.challengeId,
       expiresAt: result.expiresAt,
       resendAt: result.resendAt,
-      retryAfterSeconds: result.retryAfterSeconds
+      retryAfterSeconds: result.retryAfterSeconds,
+      message: "If eligible, a WhatsApp code may arrive shortly. If it does not, continue with SMS."
     });
   })
 );

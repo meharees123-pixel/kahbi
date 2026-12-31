@@ -74,6 +74,10 @@ function createWhatsAppOtpService({
       })
     ]);
     if (latest?.resendAt && latest.resendAt > now) {
+      logger.info("WhatsApp OTP delivery skipped during resend cooldown.", {
+        event: "whatsapp_otp_delivery_skipped",
+        reason: "resend_cooldown"
+      });
       return {
         challengeId: String(latest._id),
         expiresAt: latest.expiresAt,
@@ -113,6 +117,10 @@ function createWhatsAppOtpService({
       requestIpHash: String(requestIpHash || "").slice(0, 64)
     });
     if (challenge.deliveryMode === "SUPPRESSED") {
+      logger.info("WhatsApp OTP delivery suppressed.", {
+        event: "whatsapp_otp_delivery_suppressed",
+        reason: "customer_status"
+      });
       return {
         challengeId: String(challenge._id),
         expiresAt,
@@ -121,17 +129,19 @@ function createWhatsAppOtpService({
       };
     }
     try {
-      const result = await sendOtp(phone, code, env);
+      const result = await sendOtp(phone, code, env, logger);
       await PhoneAuthChallengeModel.updateOne(
         { _id: challenge._id },
         { $set: { providerMessageId: result.providerMessageId } }
       );
-    } catch (error) {
+    } catch {
       await PhoneAuthChallengeModel.updateOne(
         { _id: challenge._id },
         { $set: { consumedAt: new Date(), deliveryMode: "SUPPRESSED" } }
       );
-      logger.error("WhatsApp OTP delivery failed.", { error: error.message });
+      logger.error("WhatsApp OTP delivery failed.", {
+        event: "whatsapp_otp_delivery_failed"
+      });
       const unavailable = new Error("WhatsApp verification is currently unavailable. Continue with SMS.");
       unavailable.status = 503;
       unavailable.expose = true;

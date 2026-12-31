@@ -14,10 +14,14 @@ const env = {
 
 test("requests a WhatsApp OTP challenge and sends through the provider", async () => {
   const sent = [];
+  const logs = [];
   const challengeId = "507f1f77bcf86cd799439011";
   const service = createWhatsAppOtpService({
     env,
-    logger: { error: assert.fail },
+    logger: {
+      info: (_message, details) => logs.push(details),
+      error: assert.fail
+    },
     sendOtp: async (phone, code) => {
       sent.push({ phone, code });
       return { providerMessageId: "wamid-otp" };
@@ -39,6 +43,83 @@ test("requests a WhatsApp OTP challenge and sends through the provider", async (
   assert.equal(sent.length, 1);
   assert.equal(sent[0].phone, "+97455551212");
   assert.match(sent[0].code, /^\d{6}$/);
+  assert.deepEqual(logs, []);
+});
+
+test("resend cooldown skips delivery and emits a phone-free diagnostic", async () => {
+  const logs = [];
+  let sends = 0;
+  const challengeId = "507f1f77bcf86cd799439011";
+  const latest = {
+    _id: challengeId,
+    expiresAt: new Date(Date.now() + 4 * 60 * 1000),
+    resendAt: new Date(Date.now() + 30 * 1000)
+  };
+  const service = createWhatsAppOtpService({
+    env,
+    logger: {
+      info: (_message, details) => logs.push(details),
+      error: assert.fail
+    },
+    sendOtp: async () => {
+      sends += 1;
+      return { providerMessageId: "unused" };
+    },
+    PhoneAuthChallengeModel: {
+      findOne: () => ({ sort() { return this; }, lean: async () => latest }),
+      countDocuments: async () => 1
+    },
+    UserModel: {},
+    issueToken: () => "test-token",
+    writeAudit: async () => {}
+  });
+
+  const result = await service.request({ phone: "+97455551212", purpose: "LOGIN" });
+
+  assert.equal(result.challengeId, challengeId);
+  assert.equal(sends, 0);
+  assert.deepEqual(logs, [{
+    event: "whatsapp_otp_delivery_skipped",
+    reason: "resend_cooldown"
+  }]);
+  assert.equal(JSON.stringify(logs).includes("+97455551212"), false);
+});
+
+test("inactive customer status suppresses delivery without exposing the status in diagnostics", async () => {
+  const logs = [];
+  let sends = 0;
+  const challengeId = "507f1f77bcf86cd799439011";
+  const service = createWhatsAppOtpService({
+    env,
+    logger: {
+      info: (_message, details) => logs.push(details),
+      error: assert.fail
+    },
+    sendOtp: async () => {
+      sends += 1;
+      return { providerMessageId: "unused" };
+    },
+    PhoneAuthChallengeModel: {
+      findOne: () => ({ sort() { return this; }, lean: async () => null }),
+      countDocuments: async () => 0,
+      create: async (record) => ({ ...record, _id: challengeId })
+    },
+    UserModel: {
+      findOne: () => ({ select() { return this; }, lean: async () => ({ status: "SUSPENDED" }) })
+    },
+    issueToken: () => "test-token",
+    writeAudit: async () => {}
+  });
+
+  const result = await service.request({ phone: "+97455551212", purpose: "LOGIN" });
+
+  assert.equal(result.challengeId, challengeId);
+  assert.equal(sends, 0);
+  assert.deepEqual(logs, [{
+    event: "whatsapp_otp_delivery_suppressed",
+    reason: "customer_status"
+  }]);
+  assert.equal(JSON.stringify(logs).includes("+97455551212"), false);
 });
 
 test("verifies a WhatsApp OTP once and issues a whatsapp_phone session", async () => {

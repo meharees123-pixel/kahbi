@@ -117,6 +117,11 @@ test("WhatsApp Cloud OTP configuration rejects missing credentials and weak sign
 
 test("WhatsApp OTP sends a plain text code and preserves provider message ID handling", async (t) => {
   let request;
+  const logs = [];
+  const logger = {
+    info: (_message, details) => logs.push(details),
+    error: (_message, details) => logs.push(details)
+  };
   t.mock.method(globalThis, "fetch", async (url, options) => {
     request = { url, options };
     return {
@@ -131,7 +136,7 @@ test("WhatsApp OTP sends a plain text code and preserves provider message ID han
     WHATSAPP_PHONE_NUMBER_ID: "123456789",
     WHATSAPP_OTP_HMAC_SECRET: "w".repeat(32),
     WHATSAPP_GRAPH_API_VERSION: "v23.0"
-  });
+  }, logger);
 
   assert.deepEqual(payload, {
     messaging_product: "whatsapp",
@@ -148,4 +153,57 @@ test("WhatsApp OTP sends a plain text code and preserves provider message ID han
   assert.equal(request.url, "https://graph.facebook.com/v23.0/123456789/messages");
   assert.deepEqual(JSON.parse(request.options.body), payload);
   assert.equal(result.providerMessageId, "wamid-otp");
+  assert.deepEqual(logs.map(({ event }) => event), [
+    "whatsapp_otp_meta_request_attempted",
+    "whatsapp_otp_meta_request_accepted"
+  ]);
+  assert.equal(logs[1].providerMessageId, "wamid-otp");
+  const serializedLogs = JSON.stringify(logs);
+  for (const secret of ["+97430867021", "97430867021", "042915", "test-token"]) {
+    assert.equal(serializedLogs.includes(secret), false);
+  }
+});
+
+test("WhatsApp OTP provider rejection logs only sanitized Meta diagnostics", async (t) => {
+  const logs = [];
+  const logger = {
+    info: (_message, details) => logs.push(details),
+    error: (_message, details) => logs.push(details)
+  };
+  t.mock.method(globalThis, "fetch", async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({
+      error: {
+        code: 132000,
+        error_subcode: 33,
+        message: "Rejected recipient +97430867021 code 042915 token test-token",
+        fbtrace_id: "trace-abc123"
+      }
+    })
+  }));
+
+  await assert.rejects(
+    sendWhatsappOtp("+97430867021", "042915", {
+      WHATSAPP_ACCESS_TOKEN: "test-token",
+      WHATSAPP_PHONE_NUMBER_ID: "123456789",
+      WHATSAPP_OTP_HMAC_SECRET: "w".repeat(32),
+      WHATSAPP_GRAPH_API_VERSION: "v23.0"
+    }, logger),
+    (error) => error.status === 502 && error.expose === true &&
+      error.message === "WhatsApp provider rejected the OTP message (HTTP 400)."
+  );
+
+  assert.deepEqual(logs[1], {
+    event: "whatsapp_otp_meta_request_rejected",
+    httpStatus: 400,
+    metaErrorCode: 132000,
+    metaErrorSubcode: 33,
+    metaErrorMessage: "Rejected recipient [redacted] code [redacted] token [redacted]",
+    metaTraceId: "trace-abc123"
+  });
+  const serializedLogs = JSON.stringify(logs);
+  for (const secret of ["+97430867021", "97430867021", "042915", "test-token"]) {
+    assert.equal(serializedLogs.includes(secret), false);
+  }
 });
